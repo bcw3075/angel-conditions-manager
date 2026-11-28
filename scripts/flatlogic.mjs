@@ -60,7 +60,7 @@ export function damageFromAttackOrSpell(d = {}) {
   if (d.originType === "condition") return false;               /* persistent damage at the end of a turn */
   const o = new Set(d.options ?? []);
   if (o.has("persistent") || o.has("item:type:condition")) return false;
-  return ["spell", "weapon", "melee"].includes(d.originType) || o.has("item:type:spell") || o.has("action:strike") || o.has("attack");
+  return ["spell", "weapon", "melee", "shield"].includes(d.originType) || o.has("item:type:spell") || o.has("action:strike") || o.has("attack");
 }
 
 /** One flat check's words. r: { why, dc, total, ok, value?, target?: a name, who: the doer's name, kind: "target" | "action" | "confused",

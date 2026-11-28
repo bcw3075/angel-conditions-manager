@@ -131,6 +131,7 @@ t("flat: which cards", () => {
 t("flat: confused's damage", () => {
   assert.equal(damageFromAttackOrSpell({ applied: true, originType: "weapon" }), true);
   assert.equal(damageFromAttackOrSpell({ applied: true, originType: "spell" }), true);
+  assert.equal(damageFromAttackOrSpell({ applied: true, originType: "shield" }), true, "a shield bash (seen live)");
   assert.equal(damageFromAttackOrSpell({ applied: true, options: ["action:strike"] }), true);
   assert.equal(damageFromAttackOrSpell({ applied: true, originType: "condition" }), false, "persistent damage");
   assert.equal(damageFromAttackOrSpell({ applied: false, originType: "weapon" }), false, "nothing got through");

@@ -194,6 +194,7 @@ export function renderFlat(message, html) {
   const fc = message?.flags?.[ID]?.flatCard;
   if (fc) {
     html.querySelector(".acm-flat")?.remove();
+    if (!game.user.isGM && message.isContentVisible === false) return;   /* a secret roll (undetected): its words stay hidden too (found live) */
     const box = document.createElement("div"); box.className = "acm-flat";
     box.style.cssText = "margin-top:4px;font-size:var(--font-size-12, 12px);";
     fc.rows.forEach((r, i) => {
@@ -216,7 +217,8 @@ export function renderFlat(message, html) {
   const flat = message?.flags?.[ID]?.flat; if (!flat?.card) return;
   const rows = (flat.cards ?? [flat.card]).flatMap(id => game.messages.get(id)?.flags?.[ID]?.flatCard?.rows ?? []);
   html.querySelector(".acm-flatline")?.remove();
-  const failed = rows.filter(r => !r.ok && !r.void).map(shownTarget); if (!failed.length) return;
+  const secret = new Set(["undetected", "invisible"]);
+  const failed = rows.filter(r => !r.ok && !r.void && (game.user.isGM || !secret.has(r.why))).map(shownTarget); if (!failed.length) return;
   const p = document.createElement("p"); p.className = "acm-flatline";
   p.style.cssText = "margin:4px 0 0;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
   p.textContent = failed.map(r => r.kind === "action" ? `Failed its flat check (${r.why}): the ${r.what === "spell" ? "spell" : "action"} is lost.` : r.kind === "target" ? `Failed its flat check against ${r.target} (${r.why}): no effect on ${r.target}.` : "").filter(Boolean).join(" ");
