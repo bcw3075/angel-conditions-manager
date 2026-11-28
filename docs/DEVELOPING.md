@@ -1,0 +1,26 @@
+# Developing the Conditions Manager
+
+## Layout
+- `module.json`: the manifest; `download` is the zip committed at `dist/angel-conditions-manager.zip`, built only by `gate`.
+- `scripts/main.mjs`: settings, hooks and the API (Foundry glue).
+- `scripts/logic.mjs`: pure logic with no Foundry globals (reading a spell, who an emanation catches), run by the unit tests in plain Node.
+- `tools/test/unit.mjs`: the unit tests (`node tools/test/unit.mjs`).
+- `tools/setup/`: page checks run through the bridge's `run_script`.
+
+## Rules for every change
+- All automatic work runs on the active GM's page only (`game.users.activeGM`).
+- Hook handlers have block bodies and return nothing.
+- Every document the module creates carries `flags.angel-conditions-manager` so the module can find and undo only its own.
+- Whoever made a card owns what it causes: a card with `flags.angel-conditions-manager.handled` is never acted on.
+
+## Testing and releasing
+The build protocol of `bcw3075/foundry-mod-tools`: `guide start`, guide --diff, `gate`, push to `main` (the pre-push hook checks the stamp), install, live checks, `gate` again.
+
+## Features
+<!-- feature-index:start -->
+| Feature | Doc | Owns | Checks |
+|---|---|---|---|
+| buffs | `docs/features/buffs.md` | scripts/buffs.mjs, scripts/logic.mjs | 11 |
+| effects | `docs/features/effects.md` | scripts/effect.mjs | 4 |
+| module | `docs/features/module.md` | scripts/main.mjs, module.json, tools/test/unit.mjs, tools/setup/calendar-off.js | 5 |
+<!-- feature-index:end -->

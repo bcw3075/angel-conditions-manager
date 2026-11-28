@@ -1,0 +1,35 @@
+---
+feature: module
+files: [scripts/main.mjs, module.json, tools/test/unit.mjs, tools/setup/calendar-off.js]
+functions: []
+dependsOn: []
+since: 0.1.0
+---
+The module itself: its settings, its hooks (who acts where), the API other modules and tests use, and the card-ownership contract with the Encounter Runner.
+
+## Decisions
+- **Needs only PF2e** (Rhea, 2026-11-28: "Should this mod take over everything from Toolbelt? So it's not requiring another mod to function?"). PF2e Toolbelt, PF2e Visioner and PF2e Workbench are used when present and skipped when not (0.1.0 uses only Toolbelt's Target Helper targets on a card, when there; Visioner and Workbench come in with the flat checks and after-effects).
+- **Whoever made a card owns what it causes** (cm-1, Rhea 2026-11-28: "Go with option 1 for now. We can always rebuild them to split it later if we need to"). Monster turns stay the Encounter Runner's; this module does the players', the GM's own casts and, in later releases, the clock, after-effects and DCs. A card carrying `flags.angel-conditions-manager.handled` (the API's `HANDLED`) is never acted on.
+- **Until the Runner stamps its cards** (its build lock was held when 0.1.0 was built), a card written by the account the Encounter Builder's `runner` setting names (default Angel Bridge) is treated as the Runner's while the Encounter Builder is active. Angel's call, so nothing doubles in the meantime; the Runner's own flag replaces it later.
+- **The API** (cm-2, Angel's call): `applyEffect`, `effectsFrom`, `ownedElsewhere`, `handleCast`, `undo`, `HANDLED`. The Runner keeps its own tested copy of its effect code for now.
+- **The name** (cm-3, Rhea 2026-11-28): "Conditions Manager"; the id `angel-conditions-manager` (no Foundry package by that id, checked on foundryvtt.com 2026-11-28).
+
+## How it works
+- `init`: the world setting `buffs` (on by default).
+- `preCreateChatMessage` on every page: the casting page keeps its user's targets on a cast card (`stampTargets`).
+- `createChatMessage`: only on the active GM's page (`game.users.activeGM`), with the setting on and a cast card, the card goes into a queue (one cast at a time, in order) for `handleCast`.
+- `renderChatMessageHTML`: every page draws the card's line (`renderLine`).
+- `ready`: `game.modules.get("angel-conditions-manager").api`.
+- Hook handlers have block bodies; the unit tests check every `Hooks.on` in `scripts/`.
+
+## Checks
+- (md-1) {live} The module loads in PF2 Test with no console error on the Bridge's page, Angel's and Test Player's; `api` is there; the setting shows in Configure Settings.
+- (md-2) {live} Only the active GM's page acts: with two GM pages online, one cast puts the effect on once (one card line, one effect).
+- (md-3) {live} A card stamped `flags.angel-conditions-manager.handled` is left alone (no effect, no line).
+- (md-4) {live} With the setting off, a buff cast does nothing.
+- (md-5) {unit} Hook handlers have block bodies.
+
+## Traps
+
+## Open items
+- The Encounter Builder side of the contract (its cards stamped `handled`) is an Encounter Builder point release, waiting for its build lock.

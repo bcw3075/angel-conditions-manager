@@ -1,0 +1,45 @@
+{
+  "scripts": ["scripts"],
+  "functionOwned": [],
+  "features": "docs/features",
+  "changes": "docs/changes",
+  "developing": "docs/DEVELOPING.md",
+  "manifest": "module.json",
+  "zip": {"path": "dist/angel-conditions-manager.zip", "include": ["module.json", "scripts"]},
+  "tests": "node tools/test/unit.mjs",
+  "mainBranch": "main",
+  "reviewPaths": ["scripts"],
+  "extraDocs": ["README.md"],
+  "setupChecks": [],
+  "unverified": "docs/unverified.md",
+  "unverifiedLimit": 8,
+  "closeOutAtLeast": 3,
+  "planDoc": "plan/conditions-manager-plan.md",
+  "pageChecks": [
+    {"id": "calendar-off", "why": "Simple Calendar Reborn's open-on-load comes back on (per browser, every fresh hidden session) and its window covers the canvas", "script": "tools/setup/calendar-off.js", "pages": "run_script on target bridge, on each started session (gm, player), and in the browser pane's console if it is joined"}
+  ],
+  "handoff": {
+    "load": "Load foundry-module-dev, working-with-rhea and conditions-manager; attach and clone, one at a time, this repo, bcw3075/foundry-mod-tools and the private plan repo (push access) into /home/claude/<repo>; the plan is plan/conditions-manager-plan.md in the private repo (pass it as --plan), the design plan/conditions-manager-design.md.",
+    "loadByPhase": {
+      "design": "Load working-with-rhea and conditions-manager; read the plan and the design doc. No Foundry skills, no `guide start`.",
+      "build": "Load working-with-rhea, foundry-module-dev and conditions-manager; `guide start`. Load foundry-vtt-operator, foundry-bridge and foundry-test-process when the chat first touches the live server (the test build), and lythara-encounter-builder when the Runner is involved.",
+      "live": "Load working-with-rhea, foundry-module-dev, foundry-vtt-operator, foundry-bridge, foundry-test-process and conditions-manager."
+    },
+    "where": [
+      "docs/docs-index.md in the private repo (where each fact lives)",
+      "plan/conditions-manager-design.md in the private repo (research, Rhea's decisions cm-0 on)",
+      "logs/conditions-manager.md in the private repo (history)",
+      "docs/features/<name>.md (`guide` prints what a change needs)"
+    ]
+  },
+  "finishList": [
+    "logs/conditions-manager.md in the private repo (a line pointing at the record, plus anything private)",
+    "the conditions-manager skill card, only if the one-page skill text changed",
+    "docs/foundry-version-baseline.md in the private repo if the installed version changed",
+    "docs/mod-roadmap.md and plan/conditions-manager-design.md Status in the private repo",
+    "docs/docs-index.md in the private repo: Last checked for every doc touched, a row for any new doc",
+    "plan/conditions-manager-plan.md: Status and Next"
+  ],
+  "protocol2From": "0.1.0",
+  "lessonScopeFrom": "0.1.0"
+}

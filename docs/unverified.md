@@ -1,0 +1,9 @@
+# Unverified items (one running list)
+
+What a release did not prove, until it is checked live or dropped. Change records add to it with
+`guide unverified add "<text>"`; close an item by editing its status in place:
+`verified <date> in <version>: <text>. Seen: <what was seen>` or `dropped <date>: <text>. Why: <reason>`.
+The gate counts the open ones; above the limit in `.modtools.json` a release must close some.
+
+- (u-1) [0.1.0] open: Line of effect for an emanation is tested only when the GM's page has the cast's scene drawn
+- (u-2) [0.1.0] open: Hex and gridless scenes: an emanation's reach uses square-grid counting

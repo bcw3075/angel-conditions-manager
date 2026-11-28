@@ -1,0 +1,15 @@
+{
+  "id": "angel-conditions-manager",
+  "title": "Conditions Manager",
+  "description": "PF2e automation for what conditions and effects leave behind: spell effects from the party's and the GM's own casts go on by themselves (with an Undo for the GM), and later flat checks, remembered DCs and timers. Works alongside the Encounter Builder's Runner without applying anything twice.",
+  "version": "0.1.0",
+  "compatibility": { "minimum": "14", "verified": "14.370" },
+  "authors": [{ "name": "Rhea and Claude" }],
+  "url": "https://github.com/bcw3075/angel-conditions-manager",
+  "manifest": "https://raw.githubusercontent.com/bcw3075/angel-conditions-manager/main/module.json",
+  "download": "https://raw.githubusercontent.com/bcw3075/angel-conditions-manager/main/dist/angel-conditions-manager.zip",
+  "esmodules": ["scripts/main.mjs"],
+  "relationships": {
+    "systems": [{ "id": "pf2e", "type": "system", "compatibility": { "minimum": "8.7" } }]
+  }
+}

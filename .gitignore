@@ -1,0 +1,4 @@
+__pycache__/
+tools/test/out/
+.private-words
+.modtools-stamp.json

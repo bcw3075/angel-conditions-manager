@@ -1,0 +1,131 @@
+/* Buffs from the party's and the GM's own casts (0.1.0): a spell with no damage, save or attack whose text links one spell effect
+   goes on by itself, on the active GM's page, and the cast card says who got it. */
+import { ID, applyEffect, spreadsItself } from "./effect.mjs";
+export { isCastCard };
+import { isCastCard, spellEffectLinks, onlyForOthers, undeadDiffers, buffShape, noTargetFallback, areaIncludesCaster, feetBetween, spaceOf, cardWords } from "./logic.mjs";
+
+const EB = "lythara-encounter-builder";
+
+
+/** Before a cast card is made, on the page that casts it: keep that user's targets on the card, since nothing else records
+    them for a spell with no save (Toolbelt's Target Helper does only for some). */
+export function stampTargets(message, data, userId) {
+  if (userId !== game.user.id || !isCastCard(data)) return;
+  const targets = [...(game.user.targets ?? [])].map(t => t.document?.uuid).filter(Boolean);
+  message.updateSource({ [`flags.${ID}.targets`]: targets });
+}
+
+/** Whose card is it? A card stamped handled is someone else's (the Encounter Runner's); until the Runner stamps its cards, a card
+    written by the account Encounter Builder's runner setting names is the Runner's too. */
+export function ownedElsewhere(message) {
+  if (message.flags?.[ID]?.handled) return true;
+  if (!game.modules.get(EB)?.active) return false;
+  let runner = null; try { runner = game.settings.get(EB, "runner"); } catch { return false; }
+  return !!runner && message.author?.name === runner;
+}
+
+/** The facts buffShape reads, from the spell. */
+export function factsOf(spell) {
+  const sys = spell?.system ?? {};
+  return { damage: Object.keys(sys.damage ?? {}).length, save: sys.defense?.save?.statistic ?? null,
+    attack: !!sys.defense?.passive || (sys.traits?.value ?? []).includes("attack"), targetText: sys.target?.value ?? "",
+    area: sys.area ?? null, links: spellEffectLinks(sys.description?.value) };
+}
+
+/** Is the line from one token's centre to another's free of walls that block movement (line of effect)? Only checked when this page
+    has that scene drawn; otherwise true. */
+function lineOfEffect(scene, a, b) {
+  if (canvas?.scene?.id !== scene.id || !a.object || !b.object) return true;
+  try { return !CONFIG.Canvas.polygonBackends.move.testCollision(a.object.center, b.object.center, { type: "move", mode: "any" }); } catch { return true; }
+}
+
+const isDead = actor => !!actor?.isDead || (actor?.hitPoints?.value === 0 && actor?.hasCondition?.("dead"));
+
+/** Act on a cast card: work out who gets the effect, put it on, write the result on the card. Runs on the active GM's page. */
+export async function handleCast(message) {
+  if (!isCastCard(message) || ownedElsewhere(message) || message.flags?.[ID]?.buff) return null;
+  const spell = message.item ?? await fromUuid(message.flags.pf2e.origin.uuid).catch(() => null);
+  const caster = message.actor ?? spell?.actor; if (!spell || !caster) return null;
+  const shape = buffShape(factsOf(spell)); if (!shape) return null;
+  const token = message.token ?? caster.getActiveTokens?.(false, true)?.[0] ?? null, scene = token?.parent ?? null;
+  const rank = Number(message.flags.pf2e.origin.castRank) || spell.rank || null, cast = message.id;
+  const rows = [], done = new Set(), hiddenFromPlayers = tok => !!tok?.hidden;
+  const put = async (tok, actor, self) => {
+    if (done.has(actor.uuid)) return; done.add(actor.uuid);   /* review 13: one row per creature */
+    const name = tok?.name ?? actor.name;
+    let r; try { r = await applyEffect(actor, shape.effect.uuid, { caster, token, spell, rank, self, cast }); }
+    catch (e) { console.error(`${ID} | applyEffect`, e); r = { state: "error" }; }   /* review 4: one creature's failure doesn't lose the rest */
+    rows.push({ name, state: r.state, immune: r.immune ?? null, hidden: hiddenFromPlayers(tok), token: tok?.uuid ?? null, actor: actor.uuid, effect: r.effect?.id ?? null, old: r.old?.length ? r.old : null });
+  };
+  let aura = false;
+  try {
+  if (shape.mode === "self") await put(token, caster, true);
+  else if (shape.mode === "area") {
+    aura = await spreadsItself(shape.effect.uuid);
+    if (aura || areaIncludesCaster(spell.system?.target?.value)) await put(token, caster, true);   /* review 8 */
+    if (!aura && token && scene) {
+      const grid = scene.grid?.size ?? 100, feet = scene.grid?.distance ?? 5, here = spaceOf(token, grid);
+      const caught = scene.tokens.contents.filter(t => t.id !== token.id && !t.hidden && t.actor?.isOfType?.("creature") && t.actor.isAllyOf?.(caster) && !isDead(t.actor)
+        && feetBetween(here, spaceOf(t, grid), feet) <= shape.radius && lineOfEffect(scene, token, t));
+      for (const t of caught) await put(t, t.actor, false);
+    }
+  } else {
+    const tb = message.flags?.["pf2e-toolbelt"]?.targetHelper?.targets ?? [];
+    const uuids = [...new Set([...(message.flags?.[ID]?.targets ?? []), ...tb])];
+    const toks = (await Promise.all(uuids.map(u => fromUuid(u).catch(() => null)))).filter(t => t?.actor);
+    const notSelf = onlyForOthers(spell.system?.description?.value), undeadOdd = undeadDiffers(spell.system?.target?.value);
+    if (!toks.length) {
+      if (!notSelf && noTargetFallback(spell.system?.target?.value) === "caster") await put(token, caster, true);
+      else rows.push({ name: caster.name, state: "gm" });
+    }
+    for (const t of toks) {
+      const self = t.actor === caster || t.id === token?.id;
+      if (!self && !t.actor.isAllyOf?.(caster)) { rows.push({ name: t.name, state: "foe", hidden: true, token: t.uuid }); continue; }
+      if (self && notSelf) { rows.push({ name: t.name, state: "notself", hidden: true, token: t.uuid }); continue; }   /* Lay on Hands on yourself: no +2 AC */
+      if (undeadOdd && t.actor.traits?.has?.("undead")) { rows.push({ name: t.name, state: "undead", hidden: true, token: t.uuid }); continue; }
+      await put(t, t.actor, self);
+    }
+  }
+  } finally {   /* review 4: whatever went on is on the card, with its Undo */
+    const buff = { effect: shape.effect.name, uuid: shape.effect.uuid, mode: shape.mode, aura, rows, undone: false, at: Date.now() };
+    await message.update({ [`flags.${ID}.buff`]: buff });
+  }
+  return message.flags?.[ID]?.buff ?? null;
+}
+
+/** The GM's Undo: take off what this card put on, and put back an older copy a recast had replaced. */
+export async function undo(message) {
+  const buff = message?.flags?.[ID]?.buff; if (!game.user.isGM || !buff || buff.undone) return false;
+  /* review 15/16: marked undone first (a second press, or a second GM, finds it done), and the kept copies are dropped from the card */
+  const rows = (buff.rows ?? []).map(r => ({ ...r, old: null }));
+  await message.update({ [`flags.${ID}.buff.undone`]: true, [`flags.${ID}.buff.rows`]: rows });
+  for (const r of buff.rows ?? []) {
+    if (!r.effect) continue;
+    const doc = await fromUuid(r.token ?? r.actor).catch(() => null), actor = doc?.actor ?? doc;
+    if (!actor?.items?.get(r.effect)) continue;   /* review 3: gone already (a later recast replaced it, or it ran out): put nothing back */
+    await actor.deleteEmbeddedDocuments("Item", [r.effect]);
+    if (r.old?.length) await actor.createEmbeddedDocuments("Item", r.old, { keepId: true }).catch(e => console.warn(`${ID} | undo`, e));
+  }
+  return true;
+}
+
+/** The card's line, under the cast card's content: for everyone; the Undo button for a GM only. */
+export function renderLine(message, html) {
+  const buff = message?.flags?.[ID]?.buff; if (!buff || !html?.querySelector) return;
+  html.querySelector(".acm-buff")?.remove();
+  const box = document.createElement("div"); box.className = "acm-buff";
+  box.style.cssText = "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
+  const words = cardWords(buff.effect, buff.rows ?? [], { undone: buff.undone, aura: buff.aura, gm: game.user.isGM });
+  if (!words.length) return;
+  const p = document.createElement("p"); p.style.margin = "0";
+  p.textContent = words.join(" ");
+  box.append(p);
+  if (game.user.isGM && !buff.undone && (buff.rows ?? []).some(r => r.effect || r.old)) {
+    const b = document.createElement("button"); b.type = "button"; b.dataset.acmUndo = "1"; b.textContent = "Undo";
+    b.style.cssText = "margin-top:4px;width:auto;line-height:20px;padding:0 10px;";
+    b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); b.disabled = true; undo(message).catch(e => { console.error(`${ID} | undo`, e); b.disabled = false; }); });
+    box.append(b);
+  }
+  const content = html.querySelector(".message-content");
+  if (content) content.after(box); else html.append(box);
+}

@@ -1,0 +1,69 @@
+/* Putting a spell effect on a creature, once: the module's shared helper (offered to other modules as api.applyEffect). */
+export const ID = "angel-conditions-manager";
+
+/** Where an effect came from: its compendium source. */
+const sourceOf = e => e?._stats?.compendiumSource ?? e?.flags?.core?.sourceId ?? e?.sourceId ?? null;
+
+/** The effects on a creature from this compendium source that the given caster put on (by the effect's origin). */
+export function effectsFrom(actor, uuid, caster) {
+  const by = caster?.uuid ?? null;
+  /* review 11: with no caster, only this module's own copies made with no caster, never another caster's */
+  return (actor?.itemTypes?.effect ?? []).filter(e => sourceOf(e) === uuid && (by ? e.system?.context?.origin?.actor === by : e.flags?.[ID] && !e.flags[ID].by));
+}
+
+/** The trait of a spell a creature is immune to (mental, emotion, ...), or null. */
+export function immuneTo(actor, spell) {
+  const traits = new Set(spell?.system?.traits?.value ?? []); if (!traits.size) return null;
+  return (actor?.attributes?.immunities ?? []).map(x => x.type).find(t => traits.has(t)) ?? null;
+}
+
+/** Does an effect hand itself out as an aura from its bearer to its allies (Bless)? Then only its caster gets it. */
+export async function spreadsItself(uuid) {
+  const src = await fromUuid(uuid);
+  return (src?.system?.rules ?? []).some(r => r.key === "Aura" && (r.effects ?? []).some(e => e.uuid === uuid));
+}
+
+/** How long ago (ms) a document was made, from its stats; Infinity when unknown. */
+const ageOf = doc => { const t = doc?._stats?.createdTime; return Number.isFinite(t) ? Date.now() - t : Infinity; };
+
+/** Put a spell effect on a creature. opts: { caster (the casting actor), token (its token document), spell (the spell item),
+    rank (the cast rank: the effect's level), self (the creature is the caster), cast (the cast card's id) }.
+    Answers { state, effect?, old? }: state "on" (made), "renewed" (the same caster's earlier copy replaced: a recast starts it
+    again), "already" (this cast's copy is there: from this module or, within the last 10 s, from another module or PF2e's own
+    card), "immune" (with immune: the trait), "missing" (the source can't be found), "choice" (it asks a choice nobody here can
+    answer), "error" (the write gave nothing back). Never a second copy of the same effect from the same caster. */
+export async function applyEffect(actor, uuid, { caster = null, token = null, spell = null, rank = null, self = false, cast = null } = {}) {
+  if (!actor || !uuid) return { state: "missing" };
+  const mine = effectsFrom(actor, uuid, caster);
+  if (mine.some(e => (cast && e.flags?.[ID]?.cast === cast) || (!e.flags?.[ID] && ageOf(e) < 10000))) return { state: "already" };
+  if (spell) { const im = immuneTo(actor, spell); if (im) return { state: "immune", immune: im }; }
+  const src = await fromUuid(uuid); if (!src) return { state: "missing" };
+  const data = src.toObject(); delete data._id;
+  data._stats = { ...(data._stats ?? {}), compendiumSource: uuid };
+  if (data.system?.level && rank) data.system.level.value = rank;
+  if (caster) data.system.context = { origin: { actor: caster.uuid, token: token?.uuid ?? null, item: spell?.uuid ?? null, spellcasting: null, rollOptions: [] },
+    target: { actor: actor.uuid, token: actor.getActiveTokens?.(false, true)?.[0]?.uuid ?? null }, roll: null };
+  /* a ChoiceSet with only one answer this creature can take is taken: on the caster from its own roll options, on another
+     creature only a choice that rests on the caster's level alone (the Encounter Runner's rule) */
+  const opts = new Set([...(self ? actor.getRollOptions?.() ?? [] : []), ...(caster?.level != null ? [`item:origin:level:${caster.level}`] : [])]);
+  for (const r of data.system?.rules ?? []) {
+    if (r.key !== "ChoiceSet" || r.selection != null || !Array.isArray(r.choices)) continue;
+    const preds = r.choices.map(c => JSON.stringify(c.predicate ?? [])).join(" ");
+    if (/\b(origin|parent|item):/.test(preds.replace(/"item:origin:level"/g, "")) || (!self && /"[^"]+"/.test(preds.replace(/"(gte|lte|gt|lt|item:origin:level)"/g, "")))) continue;
+    let bad = false;
+    const fit = r.choices.filter(c => { try { return !c.predicate || new game.pf2e.Predicate(c.predicate).test(opts); } catch { bad = true; return false; } });
+    if (!bad && fit.length === 1) r.selection = fit[0].value;
+  }
+  if ((data.system?.rules ?? []).some(r => r.key === "ChoiceSet" && r.selection == null)) return { state: "choice" };
+  data.flags = { ...(data.flags ?? {}), [ID]: { cast, by: caster?.uuid ?? null } };
+  /* a recast by the same caster starts the effect again: the old copy goes, and is kept for Undo; the new one is made first, so a
+     failed write loses nothing (review 4) */
+  const old = mine.map(e => e.toObject());
+  const [eff] = await actor.createEmbeddedDocuments("Item", [data]);
+  if (!eff) return { state: "error" };
+  if (mine.length) await actor.deleteEmbeddedDocuments("Item", mine.map(e => e.id).filter(id => actor.items.has(id)));
+  /* a toggle the effect itself carries starts off when made by script (tools repo traps): switch on the plain ones */
+  for (const r of eff?.system?.rules ?? []) if (r.key === "RollOption" && r.toggleable && r.option && !(r.suboptions?.length) && !(r.predicate?.length) && !r.disabledIf && !String(r.option).includes("{"))
+    await actor.toggleRollOption(r.domain ?? "all", r.option, eff.id, true).catch(e => console.warn(`${ID} | toggle`, e));
+  return { state: old.length ? "renewed" : "on", effect: eff, old };
+}

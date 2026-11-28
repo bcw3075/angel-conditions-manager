@@ -1,0 +1,95 @@
+/* Pure logic: no Foundry globals, so the unit tests run it in plain Node. */
+
+/** Is this card a spell really cast? PF2e's card for a spell only shown in chat (the sheet's chat button) has the same casting and
+    origin flags; only an actual cast adds the roll option "origin:action:slug:cast-a-spell" (PF2e 8.7.0, SpellPF2e#toMessage with
+    actualCast, seen live 2026-11-28). Takes a message or its source data. */
+export function isCastCard(m) {
+  const pf2e = m?.flags?.pf2e;
+  return pf2e?.origin?.type === "spell" && !!pf2e?.casting && (pf2e.origin.rollOptions ?? []).includes("origin:action:slug:cast-a-spell");
+}
+
+/** The spell effects a spell's text links, once each: [{ uuid, name }]. Only links labelled "Spell Effect: ..." count, so Shield's
+    "Effect: Shield Immunity", a condition or a feat linked in the text are not the spell's effect. */
+export function spellEffectLinks(html) {
+  const found = new Map();
+  for (const m of String(html ?? "").matchAll(/@UUID\[(Compendium\.pf2e\.spell-effects\.Item\.\w+)\]\{(Spell Effect:[^}]*)\}/g)) if (!found.has(m[1])) found.set(m[1], m[2].trim());
+  return [...found].map(([uuid, name]) => ({ uuid, name }));
+}
+
+/** A spell effect's name in plain words: "Spell Effect: Shield" -> "Shield". */
+export const effectWords = name => String(name ?? "").replace(/^Spell Effect:\s*/i, "").trim() || "the effect";
+
+/** Is this spell a buff the module puts on by itself, and how does it pick who gets it? Its facts, read from the spell:
+    { damage: number of damage parts, save: statistic or null, attack: true when it rolls against AC or has the attack trait,
+      targetText, area: { type, value } or null, links: spellEffectLinks(...) }.
+    Answers null (leave it to the GM) or { effect: { uuid, name }, mode: "area" | "target" | "self", radius, why }. */
+export function buffShape(s) {
+  if (!s || s.damage > 0 || s.save || s.attack) return null;
+  if (!Array.isArray(s.links) || s.links.length !== 1) return null;
+  const effect = s.links[0];
+  if (s.area && s.area.type === "emanation" && Number(s.area.value) > 0) return { effect, mode: "area", radius: Number(s.area.value) };
+  if (s.area) return { effect, mode: "target" };              /* a burst or other area aimed by the caster: its targets (Toolbelt's or the caster's) */
+  const t = String(s.targetText ?? "").trim();
+  if (t && !/^you$/i.test(t)) return { effect, mode: "target" };  /* review 1: "you" alone is the caster, whatever is targeted */
+  return { effect, mode: "self" };
+}
+
+/** Does the spell's text give its effect only to others ("If the target is someone other than yourself, it also gains...",
+    Lay on Hands)? Then the caster never gets it, targeted or not. */
+export const onlyForOthers = html => /\bother\s+than\s+(yourself|you)\b/i.test(String(html ?? "").replace(/<[^>]+>/g, " "));
+
+/** Does the spell treat an undead target differently (Lay on Hands: damage and a save instead of the buff)? Then an undead
+    target is left to the GM. */
+export const undeadDiffers = targetText => /\bundead\b/i.test(String(targetText ?? ""));
+
+/** A targeted buff cast with no target picked: "caster" when its target line allows the caster (1 creature, 1 willing creature),
+    "gm" when it names only someone else (1 ally, another creature). */
+export function noTargetFallback(targetText) {
+  const t = String(targetText ?? "").toLowerCase();
+  if (/other than you|\banother\b|\bother\b/.test(t)) return "gm";   /* review 2: "1 creature other than you" */
+  if (/\byou\b/.test(t)) return "caster";
+  if (/\bally\b|\ballies\b/.test(t)) return "gm";
+  return "caster";
+}
+
+/** Does an emanation's buff include its caster? Yes with no target line or one that names "you" (Bless: "you and allies in the area");
+    no when it names only allies (review 8). */
+export function areaIncludesCaster(targetText) {
+  const t = String(targetText ?? "").trim().toLowerCase();
+  return !t || /\byou\b/.test(t) && !/other than you/.test(t);
+}
+
+/** Feet between two creatures by PF2e's grid rule: count squares between their spaces (adjacent is 1), every second diagonal costs
+    double (5, 10, 5, ...). a, b: { col, row, w, h } in squares (col, row of the top-left square; w, h its size in squares). */
+export function feetBetween(a, b, squareFeet = 5) {
+  const gap = (a0, aw, b0, bw) => Math.max(0, b0 - (a0 + aw - 1), a0 - (b0 + bw - 1));
+  const dx = gap(a.col, a.w, b.col, b.w), dy = gap(a.row, a.h, b.row, b.h);
+  return (Math.max(dx, dy) + Math.floor(Math.min(dx, dy) / 2)) * squareFeet;
+}
+
+/** A token's space in squares from its stored place (pixels) and size (squares). */
+export const spaceOf = (t, gridSize) => ({ col: Math.round(t.x / gridSize), row: Math.round(t.y / gridSize), w: Math.max(1, Math.round(t.width ?? 1)), h: Math.max(1, Math.round(t.height ?? 1)) });
+
+/** The card's words. rows: [{ name, state, immune?, hidden? }]; states: on, renewed, already, immune, choice, missing, error,
+    foe (not an ally: left to the GM), gm (no target picked), notself (the spell is only for others),
+    undead (an undead target of a spell that treats undead differently: left to the GM). gm: false gives the public line, which names only who got it and
+    keeps immunities, foes and anything hidden from the players to the GM's line (review 7). */
+export function cardWords(effectName, rows, { undone = false, aura = false, gm = true } = {}) {
+  if (!gm) rows = rows.filter(r => ["on", "renewed"].includes(r.state) && !r.hidden);
+  const e = effectWords(effectName), list = names => names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  const by = st => rows.filter(r => st.includes(r.state)).map(r => r.name);
+  const out = [];
+  if (undone) return [`${e}: undone by the GM.`];
+  const on = by(["on", "renewed"]);
+  if (on.length) out.push(`${e} is on ${list(on)}${aura ? ` (its aura gives it to allies inside it)` : ""}.`);
+  const already = by(["already"]); if (already.length) out.push(`${list(already)} already had it from this cast.`);
+  for (const r of rows.filter(r => r.state === "immune")) out.push(`${r.name} is immune${r.immune ? ` (${r.immune})` : ""}.`);
+  const choice = by(["choice"]); if (choice.length) out.push(`It asks a choice: drag it onto ${list(choice)} from the card.`);
+  const missing = by(["missing"]); if (missing.length) out.push(`The effect couldn't be found: drag it onto ${list(missing)} from the card.`);
+  const error = by(["error"]); if (error.length) out.push(`Something went wrong putting it on ${list(error)} (see the console): drag it from the card.`);
+  const notself = by(["notself"]); if (notself.length) out.push(`Not on ${list(notself)}: the spell gives it only to others.`);
+  const undead = by(["undead"]); if (undead.length) out.push(`${list(undead)} ${undead.length === 1 ? "is" : "are"} undead: the spell works differently on undead, left to the GM.`);
+  const foe = by(["foe"]); if (foe.length) out.push(`${list(foe)} ${foe.length === 1 ? "isn't an ally" : "aren't allies"}: left to the GM.`);
+  if (rows.some(r => r.state === "gm")) out.push(`No target was picked: drag it from the card onto who gets it.`);
+  return out.length ? out : gm ? [`${e}: nobody in reach to put it on.`] : [];
+}
