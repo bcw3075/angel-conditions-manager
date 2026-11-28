@@ -42,11 +42,16 @@ function lineOfEffect(scene, a, b) {
 const isDead = actor => !!actor?.isDead || (actor?.hitPoints?.value === 0 && actor?.hasCondition?.("dead"));
 
 /** Act on a cast card: work out who gets the effect, put it on, write the result on the card. Runs on the active GM's page. */
-export async function handleCast(message) {
-  if (!isCastCard(message) || ownedElsewhere(message) || message.flags?.[ID]?.buff) return null;
+export async function handleCast(message, { blocked = [], secret = [], lost = false, only = null } = {}) {
+  /* flat checks (0.2.0): a lost spell puts nothing on; a target whose check failed gets nothing; `only` (after the GM voids a check)
+     puts it on those targets and adds them to the card's rows */
+  if (!isCastCard(message) || ownedElsewhere(message) || (!only && message.flags?.[ID]?.buff)) return null;
+  const flat = message.flags?.[ID]?.flat;   /* review 1: what the card says now wins over what the caller was told */
+  if (flat) { blocked = flat.blocked ?? []; secret = flat.secret ?? []; lost = !!flat.lost; }
+  if (lost) return null;
   const spell = message.item ?? await fromUuid(message.flags.pf2e.origin.uuid).catch(() => null);
   const caster = message.actor ?? spell?.actor; if (!spell || !caster) return null;
-  const shape = buffShape(factsOf(spell)); if (!shape) return null;
+  const shape = buffShape(factsOf(spell)); if (!shape || (only && shape.mode !== "target")) return null;   /* review 2 */
   const token = message.token ?? caster.getActiveTokens?.(false, true)?.[0] ?? null, scene = token?.parent ?? null;
   const rank = Number(message.flags.pf2e.origin.castRank) || spell.rank || null, cast = message.id;
   const rows = [], done = new Set(), hiddenFromPlayers = tok => !!tok?.hidden;
@@ -78,7 +83,10 @@ export async function handleCast(message) {
       if (!notSelf && noTargetFallback(spell.system?.target?.value) === "caster") await put(token, caster, true);
       else rows.push({ name: caster.name, state: "gm" });
     }
+    const skip = new Set(blocked ?? []), keep = only ? new Set(only) : null;
     for (const t of toks) {
+      if (keep && !keep.has(t.uuid)) continue;
+      if (skip.has(t.uuid)) { rows.push({ name: t.name, state: "flat", token: t.uuid, hidden: secret.includes(t.uuid) || !!t.hidden }); continue; }   /* review 3 */
       const self = t.actor === caster || t.id === token?.id;
       if (!self && !t.actor.isAllyOf?.(caster)) { rows.push({ name: t.name, state: "foe", hidden: true, token: t.uuid }); continue; }
       if (self && notSelf) { rows.push({ name: t.name, state: "notself", hidden: true, token: t.uuid }); continue; }   /* Lay on Hands on yourself: no +2 AC */
@@ -87,8 +95,14 @@ export async function handleCast(message) {
     }
   }
   } finally {   /* review 4: whatever went on is on the card, with its Undo */
-    const buff = { effect: shape.effect.name, uuid: shape.effect.uuid, mode: shape.mode, aura, rows, undone: false, at: Date.now() };
-    await message.update({ [`flags.${ID}.buff`]: buff });
+    const was = message.flags?.[ID]?.buff;
+    if (only && was) {
+      const merged = [...(was.rows ?? []).filter(r => !(r.state === "flat" && only.includes(r.token))), ...rows];
+      await message.update({ [`flags.${ID}.buff.rows`]: merged });
+    } else {
+      const buff = { effect: shape.effect.name, uuid: shape.effect.uuid, mode: shape.mode, aura, rows, undone: false, at: Date.now() };
+      await message.update({ [`flags.${ID}.buff`]: buff });
+    }
   }
   return message.flags?.[ID]?.buff ?? null;
 }

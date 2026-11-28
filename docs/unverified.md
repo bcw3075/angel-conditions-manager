@@ -7,3 +7,4 @@ The gate counts the open ones; above the limit in `.modtools.json` a release mus
 
 - (u-1) [0.1.0] open: Line of effect for an emanation is tested only when the GM's page has the cast's scene drawn
 - (u-2) [0.1.0] open: Hex and gridless scenes: an emanation's reach uses square-grid counting
+- (u-3) [0.2.0] open: Confused's recovery check after an Elemental Blast or other action-type attack: the damage-taken card's options must carry attack or action:strike

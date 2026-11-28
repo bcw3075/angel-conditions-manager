@@ -22,5 +22,6 @@ The build protocol of `bcw3075/foundry-mod-tools`: `guide start`, guide --diff, 
 |---|---|---|---|
 | buffs | `docs/features/buffs.md` | scripts/buffs.mjs, scripts/logic.mjs | 11 |
 | effects | `docs/features/effects.md` | scripts/effect.mjs | 4 |
+| flat-checks | `docs/features/flat-checks.md` | scripts/flat.mjs, scripts/flatlogic.mjs | 11 |
 | module | `docs/features/module.md` | scripts/main.mjs, module.json, tools/test/unit.mjs, tools/setup/calendar-off.js | 5 |
 <!-- feature-index:end -->

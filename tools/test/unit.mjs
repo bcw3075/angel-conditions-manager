@@ -1,6 +1,7 @@
 /* Unit tests for the pure logic: node tools/test/unit.mjs */
 import assert from "node:assert/strict";
 import { isCastCard, spellEffectLinks, effectWords, buffShape, noTargetFallback, areaIncludesCaster, feetBetween, spaceOf, cardWords, onlyForOthers, undeadDiffers } from "../../scripts/logic.mjs";
+import { targetFlat, actionFlats, flatKind, damageFromAttackOrSpell, flatWords, otherPreciseSense } from "../../scripts/flatlogic.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 
 let n = 0; const t = (name, f) => { f(); n++; };
@@ -88,6 +89,62 @@ t("only-for-others and undead-differs spells (Lay on Hands, live 2026-11-28)", (
   assert.deepEqual(cardWords("Spell Effect: Lay on Hands", [{ name: "Champ", state: "notself", hidden: true }]), ["Not on Champ: the spell gives it only to others."]);
   assert.deepEqual(cardWords("Spell Effect: Lay on Hands", [{ name: "Skel", state: "undead", hidden: true }]), ["Skel is undead: the spell works differently on undead, left to the GM."]);
   assert.deepEqual(cardWords("Spell Effect: Lay on Hands", [{ name: "Skel", state: "undead", hidden: true }], { gm: false }), []);
+});
+t("flat: targeting (Rules: Concealed, Hidden, Undetected, Invisible, Blinded, Dazzled)", () => {
+  assert.deepEqual(targetFlat({}), { dc: 0, why: null, by: null });
+  assert.equal(targetFlat({ visioner: "observed" }).dc, 0);
+  assert.deepEqual(targetFlat({ visioner: "concealed" }), { dc: 5, why: "concealed", by: "target" });
+  assert.equal(targetFlat({ visioner: "hidden" }).dc, 11);
+  assert.equal(targetFlat({ visioner: "undetected" }).why, "undetected");
+  assert.equal(targetFlat({ target: ["concealed"] }).dc, 5);
+  assert.deepEqual(targetFlat({ target: ["invisible"] }), { dc: 11, why: "invisible", by: "target" });
+  assert.deepEqual(targetFlat({ target: ["invisible"], seesInvisible: true }), { dc: 5, why: "concealed", by: "target" });
+  assert.deepEqual(targetFlat({ attacker: ["dazzled"] }), { dc: 5, why: "dazzled", by: "attacker" });
+  assert.deepEqual(targetFlat({ attacker: ["blinded", "dazzled"] }), { dc: 11, why: "blinded", by: "attacker" });
+  assert.equal(targetFlat({ attacker: ["blinded"], otherPrecise: true }).dc, 0);
+  assert.equal(targetFlat({ visioner: "concealed", attacker: ["blinded"] }).dc, 11, "only the highest is rolled");
+  assert.equal(targetFlat({ visioner: "hidden", attacker: ["dazzled"] }).why, "hidden");
+  assert.equal(otherPreciseSense([{ type: "darkvision", acuity: "precise" }, { type: "scent", acuity: "imprecise" }]), false);
+  assert.equal(otherPreciseSense([{ type: "echolocation", acuity: "precise" }]), true);
+});
+t("flat: the doer's own (Rules: Stupefied, Grabbed, Deafened)", () => {
+  assert.deepEqual(actionFlats({ cast: true, traits: ["concentrate", "manipulate"], stupefied: 2 }), [{ dc: 7, why: "stupefied", value: 2 }]);
+  assert.deepEqual(actionFlats({ cast: false, traits: ["manipulate"], stupefied: 2 }), []);
+  assert.deepEqual(actionFlats({ cast: true, traits: ["concentrate"], grabbed: true }), [], "Shield has no manipulate");
+  assert.deepEqual(actionFlats({ cast: true, traits: ["manipulate", "auditory"], stupefied: 1, grabbed: true, deafened: true }).map(x => x.why), ["stupefied", "grabbed", "deafened"]);
+  assert.deepEqual(actionFlats({ traits: ["auditory"], deafened: true }), [{ dc: 5, why: "deafened" }]);
+});
+t("flat: which cards", () => {
+  const c = (type, more = {}) => ({ flags: { pf2e: { context: { type, ...more } } } });
+  assert.equal(flatKind(c("attack-roll")), "attack");
+  assert.equal(flatKind(c("spell-attack-roll")), "attack");
+  assert.equal(flatKind(c("attack-roll", { isReroll: true })), null, "a reroll keeps the first check");
+  assert.equal(flatKind(c("skill-check", { traits: ["attack"] })), "check");
+  assert.equal(flatKind(c("skill-check", { traits: ["manipulate"] })), "check");
+  assert.equal(flatKind(c("skill-check", { traits: ["secret"] })), null);
+  assert.equal(flatKind(c("saving-throw", { traits: [] })), null);
+  assert.equal(flatKind(c("damage-taken")), "damage");
+  assert.equal(flatKind(c("damage-roll")), null);
+  assert.equal(flatKind({ flags: {} }), null);
+  assert.equal(flatKind({ flags: { pf2e: { origin: { type: "spell", rollOptions: ["origin:action:slug:cast-a-spell"] }, casting: {} } } }), "cast");
+});
+t("flat: confused's damage", () => {
+  assert.equal(damageFromAttackOrSpell({ applied: true, originType: "weapon" }), true);
+  assert.equal(damageFromAttackOrSpell({ applied: true, originType: "spell" }), true);
+  assert.equal(damageFromAttackOrSpell({ applied: true, options: ["action:strike"] }), true);
+  assert.equal(damageFromAttackOrSpell({ applied: true, originType: "condition" }), false, "persistent damage");
+  assert.equal(damageFromAttackOrSpell({ applied: false, originType: "weapon" }), false, "nothing got through");
+  assert.equal(damageFromAttackOrSpell({ applied: true, healing: true, originType: "spell" }), false);
+  assert.equal(damageFromAttackOrSpell({ applied: true, originType: null, options: [] }), false, "damage by hand");
+});
+t("flat: words", () => {
+  assert.equal(flatWords({ kind: "target", why: "hidden", dc: 11, total: 7, ok: false, who: "F", target: "Gob" }), "Flat check DC 11 (Gob is hidden): 7, failure. It doesn't affect Gob.");
+  assert.equal(flatWords({ kind: "target", why: "dazzled", dc: 5, total: 12, ok: true, who: "F", target: "Gob" }), "Flat check DC 5 (F is dazzled): 12, success. It goes ahead.");
+  assert.equal(flatWords({ kind: "action", why: "stupefied", value: 2, dc: 7, total: 3, ok: false, what: "spell" }), "Flat check DC 7 (stupefied 2, casting a spell): 3, failure. The spell is lost.");
+  assert.equal(flatWords({ kind: "action", why: "grabbed", dc: 5, total: 2, ok: false, what: "check" }), "Flat check DC 5 (grabbed, a manipulate action): 2, failure. The action is lost.");
+  assert.equal(flatWords({ kind: "confused", why: "confused", dc: 11, total: 15, ok: true, who: "Gob" }), "Flat check DC 11 (confused, took damage from an attack or spell): 15, success. Gob is no longer confused.");
+  assert.equal(flatWords({ kind: "target", why: "concealed", dc: 5, total: 2, ok: false, target: "Gob", void: true }), "Flat check DC 5 (Gob is concealed): voided by the GM.");
+  assert.deepEqual(cardWords("Spell Effect: Heroism", [{ name: "A", state: "on" }, { name: "B", state: "flat" }], { gm: false }), ["Heroism is on A.", "Not on B: the flat check failed."]);
 });
 t("hook handlers have block bodies (a handler returning false stops every later one)", () => {
   for (const f of readdirSync(new URL("../../scripts/", import.meta.url))) {

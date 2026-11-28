@@ -72,10 +72,10 @@ export const spaceOf = (t, gridSize) => ({ col: Math.round(t.x / gridSize), row:
 
 /** The card's words. rows: [{ name, state, immune?, hidden? }]; states: on, renewed, already, immune, choice, missing, error,
     foe (not an ally: left to the GM), gm (no target picked), notself (the spell is only for others),
-    undead (an undead target of a spell that treats undead differently: left to the GM). gm: false gives the public line, which names only who got it and
+    undead (an undead target of a spell that treats undead differently: left to the GM), flat (its flat check failed, 0.2.0). gm: false gives the public line, which names only who got it and
     keeps immunities, foes and anything hidden from the players to the GM's line (review 7). */
 export function cardWords(effectName, rows, { undone = false, aura = false, gm = true } = {}) {
-  if (!gm) rows = rows.filter(r => ["on", "renewed"].includes(r.state) && !r.hidden);
+  if (!gm) rows = rows.filter(r => ["on", "renewed", "flat"].includes(r.state) && !r.hidden);
   const e = effectWords(effectName), list = names => names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   const by = st => rows.filter(r => st.includes(r.state)).map(r => r.name);
   const out = [];
@@ -87,9 +87,11 @@ export function cardWords(effectName, rows, { undone = false, aura = false, gm =
   const choice = by(["choice"]); if (choice.length) out.push(`It asks a choice: drag it onto ${list(choice)} from the card.`);
   const missing = by(["missing"]); if (missing.length) out.push(`The effect couldn't be found: drag it onto ${list(missing)} from the card.`);
   const error = by(["error"]); if (error.length) out.push(`Something went wrong putting it on ${list(error)} (see the console): drag it from the card.`);
+  const flat = by(["flat"]); if (flat.length) out.push(`Not on ${list(flat)}: the flat check failed.`);
   const notself = by(["notself"]); if (notself.length) out.push(`Not on ${list(notself)}: the spell gives it only to others.`);
   const undead = by(["undead"]); if (undead.length) out.push(`${list(undead)} ${undead.length === 1 ? "is" : "are"} undead: the spell works differently on undead, left to the GM.`);
   const foe = by(["foe"]); if (foe.length) out.push(`${list(foe)} ${foe.length === 1 ? "isn't an ally" : "aren't allies"}: left to the GM.`);
   if (rows.some(r => r.state === "gm")) out.push(`No target was picked: drag it from the card onto who gets it.`);
   return out.length ? out : gm ? [`${e}: nobody in reach to put it on.`] : [];
 }
+
