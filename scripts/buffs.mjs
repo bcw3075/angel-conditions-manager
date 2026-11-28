@@ -1,6 +1,7 @@
 /* Buffs from the party's and the GM's own casts (0.1.0): a spell with no damage, save or attack whose text links one spell effect
    goes on by itself, on the active GM's page, and the cast card says who got it. */
 import { ID, applyEffect, spreadsItself } from "./effect.mjs";
+import { SPELL_COOLDOWN } from "./afterlogic.mjs";
 export { isCastCard };
 import { isCastCard, spellEffectLinks, onlyForOthers, undeadDiffers, buffShape, noTargetFallback, areaIncludesCaster, feetBetween, spaceOf, cardWords } from "./logic.mjs";
 
@@ -54,13 +55,22 @@ export async function handleCast(message, { blocked = [], secret = [], lost = fa
   const shape = buffShape(factsOf(spell)); if (!shape || (only && shape.mode !== "target")) return null;   /* review 2 */
   const token = message.token ?? caster.getActiveTokens?.(false, true)?.[0] ?? null, scene = token?.parent ?? null;
   const rank = Number(message.flags.pf2e.origin.castRank) || spell.rank || null, cast = message.id;
-  const rows = [], done = new Set(), hiddenFromPlayers = tok => !!tok?.hidden;
+  const rows = [], done = new Set(), hiddenFromPlayers = tok => !!tok?.hidden, cooldown = SPELL_COOLDOWN[spell.slug] ?? null;
   const put = async (tok, actor, self) => {
     if (done.has(actor.uuid)) return; done.add(actor.uuid);   /* review 13: one row per creature */
     const name = tok?.name ?? actor.name;
+    /* 0.3.0: a spell's own immunity (Shield after a Shield Block, Guidance for an hour) stops it going on again for now */
+    /* review 1: this cast's own immunity (a re-run of the card) is not "an earlier one" */
+    if (cooldown && (actor.itemTypes?.effect ?? []).some(e => (e._stats?.compendiumSource ?? e.flags?.core?.sourceId) === cooldown.uuid && e.flags?.[ID]?.cast !== cast)) {
+      rows.push({ name, state: "cooldown", hidden: hiddenFromPlayers(tok), token: tok?.uuid ?? null, actor: actor.uuid }); return;
+    }
     let r; try { r = await applyEffect(actor, shape.effect.uuid, { caster, token, spell, rank, self, cast }); }
     catch (e) { console.error(`${ID} | applyEffect`, e); r = { state: "error" }; }   /* review 4: one creature's failure doesn't lose the rest */
-    rows.push({ name, state: r.state, immune: r.immune ?? null, hidden: hiddenFromPlayers(tok), token: tok?.uuid ?? null, actor: actor.uuid, effect: r.effect?.id ?? null, old: r.old?.length ? r.old : null });
+    let imm = null;
+    if (cooldown?.onCast && ["on", "renewed"].includes(r.state)) {   /* Guidance: "Either way, the target is then temporarily immune for 1 hour" */
+      try { imm = (await applyEffect(actor, cooldown.uuid, { caster, token, cast })).effect?.id ?? null; } catch (e) { console.error(`${ID} | immunity`, e); }
+    }
+    rows.push({ name, state: r.state, immune: r.immune ?? null, hidden: hiddenFromPlayers(tok), token: tok?.uuid ?? null, actor: actor.uuid, effect: r.effect?.id ?? null, old: r.old?.length ? r.old : null, imm });
   };
   let aura = false;
   try {
@@ -114,8 +124,10 @@ export async function undo(message) {
   const rows = (buff.rows ?? []).map(r => ({ ...r, old: null }));
   await message.update({ [`flags.${ID}.buff.undone`]: true, [`flags.${ID}.buff.rows`]: rows });
   for (const r of buff.rows ?? []) {
-    if (!r.effect) continue;
+    if (!r.effect && !r.imm) continue;
     const doc = await fromUuid(r.token ?? r.actor).catch(() => null), actor = doc?.actor ?? doc;
+    if (r.imm && actor?.items?.get(r.imm)) await actor.deleteEmbeddedDocuments("Item", [r.imm]);   /* 0.3.0: Guidance's immunity from this cast */
+    if (!r.effect) continue;
     if (!actor?.items?.get(r.effect)) continue;   /* review 3: gone already (a later recast replaced it, or it ran out): put nothing back */
     await actor.deleteEmbeddedDocuments("Item", [r.effect]);
     if (r.old?.length) await actor.createEmbeddedDocuments("Item", r.old, { keepId: true }).catch(e => console.warn(`${ID} | undo`, e));
@@ -134,7 +146,7 @@ export function renderLine(message, html) {
   const p = document.createElement("p"); p.style.margin = "0";
   p.textContent = words.join(" ");
   box.append(p);
-  if (game.user.isGM && !buff.undone && (buff.rows ?? []).some(r => r.effect || r.old)) {
+  if (game.user.isGM && !buff.undone && (buff.rows ?? []).some(r => r.effect || r.old || r.imm)) {
     const b = document.createElement("button"); b.type = "button"; b.dataset.acmUndo = "1"; b.textContent = "Undo";
     b.style.cssText = "margin-top:4px;width:auto;line-height:20px;padding:0 10px;";
     b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); b.disabled = true; undo(message).catch(e => { console.error(`${ID} | undo`, e); b.disabled = false; }); });

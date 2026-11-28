@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { isCastCard, spellEffectLinks, effectWords, buffShape, noTargetFallback, areaIncludesCaster, feetBetween, spaceOf, cardWords, onlyForOthers, undeadDiffers } from "../../scripts/logic.mjs";
 import { targetFlat, actionFlats, flatKind, damageFromAttackOrSpell, flatWords, otherPreciseSense } from "../../scripts/flatlogic.mjs";
+import { afterKind, shieldBlocked, medicineDuration, demoralizeFrightened, treatBonus, frightenedImmunity, degreeOf, durationWords, afterWords, SPELL_COOLDOWN, FX } from "../../scripts/afterlogic.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 
 let n = 0; const t = (name, f) => { f(); n++; };
@@ -146,6 +147,62 @@ t("flat: words", () => {
   assert.equal(flatWords({ kind: "confused", why: "confused", dc: 11, total: 15, ok: true, who: "Gob" }), "Flat check DC 11 (confused, took damage from an attack or spell): 15, success. Gob is no longer confused.");
   assert.equal(flatWords({ kind: "target", why: "concealed", dc: 5, total: 2, ok: false, target: "Gob", void: true }), "Flat check DC 5 (Gob is concealed): voided by the GM.");
   assert.deepEqual(cardWords("Spell Effect: Heroism", [{ name: "A", state: "on" }, { name: "B", state: "flat" }], { gm: false }), ["Heroism is on A.", "Not on B: the flat check failed."]);
+});
+t("after: which cards", () => {
+  const chk = (opts, extra = {}) => ({ flags: { pf2e: { context: { type: "skill-check", options: opts, ...extra }, treatWoundsMacroFlag: { bonus: 0 } } } });
+  assert.equal(afterKind(chk(["action:treat-wounds"])), "medicine");
+  assert.equal(afterKind({ flags: { pf2e: { context: { type: "skill-check", options: ["action:treat-wounds"] } } } }), null, "Workbench's check and the healing roll (no PF2e macro flag)");
+  assert.equal(afterKind({ flags: { treat_wounds_battle_medicine: { id: "t" }, pf2e: {} } }), "workbench");
+  assert.equal(afterKind(chk(["action:treat-poison"])), "treat-poison");
+  assert.equal(afterKind(chk(["action:treat-disease"])), "treat-disease");
+  assert.equal(afterKind(chk(["action:demoralize"])), "demoralize");
+  assert.equal(afterKind(chk(["action:demoralize"], { isReroll: true })), null);
+  assert.equal(afterKind({ flags: { pf2e: { context: { type: "damage-taken" } } } }), "damage");
+  assert.equal(afterKind({ flags: { pf2e: { context: { type: "attack-roll", options: ["action:demoralize"] } } } }), null);
+  assert.equal(afterKind({ flags: {} }), null);
+});
+t("after: Shield Block's words", () => {
+  const T = ["<actor>{actor}</actor>'s shield absorbs {absorbedDamage} damage, with an additional {hpDamage} making it through.", "<actor>{actor}</actor> is unscathed, their shield completely absorbing {absorbedDamage} damage."];
+  assert.equal(shieldBlocked(`<section class="damage-taken"><span class="statements"><span class="target-name">Wiz</span> is unscathed, their shield completely absorbing 8 damage.</span></section>`, T), true);
+  assert.equal(shieldBlocked(`<span class="target-name">Wiz</span>'s shield absorbs 10 damage, with an additional 5 making it through.`, T), true);
+  assert.equal(shieldBlocked(`<span class="target-name">Wiz</span> takes 6 damage.`, T), false);
+  assert.equal(shieldBlocked("anything", []), false);
+});
+t("after: durations and results", () => {
+  assert.deepEqual(medicineDuration({ bm: false }), { value: 1, unit: "hours" });
+  assert.deepEqual(medicineDuration({ bm: false, healer: ["continual-recovery"] }), { value: 10, unit: "minutes" });
+  assert.deepEqual(medicineDuration({ bm: true }), { value: 1, unit: "days" });
+  assert.deepEqual(medicineDuration({ bm: true, patient: ["robust-health"] }), { value: 1, unit: "hours" });
+  assert.deepEqual(medicineDuration({ bm: true, patient: ["godless-healing"] }), { value: 1, unit: "hours" });
+  assert.deepEqual(medicineDuration({ bm: true, healer: ["forensic-medicine-methodology"], degree: 2 }), { value: 1, unit: "hours" });
+  assert.deepEqual(medicineDuration({ bm: true, healer: ["forensic-medicine-methodology"], degree: 1 }), { value: 1, unit: "days" }, "only on a success");
+  assert.deepEqual(medicineDuration({ bm: true, healer: ["continual-recovery"] }), { value: 1, unit: "days" }, "Continual Recovery is Treat Wounds only");
+  assert.deepEqual([3, 2, 1, 0].map(demoralizeFrightened), [2, 1, 0, 0]);
+  assert.deepEqual([3, 2, 1, 0].map(treatBonus), [4, 2, null, -2]);
+  assert.equal(frightenedImmunity(["mental", "poison"]), "mental");
+  assert.equal(frightenedImmunity(["fear-effects"]), "fear-effects");
+  assert.equal(frightenedImmunity(["fire"]), null);
+  assert.deepEqual(["criticalFailure", "failure", "success", "criticalSuccess", "x", 2].map(degreeOf), [0, 1, 2, 3, null, 2]);
+  assert.equal(durationWords({ value: 1, unit: "hours" }), "1 hour");
+  assert.equal(durationWords({ value: 10, unit: "minutes" }), "10 minutes");
+  assert.equal(durationWords({ value: 1, unit: "days" }), "1 day");
+  assert.equal(SPELL_COOLDOWN.shield.uuid, FX.shieldImmunity); assert.equal(SPELL_COOLDOWN.guidance.onCast, true); assert.equal(SPELL_COOLDOWN.shield.onCast, false);
+});
+t("after: the card's words", () => {
+  const h = { value: 1, unit: "hours" }, m10 = { value: 10, unit: "minutes" };
+  assert.deepEqual(afterWords([{ name: "Ana", state: "on", what: "treat-wounds", duration: h }]), ["Ana is now immune to Treat Wounds for 1 hour."]);
+  assert.deepEqual(afterWords([{ name: "Ana", state: "on", what: "battle-medicine", by: "Bo", duration: { value: 1, unit: "days" } }]), ["Ana is now immune to Bo's Battle Medicine for 1 day."]);
+  assert.deepEqual(afterWords([{ name: "Gob", state: "on", what: "demoralize", by: "Ana", duration: m10, frightened: 2 }]), ["Gob is frightened 2 and is immune to Ana's Demoralize for 10 minutes."]);
+  assert.deepEqual(afterWords([{ name: "Skel", state: "on", what: "demoralize", by: "Ana", duration: m10, immune: "mental" }], { gm: true }), ["Skel isn't frightened (immune: mental) and is immune to Ana's Demoralize for 10 minutes."]);
+  assert.deepEqual(afterWords([{ name: "Skel", state: "on", what: "demoralize", by: "Ana", duration: m10, immune: "mental" }], { gm: false }), ["Skel is immune to Ana's Demoralize for 10 minutes."]);
+  assert.deepEqual(afterWords([{ name: "Gob", state: "before", what: "demoralize", by: "Ana" }]), ["Gob was already immune to Ana's Demoralize: this Demoralize has no effect."]);
+  assert.deepEqual(afterWords([{ name: "Wiz", state: "shield", what: "shield", duration: m10 }]), ["Wiz's Shield spell ends after the Shield Block; no Shield again for 10 minutes."]);
+  assert.deepEqual(afterWords([{ name: "Ana", state: "on", what: "treat-poison", bonus: 2, against: "poison" }]), ["Ana: +2 circumstance bonus to the next save against poison."]);
+  assert.deepEqual(afterWords([{ name: "Ana", state: "on", what: "treat-poison", bonus: -2, against: "poison" }]), ["Ana: -2 circumstance penalty to the next save against poison."]);
+  assert.deepEqual(afterWords([{ name: "Hid", state: "on", what: "treat-wounds", duration: h, hidden: true }, { name: "A", state: "already", what: "treat-wounds" }], { gm: false }), []);
+  assert.deepEqual(afterWords([{ name: "x", state: "on", what: "treat-wounds", duration: h }], { undone: true }), ["After-effects: undone by the GM."]);
+  assert.deepEqual(afterWords([{ name: "Bo", state: "nopatient", what: "treat-wounds" }]), ["No patient was targeted: put Treat Wounds immunity on by hand."]);
+  assert.deepEqual(cardWords("Spell Effect: Shield", [{ name: "Wiz", state: "cooldown" }], { gm: false }), ["Not on Wiz: still immune to Shield from an earlier one."]);
 });
 t("hook handlers have block bodies (a handler returning false stops every later one)", () => {
   for (const f of readdirSync(new URL("../../scripts/", import.meta.url))) {

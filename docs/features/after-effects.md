@@ -1,0 +1,53 @@
+---
+feature: after-effects
+files: [scripts/after.mjs, scripts/afterlogic.mjs]
+functions: []
+dependsOn: [effects]
+since: 0.3.0
+---
+What an action leaves behind, put on by itself: Treat Wounds and Battle Medicine immunity, Shield Immunity after a Shield Block, Guidance's immunity, Demoralize's frightened and immunity, Treat Poison's and Treat Disease's bonus.
+
+## Decisions
+- **Automatic, with an Undo** (cm-4, Rhea 2026-11-28, "Automatic, with an Undo"), as for buffs: the after-effect goes on the moment the card posts, the card says what went on, and the GM has an Undo. The world setting `afterEffects` (on by default) switches it off.
+- **No feel round** (Rhea, 2026-11-28, 6:01 PM: "it's just, does it work"): R3 is self-tested and installed in PF2 Test with no round of hers.
+- **Which after-effects** (Angel's call from the design's "immunities first" and Rhea's wish "the hour of immunity after Treat Wounds"; rules read from PF2e 8.7.0's remaster texts in the compendium):
+  - Treat Wounds: every patient is immune to Treat Wounds for 1 hour, whatever the result; 10 minutes when the healer has Continual Recovery. Immunity to every healer's Treat Wounds, as the remaster text says ("immune to Treat Wounds actions").
+  - Battle Medicine: the patient is immune to that healer's Battle Medicine for 1 day, whatever the result; 1 hour when the patient has Robust Health or Godless Healing, or on a success by a healer with Forensic Medicine Methodology.
+  - Shield: after a Shield Block made with the Shield spell, the spell ends and its caster gets Shield Immunity for 10 minutes ("After you use Shield Block, the spell ends and you can't cast it again for 10 minutes").
+  - Guidance: every target that gets its spell effect is also immune for 1 hour ("Either way, the target is then temporarily immune for 1 hour").
+  - A cast of Shield or Guidance on a creature that still has that spell's immunity puts nothing on (row `cooldown`, on both lines: "Not on X: still immune to Shield from an earlier one.").
+  - Demoralize: the target is immune to that demoralizer's Demoralize for 10 minutes, whatever the result (an effect the module makes: PF2e has none), and frightened 1 on a success, 2 on a critical success, never lowered; a target immune to frightened, fear effects, emotion or mental effects isn't frightened (the GM's line says so). A target already immune to that demoralizer gets nothing: "this Demoralize has no effect".
+  - Treat Poison and Treat Disease: PF2e's "Effect: Treat Poison" / "Effect: Treat Disease" on the patient with the result's bonus (+4 critical success, +2 success, −2 critical failure; nothing on a failure); a new one replaces an older one.
+  - Not in R3: Administer First Aid (no after-effect), Aid (PF2e's own), the Rage temporary HP immunity (PF2e's own), outcome conditions of other actions.
+- **Never a second copy** (cm-1's second guard): an effect counts as already there when it is from the same compendium source (for Battle Medicine and Demoralize: from the same giver, by origin or by the name PF2e Workbench's macros give it) and was made by this card, or by another module or a person in the last 10 seconds ("already": nothing added). An older one means the patient was already immune: nothing new is put on, and the card says so; for Treat Wounds and Battle Medicine "the GM decides whether this one counts".
+- **PF2e Workbench's names** (Angel's call, read in Workbench 7.7.5's Treat Wounds and Battle Medicine macro): the immunities are named as Workbench names them ("Treat Wounds", "Battle Medicine by <healer>", "Demoralize Immunity from <name>"), so Workbench's own macro sees a patient the module made immune, and the module sees Workbench's.
+- **Battle Medicine through PF2e's own sheet** (seen live 2026-11-28): PF2e 8.7.0 has no Battle Medicine action; the feat's card links Treat Wounds' check, and that check looks like a Treat Wounds. It counts as Battle Medicine when the healer has the feat and their last card before it, within 2 minutes, is the feat's card, or when the healer is in a started encounter (Treat Wounds takes 10 minutes).
+- **After the flat checks** (0.2.0): an action a flat check lost (grabbed, deafened) leaves nothing behind.
+- **Whose card** (cm-1): a card stamped `handled`, or one by the Runner's account (except a damage-taken card), is the Runner's and is left alone.
+
+## How it works
+- Cards (`afterKind`, pure): `medicine` is PF2e's own Treat Wounds check (a check roll with `action:treat-wounds` and PF2e's `treatWoundsMacroFlag`; the healing roll that follows has neither, and Workbench's own check has no macro flag); `workbench` is Workbench's result card (`flags.treat_wounds_battle_medicine` `{ id: the patient's token id, healerId, dos }`, Battle Medicine when its flavor says so); `treat-poison`, `treat-disease`, `demoralize` by their roll options; `damage` a damage-taken card.
+- Patients: a Treat Wounds, Treat Poison or Treat Disease check names no patient, so `preCreateChatMessage` on the rolling page keeps the roller's targets on it (module flag `targets`); Demoralize's target is in the check's context.
+- Shield Block: a damage-taken card whose speaker has Spell Effect: Shield as its raised shield and whose words match PF2e's `Actor.ApplyDamage.DamagedForNShield` or `ShieldAbsorbsAll` lines (`shieldBlocked`, built from the language file).
+- `handleAfter` (active GM, queued after the flat checks and buffs) puts the effects on (`putAfter`: the compendium effect, or the module's own Demoralize immunity, with the name, duration, giver as origin and a ChoiceSet's answer) and writes the module's flag `after` `{ kind, rows, undone, at }` on the card; `renderAfter` draws `afterWords(...)` and the GM's Undo; `undoAfter` takes off what it made, gives back the Shield spell, the bonus it replaced and the frightened it raised (only when the value is still the one it set).
+- Guidance's immunity and the cooldown rows are in `buffs.mjs` (`SPELL_COOLDOWN`): the row keeps the immunity's id (`imm`) so the cast's Undo takes it off too.
+
+## Checks
+- (ae-1) {live} {player} Treat Wounds by PF2e's action (as Test Player, a patient targeted): the patient gets Treat Wounds immunity for 1 hour; with the healer's Continual Recovery 10 minutes; Test Player sees the line, no Undo; the GM's Undo takes it off.
+- (ae-2) {live} Treat Wounds on a patient already immune: nothing new; the card says already immune. With no patient targeted: the card says so.
+- (ae-3) {live} Battle Medicine from the feat's card (its Treat Wounds link) and in an encounter: Battle Medicine immunity from that healer for 1 day, not Treat Wounds immunity; a second healer's Battle Medicine on the same patient still works.
+- (ae-4) {live} PF2e Workbench's Treat Wounds and Battle Medicine macro: its result card puts the immunity on once, under Workbench's name; Workbench's own check card adds nothing.
+- (ae-5) {live} Shield Block with the Shield spell (a damage card applied with Shield Block): the spell's effect ends, Shield Immunity goes on for 10 minutes; casting Shield again then puts nothing on ("still immune"); Undo gives the spell back.
+- (ae-6) {live} {player} Guidance cast at an ally: Spell Effect: Guidance and Guidance Immunity (1 hour) on the ally; cast again: nothing ("still immune"); the cast's Undo takes both off.
+- (ae-7) {live} {player} Demoralize at a foe: success frightened 1, critical success 2, failure none; immune to that demoralizer for 10 minutes; a second Demoralize by the same character does nothing; another character's works; a mindless or fear-immune target isn't frightened.
+- (ae-8) {live} Treat Poison and Treat Disease: the result's bonus effect on the patient; a failure puts nothing on.
+- (ae-9) {live} With the setting off, nothing; a Runner card (stamped `handled`) is left alone; a grabbed healer whose flat check fails leaves no immunity.
+- (ae-10) {unit} The pure logic: which cards, Shield Block's words, durations, results, the card's words.
+
+## Traps
+- PF2e 8.7.0's Treat Wounds check records no target (the check's context target is null): the patient comes only from the roller's targets kept on the card, or from Toolbelt's targets on the healing roll that follows.
+- A Shield Block that takes all the damage makes a damage-taken card with `appliedDamage: null`: read the speaker, not the applied damage's uuid.
+
+## Open items
+- A Battle Medicine rolled from the feat card's link outside an encounter more than 2 minutes after the feat's card counts as Treat Wounds.
+- Medic Dedication's once-a-day Battle Medicine on an immune patient: the card says the patient was already immune; the GM decides.

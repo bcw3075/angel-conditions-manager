@@ -3,7 +3,8 @@
 ## Layout
 - `module.json`: the manifest; `download` is the zip committed at `dist/angel-conditions-manager.zip`, built only by `gate`.
 - `scripts/main.mjs`: settings, hooks and the API (Foundry glue).
-- `scripts/logic.mjs`: pure logic with no Foundry globals (reading a spell, who an emanation catches), run by the unit tests in plain Node.
+- `scripts/logic.mjs`, `scripts/flatlogic.mjs`, `scripts/afterlogic.mjs`: pure logic with no Foundry globals (reading a spell, who an emanation catches, the flat checks, the after-effects), run by the unit tests in plain Node.
+- `scripts/buffs.mjs`, `scripts/flat.mjs`, `scripts/after.mjs`, `scripts/effect.mjs`: the Foundry side of buffs, flat checks, after-effects and putting an effect on.
 - `tools/test/unit.mjs`: the unit tests (`node tools/test/unit.mjs`).
 - `tools/setup/`: page checks run through the bridge's `run_script`.
 
@@ -20,6 +21,7 @@ The build protocol of `bcw3075/foundry-mod-tools`: `guide start`, guide --diff, 
 <!-- feature-index:start -->
 | Feature | Doc | Owns | Checks |
 |---|---|---|---|
+| after-effects | `docs/features/after-effects.md` | scripts/after.mjs, scripts/afterlogic.mjs | 10 |
 | buffs | `docs/features/buffs.md` | scripts/buffs.mjs, scripts/logic.mjs | 11 |
 | effects | `docs/features/effects.md` | scripts/effect.mjs | 4 |
 | flat-checks | `docs/features/flat-checks.md` | scripts/flat.mjs, scripts/flatlogic.mjs | 11 |
