@@ -92,6 +92,8 @@ async function stageDamage(actor, aff) {
       await actor.applyDamage({ damage: roll, token: doc, rollOptions: new Set([...aff.traits.map(t => `item:trait:${t}`), ...aff.traits]), breakdown: [`${aff.source}, stage ${aff.stage}: ${roll.formula}`] });
       const card = game.messages.contents.slice(-5).reverse().find(m => !before.has(m.id) && m.flags?.pf2e?.context?.type === "damage-taken" && m.flags?.pf2e?.appliedDamage?.uuid === actor.uuid);
       if (card) undo.cards.push(card.id);
+      /* PF2e posts the damage-taken card to everyone: a creature no player owns keeps its affliction's damage to the GMs */
+      if (card && aff.hidden && !card.whisper?.length) await card.update({ whisper: game.users.filter(u => u.isGM).map(u => u.id) });
       out.push(`${what} applied`);
     } else out.push(`${what} to apply by hand (no token on this scene)`);
   }
