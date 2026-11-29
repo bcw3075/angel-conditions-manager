@@ -37,6 +37,9 @@ Remembered DCs and the save buttons: a condition put on after a save keeps that 
 - (dc-9) {unit} The pure logic: plain words, condition names, the new-save rule, save facts, which save a condition takes, the cards' words.
 
 ## Traps
+- A test of the Runner's Do It from a script runs only on the runner's page (the Bridge's), with the request id, one step per call; from Angel's page it does nothing (0.4.0).
+- A PF2e roll dialog opens on Angel's and Test Player's pages even with `skipDialog` (their "Always Show Dialog" is on): start the roll (or the API's retch) as a background job and press Roll with a real click. The dice rig (Foundry's randomUniform set to a constant u) gives d20 = 20 - floor(20u) (0.4.0).
+- A hero point reroll deletes the first card, and an older Retch card of the same creature is still in the chat: the roll a reroll replaces is the creature's `lastReduce`, never a chat search (test build 2 counted a success twice) (0.4.0).
 
 ## Open items
 - The new-save rule is read from the whole source text, not the result paragraph it sits in: Paralyze's turn-end save is offered after a failure too, though only its critical failure allows it.
