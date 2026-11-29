@@ -72,7 +72,7 @@ export const spaceOf = (t, gridSize) => ({ col: Math.round(t.x / gridSize), row:
 
 /** The card's words. rows: [{ name, state, immune?, hidden? }]; states: on, renewed, already, immune, choice, missing, error,
     foe (not an ally: left to the GM), gm (no target picked), notself (the spell is only for others),
-    undead (an undead target of a spell that treats undead differently: left to the GM), flat (its flat check failed, 0.2.0),
+    undead (an undead target of a spell that treats undead differently: left to the GM), dead (a dead target: left to the GM, 0.6.1), flat (its flat check failed, 0.2.0),
     cooldown (the spell's own immunity is on it: Shield after a Shield Block, Guidance, 0.3.0). gm: false gives the public line, which names only who got it and
     keeps immunities, foes and anything hidden from the players to the GM's line (review 7). */
 export function cardWords(effectName, rows, { undone = false, aura = false, gm = true } = {}) {
@@ -92,6 +92,7 @@ export function cardWords(effectName, rows, { undone = false, aura = false, gm =
   const cooldown = by(["cooldown"]); if (cooldown.length) out.push(`Not on ${list(cooldown)}: still immune to ${e} from an earlier one.`);
   const notself = by(["notself"]); if (notself.length) out.push(`Not on ${list(notself)}: the spell gives it only to others.`);
   const undead = by(["undead"]); if (undead.length) out.push(`${list(undead)} ${undead.length === 1 ? "is" : "are"} undead: the spell works differently on undead, left to the GM.`);
+  const dead = by(["dead"]); if (dead.length) out.push(`${list(dead)} ${dead.length === 1 ? "is" : "are"} dead: left to the GM.`);
   const foe = by(["foe"]); if (foe.length) out.push(`${list(foe)} ${foe.length === 1 ? "isn't an ally" : "aren't allies"}: left to the GM.`);
   if (rows.some(r => r.state === "gm")) out.push(`No target was picked: drag it from the card onto who gets it.`);
   return out.length ? out : gm ? [`${e}: nobody in reach to put it on.`] : [];

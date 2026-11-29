@@ -101,6 +101,7 @@ export async function handleCast(message, { blocked = [], secret = [], lost = fa
       if (!self && !t.actor.isAllyOf?.(caster)) { rows.push({ name: t.name, state: "foe", hidden: true, token: t.uuid }); continue; }
       if (self && notSelf) { rows.push({ name: t.name, state: "notself", hidden: true, token: t.uuid }); continue; }   /* Lay on Hands on yourself: no +2 AC */
       if (undeadOdd && t.actor.traits?.has?.("undead")) { rows.push({ name: t.name, state: "undead", hidden: true, token: t.uuid }); continue; }
+      if (isDead(t.actor)) { rows.push({ name: t.name, state: "dead", hidden: true, token: t.uuid }); continue; }   /* 0.6.1: a dead ally is no creature to buff, as in an area */
       await put(t, t.actor, self);
     }
   }

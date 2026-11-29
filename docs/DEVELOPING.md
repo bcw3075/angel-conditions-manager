@@ -23,7 +23,7 @@ The build protocol of `bcw3075/foundry-mod-tools`: `guide start`, guide --diff, 
 |---|---|---|---|
 | afflictions | `docs/features/afflictions.md` | scripts/afflict.mjs, scripts/afflictlogic.mjs | 10 |
 | after-effects | `docs/features/after-effects.md` | scripts/after.mjs, scripts/afterlogic.mjs | 11 |
-| buffs | `docs/features/buffs.md` | scripts/buffs.mjs, scripts/logic.mjs | 12 |
+| buffs | `docs/features/buffs.md` | scripts/buffs.mjs, scripts/logic.mjs | 13 |
 | dcs | `docs/features/dcs.md` | scripts/dcs.mjs, scripts/dclogic.mjs | 9 |
 | effects | `docs/features/effects.md` | scripts/effect.mjs | 5 |
 | flat-checks | `docs/features/flat-checks.md` | scripts/flat.mjs, scripts/flatlogic.mjs | 11 |

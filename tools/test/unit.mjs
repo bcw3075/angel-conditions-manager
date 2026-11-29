@@ -73,6 +73,8 @@ t("card words", () => {
   assert.deepEqual(cardWords("Spell Effect: Courageous Anthem", [{ name: "A", state: "on" }, { name: "B", state: "renewed" }, { name: "C", state: "on" }, { name: "Skel", state: "immune", immune: "mental" }]),
     ["Courageous Anthem is on A, B and C.", "Skel is immune (mental)."]);
   assert.deepEqual(cardWords("Spell Effect: Bless", [{ name: "Cleric", state: "on" }], { aura: true }), ["Bless is on Cleric (its aura gives it to allies inside it)."]);
+  assert.deepEqual(cardWords("Spell Effect: Heroism", [{ name: "Fighter", state: "dead", hidden: true }]), ["Fighter is dead: left to the GM."]);
+  assert.deepEqual(cardWords("Spell Effect: Heroism", [{ name: "Fighter", state: "dead", hidden: true }], { gm: false }), []);
   assert.deepEqual(cardWords("Spell Effect: Haste", [{ name: "Gob", state: "foe" }]), ["Gob isn't an ally: left to the GM."]);
   assert.deepEqual(cardWords("Spell Effect: Haste", [{ name: "x", state: "gm" }]), ["No target was picked: drag it from the card onto who gets it."]);
   assert.deepEqual(cardWords("Spell Effect: Haste", [{ name: "A", state: "on" }], { undone: true }), ["Haste: undone by the GM."]);
