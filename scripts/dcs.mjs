@@ -2,7 +2,7 @@
    (a Fortitude save against it, success −1, critical success −2) and a condition whose source lets the creature try a new save at the
    end of its turns gets a Save button there; the GM can set a DC when none is known. All automatic work on the active GM's page. */
 import { ID } from "./effect.mjs";
-import { afflictOn, afflictFromSave, handleStageSave, afflictedBy, afflictionOf } from "./afflict.mjs";
+import { afflictOn, afflictFromSave, handleStageSave, handleExposeSave, afflictedBy, afflictionOf } from "./afflict.mjs";
 import { SAVE_CONDITIONS, RETCH, NEVER_REDUCE, plainText, conditionsNamed, inflicted, newSaveRule, saveFacts, degreeOf, retchDrop, newSaveResult,
   pickSave, keepSaves, dcCardWords, resultWords, conditionName, dcWords } from "./dclogic.mjs";
 
@@ -53,7 +53,7 @@ export async function recordSave(actor, { dc, stat, degree = null, origin, card 
   await actor.update({ [`flags.${ID}.saves`]: keepSaves(actor.flags?.[ID]?.saves, rec, { now, within: WITHIN }) });
   /* a condition already put on just before the save was rolled (the GM was quick) takes it too */
   for (const c of actor.itemTypes?.condition ?? []) {
-    if (recordOf(c) || !rec.names.includes(c.slug) || !tracked(c.slug)) continue;
+    if (recordOf(c) || afflictedBy(c) || !rec.names.includes(c.slug) || !tracked(c.slug)) continue;   /* 0.6.0: an affliction's own conditions keep its DC (or none) */
     const made = c._stats?.createdTime; if (!Number.isFinite(made) || now - made > 120000) continue;
     await remember(c, rec);
   }
@@ -309,12 +309,13 @@ export async function onToolbeltSaves(message) {
 export async function onSaveCard(message) {
   const facts = saveFacts(message?.flags?.pf2e?.context); if (!facts) return;
   if (facts.afflict) return afflictOn() ? handleStageSave(message, facts) : null;   /* 0.6.0: an affliction's stage save */
+  if (facts.expose) return afflictOn() ? handleExposeSave(message, facts) : null;   /* 0.6.0: the first save from a poisonous Strike */
   if (facts.reduce) return on() ? handleReduce(message, facts) : null;
   const origin = message.flags?.pf2e?.origin?.uuid ?? null, actor = message.actor;
   if (!origin || !actor) return;
   const save = { dc: facts.dc, stat: facts.stat, degree: facts.degree, origin, card: message.id, key: message.id };
   if (on()) await recordSave(actor, save);
-  await afflictFromSave(actor, save);
+  await afflictFromSave(actor, { ...save, reroll: facts.reroll });   /* a reroll's new card replaces the exposure it rerolls */
 }
 
 /** Wire the hooks (called from main.mjs at init). */

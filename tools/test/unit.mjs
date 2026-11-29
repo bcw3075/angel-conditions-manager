@@ -417,4 +417,13 @@ t("afflictions: words and the clock", () => {
   assert.equal(nextDue({ ...c, stage: 2 }, 100), 106); assert.equal(nextDue({ ...c, stage: 0, onsetSeconds: 600 }, 100), 700); assert.equal(nextDue({ ...c, stage: 0, onsetSeconds: null }, 100), null);
   assert.equal(nextDue({ ...p, stage: 5 }, 0), null, "the last stage (dead) has no length"); assert.equal(nextDue({ ...p, stage: 1 }, 0), 10800);
 });
+t("afflictions: review fixes (test build 2)", () => {
+  assert.deepEqual(stageDamage("2d6 fire and 1d6 poison damage"), [{ formula: "2d6", type: "fire", persistent: false }, { formula: "1d6", type: "poison", persistent: false }], "mixed types: each read");
+  assert.deepEqual(stageDamage("the damage doubles, no damage"), [], "words that aren't types");
+  const p = parseAffliction(PLAGUE, { traits: ["disease"] });
+  assert.match(stageWords(5, p), /death is the GM's call/, "a stage that kills says it is the GM's call");
+  assert.equal(afflictWords({ kind: "exposed", name: "Ezren", source: "Giant Centipede Venom", stat: "Fortitude" }), "Ezren is hit by Giant Centipede Venom: a Fortitude save against it.");
+  const f = saveFacts({ type: "saving-throw", dc: { value: 17 }, statistic: "fortitude", outcome: "failure", options: ["acm:expose:abc123"] });
+  assert.deepEqual(f.expose, { card: "abc123" }); assert.equal(f.afflict, undefined);
+});
 console.log(`unit: ${n} groups passed`);

@@ -69,7 +69,10 @@ export function saveFacts(ctx) {
   /* 0.6.0: an affliction's stage save, `acm:afflict:<effect id>:<its save number>` */
   const aopt = (ctx.options ?? []).find(o => /^acm:afflict:/.test(o));
   const afflict = aopt ? { item: aopt.split(":")[2], seq: Number(aopt.split(":")[3]) } : null;
-  return { dc, stat, degree: degreeOf(ctx.outcome), reduce, reroll: !!ctx.isReroll, ...(afflict ? { afflict } : {}) };
+  /* 0.6.0: the first save from a poisonous Strike's exposure card, `acm:expose:<card id>` */
+  const eopt = (ctx.options ?? []).find(o => /^acm:expose:/.test(o));
+  const expose = eopt ? { card: eopt.split(":")[2] } : null;
+  return { dc, stat, degree: degreeOf(ctx.outcome), reduce, reroll: !!ctx.isReroll, ...(afflict ? { afflict } : {}), ...(expose ? { expose } : {}) };
 }
 
 /** How much a Retch takes off sickened: critical success 2, success 1, otherwise 0. */

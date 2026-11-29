@@ -45,16 +45,13 @@ export function stageConditions(text) {
   return out;
 }
 
-/** A stage's damage: [{ formula, type, persistent }] from "1d4 poison damage", "1d6 persistent bleed damage", "2d6 fire". */
+/** A stage's damage: [{ formula, type, persistent }] from "1d4 poison damage", "1d6 persistent bleed damage", "2d6 fire and 1d6
+    poison damage", "1d4 poison" (an @Damage written as words). Only PF2e's damage types count (review 13: "the" and "no" aren't types). */
+const DAMAGE_TYPES = "acid|bleed|cold|electricity|fire|force|mental|poison|sonic|spirit|vitality|void|bludgeoning|piercing|slashing|untyped";
 export function stageDamage(text) {
   const out = [];
-  for (const m of String(text ?? "").matchAll(/(\d+d\d+(?:\s*[+-]\s*\d+)?|\b\d+)\s+(persistent\s+)?([a-z]+)(?:\s+and\s+[a-z]+)?\s+damage/gi)) {
-    if (["no", "the"].includes(m[3].toLowerCase())) continue;
+  for (const m of String(text ?? "").matchAll(new RegExp(`(\\d+d\\d+(?:\\s*[+-]\\s*\\d+)?|\\b\\d+)\\s+(persistent\\s+)?(${DAMAGE_TYPES})\\b`, "gi")))
     out.push({ formula: m[1].replace(/\s+/g, ""), type: m[3].toLowerCase(), persistent: !!m[2] });
-  }
-  /* "1d4 poison damage and fatigued" after a stage that wrote the damage as @Damage: "1d4 poison" with no "damage" word */
-  if (!out.length) for (const m of String(text ?? "").matchAll(/(\d+d\d+(?:[+-]\d+)?)\s+(persistent\s+)?(acid|bleed|cold|electricity|fire|force|mental|poison|sonic|spirit|vitality|void|bludgeoning|piercing|slashing)\b/gi))
-    out.push({ formula: m[1], type: m[3].toLowerCase(), persistent: !!m[2] });
   return out;
 }
 
@@ -119,7 +116,7 @@ export function stageWords(stage, aff) {
   if (!stage) return "in its onset";
   const s = aff?.stages?.find(x => x.n === stage); if (!s) return `stage ${stage}`;
   const len = s.rolled ?? s.duration;
-  return `stage ${stage} of ${aff.stages.length}: ${s.text || "no effect"}${len ? ` (${durationWords(len)})` : ""}`;
+  return `stage ${stage} of ${aff.stages.length}: ${s.text || "no effect"}${len ? ` (${durationWords(len)})` : ""}${s.dead ? " (death is the GM's call: the module doesn't kill)" : ""}`;
 }
 export const durationWords = d => d ? `${d.value} ${Number(d.value) === 1 ? d.unit.replace(/s$/, "") : d.unit}` : "";
 
@@ -135,6 +132,7 @@ export function afflictWords(r) {
     case "due": return `${what}: ${r.name}'s save (${r.stat ?? "Fortitude"}) for the end of ${stageWords(r.from, r.aff).replace(/:.*$/, "")}.`;
     case "max": return `${what} ran its maximum duration (${durationWords(r.aff?.max)}): ${r.name} is no longer afflicted.`;
     case "cured": return `${r.name} is no longer afflicted by ${what}.`;
+    case "exposed": return `${r.name} is hit by ${what}: a ${r.stat ?? "Fortitude"} save against it.`;
     default: return "";
   }
 }

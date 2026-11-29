@@ -2,7 +2,7 @@
    scene's creatures, and the tool that puts a condition on for a time (replacing PF2e Toolbelt's Condition Manager, which is
    switched off for every user). */
 import { ID } from "./effect.mjs";
-import { afflictionOf, afflict } from "./afflict.mjs";
+import { afflictionOf, afflictOn } from "./afflict.mjs";
 import { parseAffliction, isAfflictionItem } from "./afflictlogic.mjs";
 import { UNITS, EXPIRIES, NOT_TIMED, counted, cleanDuration, timedEffectData, isTimer, sortTimers, rowWords } from "./timerlogic.mjs";
 
@@ -171,7 +171,11 @@ function wire(root) {
     s.addEventListener("drop", async ev => {
       ev.preventDefault(); s.style.outline = "";
       const actor = await fromUuid(s.dataset.actor), poison = await droppedAffliction(ev);
-      if (poison) { if (!isActiveGM()) return ui.notifications?.warn("Only the active GM's page puts an affliction on."); return afflict(actor, poison, { degree: 1, key: `drop:${Date.now()}` }); }   /* 0.6.0: as a failed save */
+      if (poison) {   /* 0.6.0: as a failed save, through the API (the module's queue and the setting) */
+        if (!isActiveGM()) return ui.notifications?.warn("Only the active GM's page puts an affliction on.");
+        if (!afflictOn()) return ui.notifications?.warn("Afflictions are switched off in the module's settings.");
+        return game.modules.get(ID).api.afflict(actor, poison, { degree: 1 });
+      }
       const got = await droppedCondition(ev); if (!got) return ui.notifications?.warn("Drop a condition, or a poison or disease (from the compendium or a sheet).");
       openTool({ tokens: [await fromUuid(s.dataset.actor)], slug: got.slug, value: got.value });
     });
