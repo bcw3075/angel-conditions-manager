@@ -38,6 +38,7 @@ The Timers list (every timed effect and affliction on the party and the scene's 
 - (tm-9) {unit} The pure logic: durations, time left in words, the tool's effect data, which effects are timers, their order and words.
 
 ## Traps
+- A recreated effect gets a new start from PF2e: an Undo that makes the tool's effect again puts its old `system.start` back (test build 3 restarted 10 minutes).
 - PF2e ends a timed effect by the clock only out of an encounter: in one, moving the world clock leaves an expired effect on until the next turn event (seen 0.5.0 test build 1: three expired effects stayed during a fight, and went at the next clock tick after it ended).
 - The granted condition's own name already carries its value ("Frightened 2"): the Timers list uses it as it is (test build 1 showed "Frightened 2 2").
 

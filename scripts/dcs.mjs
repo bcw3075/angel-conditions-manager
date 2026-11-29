@@ -143,6 +143,7 @@ async function putBack(actor, res) {
   if (res.keptEffect) {
     /* 0.5.0: the tool's effect comes back, its grant makes the condition again: give that one its value and DC back */
     const [eff] = await actor.createEmbeddedDocuments("Item", [res.keptEffect], { keepId: true }); if (!eff) return false;
+    if (res.keptEffect.system?.start) await eff.update({ "system.start": res.keptEffect.system.start });   /* PF2e restarts a new effect's clock (test build 3: 10 minutes again) */
     const c = actor.items.find(i => i.type === "condition" && i.flags?.pf2e?.grantedBy?.id === eff.id);
     if (c) { await c.update({ [`flags.${ID}.dc`]: res.kept.flags?.[ID]?.dc ?? null }); if (Number(c.value) !== Number(res.from)) await game.pf2e.ConditionManager.updateConditionValue(c.id, actor, res.from); }
     return true;

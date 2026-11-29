@@ -325,11 +325,11 @@ t("timers: when it ends, and a duration", () => {
 });
 const cond = { uuid: "Compendium.pf2e.conditionitems.Item.F", slug: "frightened", name: "Frightened", img: "f.webp", valued: true };
 t("timers: the tool's effect", () => {
-  assert.equal(timedName({ condition: "Frightened", value: 2, valued: true }), "Effect: Frightened 2");
+  assert.equal(timedName({ condition: "Frightened", value: 2, valued: true }), "Effect: Frightened");
   assert.equal(timedName({ condition: "Blinded", value: 2, valued: false, origin: "Gob" }), "Effect: Blinded (Gob)");
   assert.equal(timedName({ label: "  Fear  ", condition: "Frightened" }), "Fear");
   const d = timedEffectData("acm", { condition: cond, value: "2", duration: { value: 3, unit: "rounds", expiry: "turn-end" }, origin: { actor: "Actor.g", token: "Scene.s.Token.t", name: "Gob" }, hidden: true, dc: "18", stat: "will", source: " Fear ", by: "u1" });
-  assert.equal(d.type, "effect"); assert.equal(d.name, "Effect: Frightened 2 (Gob)"); assert.equal(d.img, "f.webp");
+  assert.equal(d.type, "effect"); assert.equal(d.name, "Effect: Frightened (Gob)"); assert.equal(d.img, "f.webp");
   assert.deepEqual(d.system.duration, { value: 3, unit: "rounds", expiry: "turn-end", sustained: false });
   assert.equal(d.system.unidentified, true); assert.deepEqual(d.system.tokenIcon, { show: false });
   assert.deepEqual(d.system.rules, [{ key: "GrantItem", uuid: cond.uuid, onDeleteActions: { grantee: "restrict" }, alterations: [{ mode: "override", property: "badge-value", value: 2 }] }]);

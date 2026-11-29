@@ -55,10 +55,10 @@ export function durationText({ value, unit } = {}) {
   return plural(Number(value) || 1, one);
 }
 
-/** The effect's name: "Effect: Frightened 2", with the origin when it is someone else ("(Goblin)"), or the label typed. */
+/** The effect's name: "Effect: Frightened", with the origin when it is someone else ("(Goblin)"), or the label typed. */
 export function timedName({ label = "", condition = "", value = null, valued = false, origin = null } = {}) {
   const typed = String(label ?? "").trim(); if (typed) return typed;
-  const n = `Effect: ${condition}${valued && Number(value) > 0 ? ` ${Number(value)}` : ""}`;
+  const n = `Effect: ${condition}`;   /* no value: a Retch can lower it (test build 3 left "Effect: Sickened 2" on sickened 1) */
   return origin ? `${n} (${origin})` : n;
 }
 
