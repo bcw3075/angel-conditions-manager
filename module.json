@@ -1,8 +1,8 @@
 {
   "id": "angel-conditions-manager",
   "title": "Conditions Manager",
-  "description": "PF2e automation for what conditions and effects leave behind: spell effects from the party's and the GM's own casts go on by themselves (with an Undo for the GM), flat checks roll by themselves (concealed, hidden, blinded, dazzled, stupefied, grabbed, deafened, confused), after-effects go on by themselves (Treat Wounds, Battle Medicine, Shield and Guidance immunity, Demoralize's frightened and immunity, Treat Poison and Disease bonuses), save DCs are remembered (Retch and new-save buttons), and a Timers list shows every timed effect with a timed-condition tool that replaces PF2e Toolbelt's Condition Manager. Works alongside the Encounter Builder's Runner without applying anything twice.",
-  "version": "0.5.0",
+  "description": "PF2e automation for what conditions and effects leave behind: spell effects from the party's and the GM's own casts go on by themselves (with an Undo for the GM), flat checks roll by themselves (concealed, hidden, blinded, dazzled, stupefied, grabbed, deafened, confused), after-effects go on by themselves (Treat Wounds, Battle Medicine, Shield and Guidance immunity, Demoralize's frightened and immunity, Treat Poison and Disease bonuses), save DCs are remembered (Retch and new-save buttons), a Timers list shows every timed effect with a timed-condition tool that replaces PF2e Toolbelt's Condition Manager, and poisons and diseases run by themselves (stages, damage, conditions and the saves between them, by the clock or the creature's turns). Works alongside the Encounter Builder's Runner without applying anything twice.",
+  "version": "0.6.0",
   "compatibility": {
     "minimum": "14",
     "verified": "14.370"

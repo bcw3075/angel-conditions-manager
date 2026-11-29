@@ -3,8 +3,8 @@
 ## Layout
 - `module.json`: the manifest; `download` is the zip committed at `dist/angel-conditions-manager.zip`, built only by `gate`.
 - `scripts/main.mjs`: settings, hooks and the API (Foundry glue).
-- `scripts/logic.mjs`, `scripts/flatlogic.mjs`, `scripts/afterlogic.mjs`, `scripts/dclogic.mjs`, `scripts/timerlogic.mjs`: pure logic with no Foundry globals (reading a spell, who an emanation catches, the flat checks, the after-effects, the remembered DCs, the timers' words and the timed effect's data), run by the unit tests in plain Node.
-- `scripts/buffs.mjs`, `scripts/flat.mjs`, `scripts/after.mjs`, `scripts/dcs.mjs`, `scripts/timers.mjs`, `scripts/effect.mjs`: the Foundry side of buffs, flat checks, after-effects, remembered DCs and save buttons, the Timers list and the timed-condition tool, and putting an effect on.
+- `scripts/logic.mjs`, `scripts/flatlogic.mjs`, `scripts/afterlogic.mjs`, `scripts/dclogic.mjs`, `scripts/timerlogic.mjs`, `scripts/afflictlogic.mjs`: pure logic with no Foundry globals (reading a spell, who an emanation catches, the flat checks, the after-effects, the remembered DCs, the timers' words and the timed effect's data, afflictions read from their text and their stage rules), run by the unit tests in plain Node.
+- `scripts/buffs.mjs`, `scripts/flat.mjs`, `scripts/after.mjs`, `scripts/dcs.mjs`, `scripts/timers.mjs`, `scripts/afflict.mjs`, `scripts/effect.mjs`: the Foundry side of buffs, flat checks, after-effects, remembered DCs and save buttons, the Timers list and the timed-condition tool, afflictions and their stage saves, and putting an effect on.
 - `tools/test/unit.mjs`: the unit tests (`node tools/test/unit.mjs`).
 - `tools/setup/`: page checks run through the bridge's `run_script`.
 
@@ -21,6 +21,7 @@ The build protocol of `bcw3075/foundry-mod-tools`: `guide start`, guide --diff, 
 <!-- feature-index:start -->
 | Feature | Doc | Owns | Checks |
 |---|---|---|---|
+| afflictions | `docs/features/afflictions.md` | scripts/afflict.mjs, scripts/afflictlogic.mjs | 10 |
 | after-effects | `docs/features/after-effects.md` | scripts/after.mjs, scripts/afterlogic.mjs | 10 |
 | buffs | `docs/features/buffs.md` | scripts/buffs.mjs, scripts/logic.mjs | 11 |
 | dcs | `docs/features/dcs.md` | scripts/dcs.mjs, scripts/dclogic.mjs | 9 |

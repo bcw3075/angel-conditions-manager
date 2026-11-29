@@ -93,6 +93,12 @@ export function sortTimers(rows) {
 
 /** The words of a timer's row: "Frightened 2: 3 rounds, ends at the start of Goblin's turn. DC 18 Will (Fear)". */
 export function rowWords(r) {
+  if (r.kind === "affliction") {   /* 0.6.0: "Arsenic: stage 2 of 3, next save in 1 minute. DC 18 Fortitude" */
+    const when = r.remaining === Infinity || r.remaining == null ? "" : r.waiting ? ", the save is waiting" : `, ${r.stage ? "next save" : "ends"} ${r.remaining <= 0 ? "now" : `in ${timeLeft(r.remaining, { inCombat: r.inCombat, unit: r.unit })}`}`;
+    let a = `${r.name}: ${r.stage ? `stage ${r.stage} of ${r.maxStage}` : "onset"}${when}`;
+    if (r.dc) a += `. DC ${r.dc}${r.stat ? ` ${r.stat.charAt(0).toUpperCase()}${r.stat.slice(1)}` : ""}`;
+    return r.hidden ? `${a}. Hidden from players` : a;
+  }
   const bits = [timeLeft(r.remaining, { inCombat: r.inCombat, unit: r.unit })];
   if (r.sustained) bits.push("sustained");
   if (r.counted && r.expiry) bits.push(`ends ${endsWords(r.expiry, r.originName)}`);

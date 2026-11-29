@@ -66,7 +66,10 @@ export function saveFacts(ctx) {
   const opt = (ctx.options ?? []).find(o => /^acm:reduce:/.test(o));
   let reduce = null;
   if (opt) { const [, , slug, item, how, card] = opt.split(":"); reduce = { slug, item, how: how ?? "retch", card: card || null }; }
-  return { dc, stat, degree: degreeOf(ctx.outcome), reduce, reroll: !!ctx.isReroll };
+  /* 0.6.0: an affliction's stage save, `acm:afflict:<effect id>:<its save number>` */
+  const aopt = (ctx.options ?? []).find(o => /^acm:afflict:/.test(o));
+  const afflict = aopt ? { item: aopt.split(":")[2], seq: Number(aopt.split(":")[3]) } : null;
+  return { dc, stat, degree: degreeOf(ctx.outcome), reduce, reroll: !!ctx.isReroll, ...(afflict ? { afflict } : {}) };
 }
 
 /** How much a Retch takes off sickened: critical success 2, success 1, otherwise 0. */

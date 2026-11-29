@@ -5,6 +5,7 @@ import { targetFlat, actionFlats, flatKind, damageFromAttackOrSpell, flatWords, 
 import { afterKind, shieldBlocked, medicineDuration, demoralizeFrightened, treatBonus, frightenedImmunity, degreeOf, durationWords, afterWords, SPELL_COOLDOWN, FX } from "../../scripts/afterlogic.mjs";
 import { SAVE_CONDITIONS, NEVER_REDUCE, plainText, conditionsNamed, inflicted, newSaveRule, saveFacts, retchDrop, newSaveResult, pickSave, keepSaves, dcWords, dcCardWords, resultWords, conditionName } from "../../scripts/dclogic.mjs";
 import { UNITS, NOT_TIMED, counted, cleanDuration, timeLeft, endsWords, durationText, timedName, timedEffectData, isTimer, sortTimers, rowWords } from "../../scripts/timerlogic.mjs";
+import { damageWords, parseDuration, secondsOf, stageConditions, stageDamage, parseAffliction, isAfflictionItem, initialStage, exposeAgain, stageAfterSave, stageWords, afflictWords, nextDue } from "../../scripts/afflictlogic.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 
 let n = 0; const t = (name, f) => { f(); n++; };
@@ -352,6 +353,68 @@ t("timers: which effects are timers, and their order and words", () => {
   assert.equal(rowWords({ name: "Spell Effect: Heroism", remaining: 540, unit: "minutes", counted: true, expiry: "turn-start" }), "Spell Effect: Heroism: 9 minutes, ends at the start of its own turn");
   assert.equal(rowWords({ name: "Blinded", remaining: Infinity, unit: "unlimited", counted: false }), "Blinded: until removed");
   assert.equal(rowWords({ name: "Effect: Sustained", remaining: 60, unit: "minutes", counted: true, expiry: "turn-end", sustained: true }), "Effect: Sustained: 1 minute, sustained, ends at the end of its own turn");
-  assert.equal(rowWords({ name: "Spider Venom", remaining: 6, inCombat: true, stage: 2, maxStage: 3, dc: 17, stat: "fortitude" }), "Spider Venom: 1 round. Stage 2 of 3. DC 17 Fortitude");
+  assert.equal(rowWords({ kind: "affliction", name: "Spider Venom", remaining: 6, inCombat: true, unit: "rounds", stage: 2, maxStage: 3, dc: 17, stat: "fortitude" }), "Spider Venom: stage 2 of 3, next save in 1 round. DC 17 Fortitude");
+  assert.equal(rowWords({ kind: "affliction", name: "Arsenic", remaining: 600, stage: 0, maxStage: 3, dc: 18, stat: "fortitude", hidden: true }), "Arsenic: onset, ends in 10 minutes. DC 18 Fortitude. Hidden from players");
+  assert.equal(rowWords({ kind: "affliction", name: "Plague", remaining: -5, stage: 1, maxStage: 5, waiting: true }), "Plague: stage 1 of 5, the save is waiting");
+});
+/* 0.6.0: afflictions, from PF2e 8.7.0's own texts (Arsenic, Giant Centipede Venom from Monster Core, Putrid Plague, Lethargy Poison) */
+const ARSENIC = `<p>This toxin is a compound of arsenic and other substances. You can't reduce your sickened condition while affected.</p><hr /><p><strong>Activate</strong> <span class="action-glyph">A</span> (manipulate)</p>\n<p><strong>Saving Throw</strong> @Check[fortitude|dc:18|showDC:all]</p>\n<p><strong>Onset</strong> 10 minutes</p>\n<p><strong>Maximum Duration</strong> 5 minutes</p>\n<p><strong>Stage 1</strong> @Damage[1d4[poison]] damage and @UUID[Compendium.pf2e.conditionitems.Item.fesd1n5eVhpCSS18]{Sickened 1} (1 minute)</p>\n<p><strong>Stage 2</strong> @Damage[1d6[poison]] damage and @UUID[Compendium.pf2e.conditionitems.Item.fesd1n5eVhpCSS18]{Sickened 2} (1 minute)</p>\n<p><strong>Stage 3</strong> @Damage[1d8[poison]] damage and @UUID[Compendium.pf2e.conditionitems.Item.fesd1n5eVhpCSS18]{Sickened 3} (1 minute)</p>`;
+const CENTIPEDE = `<p><strong>Saving Throw</strong> @Check[fortitude|dc:14]</p><hr /><p><strong>Maximum Duration</strong> 6 rounds</p>\n<p><strong>Stage 1</strong> @Damage[1d4[poison]] damage (1 round)</p>\n<p><strong>Stage 2</strong> 1d4 poison damage and @UUID[Compendium.pf2e.conditionitems.Item.AJh5ex99aV6VTggg]{Off-Guard} (1 round)</p>\n<p><strong>Stage 3</strong> 1d4 poison damage, @UUID[Compendium.pf2e.conditionitems.Item.i3OJZU2nk64Df3xm]{Clumsy 1}, and @UUID[Compendium.pf2e.conditionitems.Item.HL2l2VRSaQHu9lUw]{Fatigued} (1 round)</p>`;
+const PLAGUE = `<p>The @UUID[Compendium.pf2e.conditionitems.Item.fesd1n5eVhpCSS18]{Sickened} and @UUID[Compendium.pf2e.conditionitems.Item.fBnFDH2MTzgFijKf]{Unconscious} conditions from putrid plague don't improve on their own until the disease is cured.</p>\n<p><strong>Saving Throw</strong> @Check[fortitude|dc:14]</p>\n<hr />\n<p><strong>Stage 1</strong> carrier with no ill effect ([[/gmr 1d4 #hours]]{1d4 hours})</p>\n<p><strong>Stage 2</strong> @UUID[Compendium.pf2e.conditionitems.Item.fesd1n5eVhpCSS18]{Sickened 1} (1 day)</p>\n<p><strong>Stage 3</strong> Sickened 1 and @UUID[Compendium.pf2e.conditionitems.Item.xYTAsEpcJE1Ccni3]{Slowed 1} (1 day)</p>\n<p><strong>Stage 4</strong> @UUID[Compendium.pf2e.conditionitems.Item.fBnFDH2MTzgFijKf]{Unconscious} (1 day)</p>\n<p><strong>Stage 5</strong> dead</p>`;
+t("afflictions: reading the text", () => {
+  assert.equal(damageWords("@Damage[1d4[poison]] damage"), "1d4 poison damage");
+  assert.equal(damageWords("@Damage[(1d6+2)[persistent,bleed]] and @Damage[2d6[fire],1d4[poison]]{3d6}"), "1d6+2 persistent bleed and 2d6 fire and 1d4 poison");
+  assert.deepEqual(parseDuration("1 round"), { value: 1, unit: "rounds" }); assert.deepEqual(parseDuration("1d4 hours"), { value: "1d4", unit: "hours" });
+  assert.deepEqual(parseDuration("2 weeks"), { value: 2, unit: "weeks" }); assert.equal(parseDuration("until cured"), null);
+  assert.equal(secondsOf({ value: 6, unit: "rounds" }), 36); assert.equal(secondsOf({ value: 1, unit: "days" }), 86400); assert.equal(secondsOf({ value: "1d4", unit: "hours" }), null); assert.equal(secondsOf(null), null);
+  assert.deepEqual(stageConditions("1d4 poison damage, Clumsy 1, and Fatigued"), [{ slug: "clumsy", value: 1 }, { slug: "fatigued", value: null }]);
+  assert.deepEqual(stageConditions("carrier with no ill effect"), []);
+  assert.deepEqual(stageDamage("1d4 poison damage and Off-Guard"), [{ formula: "1d4", type: "poison", persistent: false }]);
+  assert.deepEqual(stageDamage("1d6 persistent bleed damage"), [{ formula: "1d6", type: "bleed", persistent: true }]);
+  const a = parseAffliction(ARSENIC, { traits: ["poison"] });
+  assert.deepEqual(a.save, { dc: 18, stat: "fortitude" }); assert.deepEqual(a.onset, { value: 10, unit: "minutes" }); assert.deepEqual(a.max, { value: 5, unit: "minutes" });
+  assert.equal(a.stages.length, 3); assert.deepEqual(a.stages[1].conditions, [{ slug: "sickened", value: 2 }]); assert.deepEqual(a.stages[2].damage, [{ formula: "1d8", type: "poison", persistent: false }]);
+  assert.deepEqual(a.noReduce, ["sickened"]);
+  const c = parseAffliction(CENTIPEDE, { traits: ["poison"] });
+  assert.equal(c.onset, null); assert.deepEqual(c.max, { value: 6, unit: "rounds" }); assert.deepEqual(c.stages[0].duration, { value: 1, unit: "rounds" });
+  assert.deepEqual(c.stages[1].conditions, [{ slug: "off-guard", value: null }]); assert.deepEqual(c.stages[1].damage.length, 1);
+  const p = parseAffliction(PLAGUE, { traits: ["disease"] });
+  assert.deepEqual(p.stages[0].duration, { value: "1d4", unit: "hours" }); assert.equal(p.stages[0].text, "carrier with no ill effect");
+  assert.equal(p.stages[4].dead, true); assert.equal(p.stages[4].duration, null); assert.deepEqual(p.noReduce, ["sickened", "unconscious"]);
+  assert.equal(parseAffliction("<p>Frightened 1</p>"), null, "no stages: not an affliction"); assert.equal(parseAffliction("<p><strong>Stage 2</strong> x</p>"), null);
+  assert.equal(isAfflictionItem(["poison"], c), true); assert.equal(isAfflictionItem([], c), true); assert.equal(isAfflictionItem(["poison"], null), false);
+  assert.equal(parseAffliction(CENTIPEDE, { traits: ["virulent"] }).virulent, true);
+});
+t("afflictions: stages by the rules", () => {
+  assert.equal(initialStage(1, 3), 1); assert.equal(initialStage(0, 3), 2); assert.equal(initialStage(0, 1), 1); assert.equal(initialStage(2, 3), 0); assert.equal(initialStage(null, 3), 0);
+  assert.equal(exposeAgain(1, 1, { maxStage: 3 }), 2); assert.equal(exposeAgain(2, 0, { maxStage: 3 }), 3); assert.equal(exposeAgain(1, 2, { maxStage: 3 }), 1);
+  assert.equal(exposeAgain(1, 0, { maxStage: 3, poison: false }), 1, "a disease doesn't stack"); assert.equal(exposeAgain(0, 1, { maxStage: 3 }), 0, "in its onset: nothing");
+  const m = { maxStage: 3 };
+  assert.deepEqual(stageAfterSave(2, 3, m), { stage: 0, passes: 0, ended: true, same: false });
+  assert.deepEqual(stageAfterSave(2, 2, m), { stage: 1, passes: 0, ended: false, same: false });
+  assert.deepEqual(stageAfterSave(2, 1, m), { stage: 3, passes: 0, ended: false, same: false });
+  assert.deepEqual(stageAfterSave(2, 0, m), { stage: 3, passes: 0, ended: false, same: false }, "no higher than the last stage");
+  assert.deepEqual(stageAfterSave(3, 1, m), { stage: 3, passes: 0, ended: false, same: true });
+  assert.deepEqual(stageAfterSave(1, 2, m), { stage: 0, passes: 0, ended: true, same: false });
+  const v = { maxStage: 3, virulent: true };
+  assert.deepEqual(stageAfterSave(2, 2, v), { stage: 2, passes: 1, ended: false, same: true }, "virulent: one success isn't enough");
+  assert.deepEqual(stageAfterSave(2, 2, { ...v, passes: 1 }), { stage: 1, passes: 0, ended: false, same: false });
+  assert.deepEqual(stageAfterSave(2, 3, v), { stage: 1, passes: 0, ended: false, same: false }, "virulent: a critical success only 1");
+  assert.deepEqual(stageAfterSave(2, 1, { ...v, passes: 1 }).passes, 0, "a failure breaks the run");
+});
+t("afflictions: words and the clock", () => {
+  const c = parseAffliction(CENTIPEDE, { traits: ["poison"] }), p = parseAffliction(PLAGUE, { traits: ["disease"] });
+  assert.equal(stageWords(2, c), "stage 2 of 3: 1d4 poison damage and Off-Guard (1 round)"); assert.equal(stageWords(0, c), "in its onset");
+  p.stages[0].rolled = { value: 3, unit: "hours" };
+  assert.equal(stageWords(1, p), "stage 1 of 5: carrier with no ill effect (3 hours)");
+  assert.equal(afflictWords({ kind: "start", name: "Ezren", source: "Giant Centipede Venom", to: 1, aff: c }), "Ezren is afflicted by Giant Centipede Venom: stage 1 of 3: 1d4 poison damage (1 round).");
+  assert.equal(afflictWords({ kind: "start", name: "Ezren", source: "Arsenic", to: 0, aff: { onset: { value: 10, unit: "minutes" } }, onsetStage: 2 }), "Ezren is afflicted by Arsenic: onset 10 minutes, then stage 2.");
+  assert.equal(afflictWords({ kind: "save", name: "Goblin", source: "Giant Centipede Venom", from: 1, to: 2, degree: 1, aff: c }), "Goblin failed the save against Giant Centipede Venom: up to stage 2 of 3: 1d4 poison damage and Off-Guard (1 round).");
+  assert.equal(afflictWords({ kind: "save", name: "Goblin", source: "X", from: 1, to: 0, ended: true, degree: 2, aff: c }), "Goblin succeeded at the save against X: it ends.");
+  assert.equal(afflictWords({ kind: "save", name: "G", source: "X", from: 2, to: 2, degree: 2, passes: 1, aff: c }), "G succeeded at the save against X: stays at stage 2 of 3: 1d4 poison damage and Off-Guard (1 round) (virulent: one more success in a row lowers it).");
+  assert.equal(afflictWords({ kind: "due", name: "Ezren", source: "X", from: 2, aff: c, stat: "Fortitude" }), "X: Ezren's save (Fortitude) for the end of stage 2 of 3.");
+  assert.equal(afflictWords({ kind: "max", name: "Ezren", source: "X", aff: c }), "X ran its maximum duration (6 rounds): Ezren is no longer afflicted.");
+  assert.equal(nextDue({ ...c, stage: 2 }, 100), 106); assert.equal(nextDue({ ...c, stage: 0, onsetSeconds: 600 }, 100), 700); assert.equal(nextDue({ ...c, stage: 0, onsetSeconds: null }, 100), null);
+  assert.equal(nextDue({ ...p, stage: 5 }, 0), null, "the last stage (dead) has no length"); assert.equal(nextDue({ ...p, stage: 1 }, 0), 10800);
 });
 console.log(`unit: ${n} groups passed`);

@@ -2,6 +2,8 @@
    scene's creatures, and the tool that puts a condition on for a time (replacing PF2e Toolbelt's Condition Manager, which is
    switched off for every user). */
 import { ID } from "./effect.mjs";
+import { afflictionOf, afflict } from "./afflict.mjs";
+import { parseAffliction, isAfflictionItem } from "./afflictlogic.mjs";
 import { UNITS, EXPIRIES, NOT_TIMED, counted, cleanDuration, timedEffectData, isTimer, sortTimers, rowWords } from "./timerlogic.mjs";
 
 const TOOLBELT = "pf2e-toolbelt", TB_KEY = "pf2e-toolbelt.conditionManager.enabled";
@@ -93,6 +95,14 @@ export function timersOf(actor) {
   if (!actor) return [];
   const inCombat = !!game.combat?.started, rows = [];
   for (const e of actor.itemTypes?.effect ?? []) {
+    const aff = afflictionOf(e);
+    if (aff) {   /* 0.6.0: the module's affliction: the time to its next save (or the onset's end), on its own turns in an encounter */
+      const byTurns = aff.turns && actor.combatant?.parent?.started;
+      const remaining = byTurns ? aff.turns.left * 6 : aff.nextAt != null ? aff.nextAt - game.time.worldTime : Infinity;
+      rows.push({ id: e.id, kind: "affliction", name: aff.source, img: e.img, remaining, unit: byTurns ? "rounds" : null, expiry: null, counted: false,
+        stage: aff.stage, maxStage: Math.max(...aff.stages.map(s => s.n)), dc: aff.dc, stat: aff.stat, source: null, hidden: !!aff.hidden, inCombat, waiting: aff.asked === aff.seq && !!aff.stage });
+      continue;
+    }
     const d = e.system?.duration ?? {}, timed = e.flags?.[ID]?.timed ?? null;
     if (!isTimer({ unit: d.unit, sustained: d.sustained, mine: !!timed })) continue;
     const origin = e.origin && e.origin.uuid !== actor.uuid ? e.origin : null;   /* review 4: by uuid */
@@ -101,12 +111,6 @@ export function timersOf(actor) {
     let remaining = Infinity; try { remaining = e.remainingDuration?.remaining ?? Infinity; } catch { /* no start yet */ }
     rows.push({ id: e.id, kind: "effect", name: granted?.name ?? e.name   /* PF2e puts the value in a condition's name */, img: e.img, remaining, unit: d.unit, expiry: d.expiry, counted: counted(d.unit), sustained: !!d.sustained,
       originName: origin?.name ?? null, dc: rec?.dc ?? timed?.dc ?? null, stat: rec?.stat ?? timed?.stat ?? null, source: rec?.source ?? timed?.source ?? null, hidden: !!e.system?.unidentified, inCombat, mine: !!timed });
-  }
-  for (const a of actor.itemTypes?.affliction ?? []) {
-    /* review 5: PF2e's onsetDuration is the whole onset; its start is the onset's end (8.7.0 _preCreate) */
-    let remaining = Infinity; try { remaining = (a.system?.status?.onset ? (a.system?.start?.value ?? game.time.worldTime) - game.time.worldTime : a.remainingStageDuration?.remaining) ?? Infinity; } catch { /* no stage yet */ }
-    rows.push({ id: a.id, kind: "affliction", name: a.system?.status?.onset ? `${a.name} (onset)` : a.name, img: a.img, remaining, unit: null, expiry: null, counted: false,
-      stage: a.system?.status?.onset ? null : a.stage, maxStage: a.maxStage, dc: a.system?.save?.value ?? null, stat: a.system?.save?.type ?? null, source: null, hidden: false, inCombat });
   }
   return sortTimers(rows);
 }
@@ -138,7 +142,7 @@ function listHTML() {
   const head = `<div class="acm-bar" style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">
       <button type="button" data-acm="add-selected" style="flex:0 0 auto;width:auto;padding:0 10px;"><i class="fa-solid fa-plus"></i> Timed condition for the selected tokens</button>
       <span style="opacity:.7;font-size:12px;">${game.combat?.started ? `Round ${game.combat.round}` : "Out of combat: by the world clock"}</span></div>
-      <p style="margin:0 0 6px;font-size:12px;opacity:.75;">Drop a condition on a creature to give it a timed one.</p>`;
+      <p style="margin:0 0 6px;font-size:12px;opacity:.75;">Drop a condition on a creature to give it a timed one, or a poison or disease to afflict it (as a failed save).</p>`;
   if (!list.length) return `<div style="padding:6px;">${head}<p>No creatures here: no party members and no tokens on this scene.</p></div>`;
   const body = list.map(c => `<section class="acm-creature" data-actor="${esc(c.uuid)}" style="border:1px solid var(--color-border-light-2,#7a7971);border-radius:4px;margin:0 0 6px;padding:4px 6px;">
       <header style="display:flex;align-items:center;gap:6px;"><img src="${esc(c.img)}" width="24" height="24" style="border:none;flex:0 0 24px;"><strong style="flex:1 1 auto;">${esc(c.name)}</strong>
@@ -166,10 +170,21 @@ function wire(root) {
     s.addEventListener("dragleave", ev => { if (!s.contains(ev.relatedTarget)) s.style.outline = ""; });
     s.addEventListener("drop", async ev => {
       ev.preventDefault(); s.style.outline = "";
-      const got = await droppedCondition(ev); if (!got) return ui.notifications?.warn("Drop a condition (from the compendium or a sheet).");
+      const actor = await fromUuid(s.dataset.actor), poison = await droppedAffliction(ev);
+      if (poison) { if (!isActiveGM()) return ui.notifications?.warn("Only the active GM's page puts an affliction on."); return afflict(actor, poison, { degree: 1, key: `drop:${Date.now()}` }); }   /* 0.6.0: as a failed save */
+      const got = await droppedCondition(ev); if (!got) return ui.notifications?.warn("Drop a condition, or a poison or disease (from the compendium or a sheet).");
       openTool({ tokens: [await fromUuid(s.dataset.actor)], slug: got.slug, value: got.value });
     });
   });
+}
+
+/** A poison, disease or ability with stages dropped, or null. */
+async function droppedAffliction(ev) {
+  let data = null;
+  try { data = (foundry.applications?.ux?.TextEditor?.implementation ?? TextEditor).getDragEventData(ev); } catch { return null; }
+  if (data?.type !== "Item" || !data.uuid) return null;
+  const item = await fromUuid(data.uuid).catch(() => null), traits = item?.system?.traits?.value ?? [];
+  return item && item.type !== "condition" && isAfflictionItem(traits, parseAffliction(item.system?.description?.value, { traits })) ? item : null;
 }
 
 /** The condition dropped ({ slug, value }: an Item by uuid, with its value when it comes from a sheet), or null. */

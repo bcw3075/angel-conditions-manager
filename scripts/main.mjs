@@ -4,6 +4,8 @@ import { isCastCard, stampTargets, handleCast, undo, renderLine, ownedElsewhere 
 import { flatCardKind, handleFlat, voidFlat, renderFlat, flatToTarget, useQueue } from "./flat.mjs";
 import { afterCardKind, wantsTargets, handleAfter, undoAfter, renderAfter } from "./after.mjs";
 import { timerHooks, openTimers, openTool, putTimed, timersOf, timerList, switchOffToolbelt } from "./timers.mjs";
+import { afflictHooks, useAfflictQueue, renderAfflict, afflict, afflictionsOf, afflictionOf, rollStageSave, handleStageSave, undoAfflict, sweep } from "./afflict.mjs";
+import { saveFacts } from "./dclogic.mjs";
 import { dcHooks, useDcQueue, renderDcs, dcsOf, setDC, rollReduce, handleReduce, undoReduce, recordOf } from "./dcs.mjs";
 
 const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
@@ -13,6 +15,7 @@ let queue = Promise.resolve();
 const later = job => { queue = queue.then(job).catch(e => console.error(`${ID} |`, e)); return queue; };
 useQueue(later);
 useDcQueue(later);
+useAfflictQueue(later);
 
 Hooks.once("init", () => {
   game.settings.register(ID, "flatChecks", { name: "Roll flat checks by themselves", hint: "For the party's and the GM's own actions: targeting a concealed, hidden or undetected creature, attacking while blinded or dazzled, casting while stupefied, a manipulate action while grabbed, an auditory action while deafened, and confused's recovery check on taking damage from an attack or spell. The check goes on its own card, with a Void for the GM.", scope: "world", config: true, type: Boolean, default: true });
@@ -20,8 +23,10 @@ Hooks.once("init", () => {
   game.settings.register(ID, "dcs", { name: "Remember save DCs, with Retch and new-save buttons", hint: "A condition put on after a save (sickened from a failed Fortitude save, a spell's slowed) keeps that save's DC. Sickened gets a Retch button (a Fortitude save against it: success -1, critical success -2), on its card and at the start of each of the creature's turns; a condition whose source lets it try a new save at the end of its turns gets a Save button then. The GM can set a DC when none is known, and Undo a Retch.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(ID, "buffs", { name: "Put buff spell effects on by themselves", hint: "When a player or the GM casts a spell with no damage, save or attack whose text links one spell effect (Shield, Heroism, Haste, Bless, Courageous Anthem...), put it on its target, the caster, or the allies its emanation catches. The cast card says who got it and has an Undo for the GM.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(ID, "replaceToolbelt", { name: "Switch off PF2e Toolbelt's Condition Manager", hint: "This module's timed-condition tool (the hourglass on the token HUD and the Timers list in the token controls) replaces it, so the two never both answer one condition. While on, Toolbelt's Condition Manager is switched off for every user each time the world loads.", scope: "world", config: true, type: Boolean, default: true });
+  game.settings.register(ID, "afflictions", { name: "Run poisons and diseases by themselves", hint: "A failed save against a poison or disease (its text's Saving Throw, Onset, Maximum Duration and Stages) puts it on as an affliction: each stage's conditions go on and its damage is applied, and when a stage's time is up (the world clock, or the creature's own turns in an encounter) the creature saves again: a creature a player owns gets a Save button, any other is rolled for it. The cards have an Undo for the GM.", scope: "world", config: true, type: Boolean, default: true });
   dcHooks();
   timerHooks();
+  afflictHooks();
 });
 
 Hooks.on("preCreateChatMessage", (message, data, options, userId) => {
@@ -42,7 +47,7 @@ Hooks.on("createChatMessage", (message) => {
     if (after) await handleAfter(message, after, { lost: !!f?.lost });
   });
 });
-Hooks.on("renderChatMessageHTML", (message, html) => { renderLine(message, html); renderFlat(message, html); renderAfter(message, html); renderDcs(message, html); });
+Hooks.on("renderChatMessageHTML", (message, html) => { renderLine(message, html); renderFlat(message, html); renderAfter(message, html); renderDcs(message, html); renderAfflict(message, html); });
 
 Hooks.once("ready", () => {
   if (isActiveGM() && game.settings.get(ID, "replaceToolbelt")) switchOffToolbelt().catch(e => console.error(`${ID} | Toolbelt`, e));
@@ -75,5 +80,14 @@ Hooks.once("ready", () => {
         putTimed(actorOrToken, { slug, value, duration: { value, unit, expiry }, origin: actor | { actor, token }, hidden, label, dc, stat, source }). */
     openTool: (tokens = null, slug = null) => openTool({ tokens, slug }), putTimed,
     switchOffToolbelt,
+    /** Afflictions (0.6.0): put one on from a poison, disease or ability (as a failed save: degree 1, or 0 for a critical failure),
+        a creature's afflictions [{ id, source, stage, maxStage, dc, stat, nextAt, endsAt, turns }], its stage save rolled on this page,
+        a stage save card handled again by id (for tests), the GM's Undo of an affliction card, and a check against the clock. */
+    afflict: async (target, item, { degree = 1 } = {}) => { const actor = target?.actor ?? target, it = typeof item === "string" ? await fromUuid(item) : item; if (!isActiveGM()) return null; return later(() => afflict(actor, it, { degree, key: `api:${Date.now()}` })); },
+    afflictionsOf: actor => afflictionsOf(actor).map(e => { const a = afflictionOf(e); return { id: e.id, source: a.source, stage: a.stage, maxStage: Math.max(...a.stages.map(s => s.n)), dc: a.dc, stat: a.stat, nextAt: a.nextAt, endsAt: a.endsAt, turns: a.turns, seq: a.seq }; }),
+    stageSave: async (actor, effectId) => rollStageSave(actor, actor?.items?.get(effectId)),
+    handleStageSave: async id => { const m = game.messages.get(id); if (!m || !isActiveGM()) return null; return later(() => handleStageSave(m, saveFacts(m.flags?.pf2e?.context))); },
+    undoAfflict: async id => undoAfflict(game.messages.get(id)),
+    sweep: async () => later(sweep),
   };
 });

@@ -2,6 +2,7 @@
    (a Fortitude save against it, success −1, critical success −2) and a condition whose source lets the creature try a new save at the
    end of its turns gets a Save button there; the GM can set a DC when none is known. All automatic work on the active GM's page. */
 import { ID } from "./effect.mjs";
+import { afflictOn, afflictFromSave, handleStageSave, afflictedBy, afflictionOf } from "./afflict.mjs";
 import { SAVE_CONDITIONS, RETCH, NEVER_REDUCE, plainText, conditionsNamed, inflicted, newSaveRule, saveFacts, degreeOf, retchDrop, newSaveResult,
   pickSave, keepSaves, dcCardWords, resultWords, conditionName, dcWords } from "./dclogic.mjs";
 
@@ -78,6 +79,10 @@ export async function onCondition(item, { raised = false, from = null } = {}) {
   const giver = item.flags?.pf2e?.grantedBy?.id ? actor.items.get(item.flags.pf2e.grantedBy.id) : null;
   /* the timed-condition tool (0.5.0) gives the DC itself: its effect's flag names it */
   const timed = giver?.flags?.[ID]?.timed;
+  /* 0.6.0: a stage of an affliction gives it: sickened keeps the affliction's DC for Retch (quietly: each stage makes it again),
+     unless the affliction's text says it can't be reduced; nothing else is remembered */
+  const aff = afflictionOf(afflictedBy(item));
+  if (aff) return !old && item.slug === RETCH.slug && !(aff.noReduce ?? []).includes(item.slug) ? remember(item, { dc: aff.dc, stat: RETCH.stat, source: aff.source, set: "affliction", how: null, hidden: !!aff.hidden }, { quiet: true }) : old;
   if (!old && timed?.dc) return remember(item, { dc: timed.dc, stat: timed.stat, source: timed.source ?? giver.name, set: "tool", how: null, hidden: !!timed.hidden });
   const origin = giver?.system?.context?.origin?.item ?? null;
   const p = pickSave(actor.flags?.[ID]?.saves, item.slug, { now: Date.now(), within: WITHIN, origin });
@@ -201,7 +206,7 @@ export async function handleReduce(message, facts = saveFacts(message?.flags?.pf
     const change = how === "retch" ? (retchDrop(facts.degree) ? { drop: retchDrop(facts.degree) } : null) : newSaveResult(facts.degree, how);
     if (!change) res.failed = true;
     else if (change.shorter) res.shorter = true;
-    else if (item.flags?.pf2e?.grantedBy && !timedGiver(item)) res.granted = true;   /* an effect gives it: ending the effect is the GM's call */
+    else if (item.flags?.pf2e?.grantedBy && !timedGiver(item) && !afflictedBy(item)) res.granted = true;   /* 0.6.0: an affliction's sickened is lowered too, until its next stage */   /* an effect gives it: ending the effect is the GM's call */
     else {
       /* 0.5.0: a condition the timed-condition tool gives is lowered like any other; at 0 the tool's effect goes, and the condition
          with it (the grant won't let the condition go alone) */
@@ -293,7 +298,9 @@ export async function onToolbeltSaves(message) {
       const uuid = (th.targets ?? []).find(u => u.endsWith(`.Token.${tokenId}`));
       const tok = uuid ? await fromUuid(uuid).catch(() => null) : canvas?.scene?.tokens.get(tokenId);
       if (!tok?.actor) continue;
-      await recordSave(tok.actor, { dc: Number(sv.dc), stat: s.statistic ?? sv.statistic, degree: degreeOf(s.success), origin, card: message.id, key });
+      const save = { dc: Number(sv.dc), stat: s.statistic ?? sv.statistic, degree: degreeOf(s.success), origin, card: message.id, key };
+      if (on()) await recordSave(tok.actor, save);
+      await afflictFromSave(tok.actor, save);   /* 0.6.0: a failed save against a poison or disease */
     }
   }
 }
@@ -301,19 +308,23 @@ export async function onToolbeltSaves(message) {
 /** A PF2e save card (active GM): this module's own Retch or new save changes the condition; any other save with a source is kept. */
 export async function onSaveCard(message) {
   const facts = saveFacts(message?.flags?.pf2e?.context); if (!facts) return;
-  if (facts.reduce) return handleReduce(message, facts);
+  if (facts.afflict) return afflictOn() ? handleStageSave(message, facts) : null;   /* 0.6.0: an affliction's stage save */
+  if (facts.reduce) return on() ? handleReduce(message, facts) : null;
   const origin = message.flags?.pf2e?.origin?.uuid ?? null, actor = message.actor;
-  if (origin && actor) await recordSave(actor, { dc: facts.dc, stat: facts.stat, degree: facts.degree, origin, card: message.id, key: message.id });
+  if (!origin || !actor) return;
+  const save = { dc: facts.dc, stat: facts.stat, degree: facts.degree, origin, card: message.id, key: message.id };
+  if (on()) await recordSave(actor, save);
+  await afflictFromSave(actor, save);
 }
 
 /** Wire the hooks (called from main.mjs at init). */
 export function dcHooks() {
   Hooks.on("createChatMessage", (message) => {
-    if (!isActiveGM() || !on() || message.flags?.[ID]?.dcCard) return;
+    if (!isActiveGM() || !(on() || afflictOn()) || message.flags?.[ID]?.dcCard || message.flags?.[ID]?.afflictCard) return;
     if (message.flags?.pf2e?.context?.type === "saving-throw") queued(() => onSaveCard(message));
   });
   Hooks.on("updateChatMessage", (message, change) => {
-    if (!isActiveGM() || !on() || !foundry.utils.hasProperty(change, `flags.${TOOLBELT}.targetHelper`)) return;
+    if (!isActiveGM() || !(on() || afflictOn()) || !foundry.utils.hasProperty(change, `flags.${TOOLBELT}.targetHelper`)) return;
     queued(() => onToolbeltSaves(message));
   });
   Hooks.on("createItem", (item) => {
