@@ -140,7 +140,21 @@ async function putBack(actor, res) {
     await game.pf2e.ConditionManager.updateConditionValue(now.id, actor, res.from); return true;
   }
   if (!res.removed || (actor.itemTypes?.condition ?? []).some(c => c.slug === res.slug)) return false;
+  if (res.keptEffect) {
+    /* 0.5.0: the tool's effect comes back, its grant makes the condition again: give that one its value and DC back */
+    const [eff] = await actor.createEmbeddedDocuments("Item", [res.keptEffect], { keepId: true }); if (!eff) return false;
+    const c = actor.items.find(i => i.type === "condition" && i.flags?.pf2e?.grantedBy?.id === eff.id);
+    if (c) { await c.update({ [`flags.${ID}.dc`]: res.kept.flags?.[ID]?.dc ?? null }); if (Number(c.value) !== Number(res.from)) await game.pf2e.ConditionManager.updateConditionValue(c.id, actor, res.from); }
+    return true;
+  }
   await actor.createEmbeddedDocuments("Item", [res.kept], { keepId: true }); return true;
+}
+
+/** The timed-condition tool's effect that gives this condition (0.5.0), or null. */
+function timedGiver(item) {
+  const id = item?.flags?.pf2e?.grantedBy?.id; if (!id) return null;
+  const g = item.actor?.items?.get(id);
+  return g?.flags?.[ID]?.timed ? g : null;
 }
 
 /** The creature's latest Retch or new save, written whole: a flag update merges objects, so keys of an older roll (failed,
@@ -181,11 +195,18 @@ export async function handleReduce(message, facts = saveFacts(message?.flags?.pf
     const change = how === "retch" ? (retchDrop(facts.degree) ? { drop: retchDrop(facts.degree) } : null) : newSaveResult(facts.degree, how);
     if (!change) res.failed = true;
     else if (change.shorter) res.shorter = true;
-    else if (item.flags?.pf2e?.grantedBy) res.granted = true;   /* an effect gives it: ending the effect is the GM's call */
+    else if (item.flags?.pf2e?.grantedBy && !timedGiver(item)) res.granted = true;   /* an effect gives it: ending the effect is the GM's call */
     else {
+      /* 0.5.0: a condition the timed-condition tool gives is lowered like any other; at 0 the tool's effect goes, and the condition
+         with it (the grant won't let the condition go alone) */
+      const giver = timedGiver(item);
       const to = change.remove ? 0 : Math.max(0, (Number(item.value) || 1) - change.drop);
       res.kept = item.toObject(); res.to = to;
-      if (to <= 0) { res.removed = true; await actor.deleteEmbeddedDocuments("Item", [item.id]); }
+      if (to <= 0) {
+        res.removed = true;
+        if (giver) { res.keptEffect = giver.toObject(); await actor.deleteEmbeddedDocuments("Item", [giver.id]); }
+        else await actor.deleteEmbeddedDocuments("Item", [item.id]);
+      }
       else await game.pf2e.ConditionManager.updateConditionValue(item.id, actor, to);
     }
   }

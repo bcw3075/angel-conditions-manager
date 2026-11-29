@@ -313,7 +313,7 @@ t("timers: time left in words", () => {
   assert.equal(timeLeft(Infinity), "until removed"); assert.equal(timeLeft(Infinity, { unit: "encounter" }), "until the encounter ends");
   assert.equal(timeLeft(0), "ends now"); assert.equal(timeLeft(-5), "ends now");
   assert.equal(timeLeft(12, { inCombat: true }), "2 rounds"); assert.equal(timeLeft(6, { inCombat: true }), "1 round"); assert.equal(timeLeft(7, { inCombat: true }), "2 rounds");
-  assert.equal(timeLeft(12), "12 seconds"); assert.equal(timeLeft(60), "1 minute"); assert.equal(timeLeft(61), "2 minutes"); assert.equal(timeLeft(600, { inCombat: true }), "10 minutes");
+  assert.equal(timeLeft(12), "12 seconds"); assert.equal(timeLeft(18, { unit: "rounds" }), "3 rounds"); assert.equal(timeLeft(60), "1 minute"); assert.equal(timeLeft(61), "2 minutes"); assert.equal(timeLeft(600, { inCombat: true }), "10 minutes");
   assert.equal(timeLeft(3600), "1 hour"); assert.equal(timeLeft(3600 + 300), "1 hour 5 minutes"); assert.equal(timeLeft(7199), "2 hours");
   assert.equal(timeLeft(86400), "1 day"); assert.equal(timeLeft(86400 + 7200), "1 day 2 hours"); assert.equal(timeLeft(2 * 86400 - 1), "2 days");
 });

@@ -27,7 +27,7 @@ export function timeLeft(remaining, { inCombat = false, unit = null } = {}) {
   if (unit === "encounter") return "until the encounter ends";
   if (remaining === Infinity || remaining == null || Number.isNaN(remaining)) return "until removed";
   if (remaining <= 0) return "ends now";
-  if (inCombat && remaining < 60) return plural(Math.ceil(remaining / 6), "round");
+  if ((inCombat || unit === "rounds") && remaining < 60) return plural(Math.ceil(remaining / 6), "round");   /* rounds read as rounds out of combat too (test build 2 read "18 seconds") */
   if (remaining < 60) return plural(Math.ceil(remaining), "second");
   if (remaining <= 3540) return plural(Math.ceil(remaining / 60), "minute");   /* review 10: never "60 minutes" */
   if (remaining < 86400) {
