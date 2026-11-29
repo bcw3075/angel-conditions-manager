@@ -235,6 +235,8 @@ t("dcs: a new save at the end of its turns", () => {
   assert.equal(newSaveRule("At the end of each of its turns, the target can attempt a new Will save to end the effect."), "end");
   assert.equal(newSaveRule("It can attempt a new Fortitude save at the end of each of its turns; on a success, it reduces the slowed value by 1."), "reduce");
   assert.equal(newSaveRule("The target can make another saving throw at the end of its turn to end the paralysis."), "end");
+  assert.equal(newSaveRule("Critical Failure The target is Paralyzed for 4 rounds. At the end of each of its turns, it can attempt a new Will save to reduce the remaining duration by 1 round, or end it entirely on a critical success."), "duration");
+  assert.equal(newSaveRule("It can attempt a new save at the end of each of its turns. If it succeeds, it's no longer Blinded, but its darkvision remains suppressed."), "end");
   assert.equal(newSaveRule("The target attempts a Fortitude save."), null);
   assert.equal(newSaveRule(""), null);
 });
@@ -251,7 +253,7 @@ t("dcs: a save card's facts", () => {
 t("dcs: what a Retch or a new save takes off", () => {
   assert.deepEqual([3, 2, 1, 0, null].map(retchDrop), [2, 1, 0, 0, 0]);
   assert.deepEqual(newSaveResult(2, "end"), { remove: true }); assert.deepEqual(newSaveResult(3, "reduce"), { drop: 2 });
-  assert.deepEqual(newSaveResult(2, "reduce"), { drop: 1 }); assert.equal(newSaveResult(1, "end"), null); assert.equal(newSaveResult(null, "end"), null);
+  assert.deepEqual(newSaveResult(2, "reduce"), { drop: 1 }); assert.deepEqual(newSaveResult(2, "duration"), { shorter: true }); assert.deepEqual(newSaveResult(3, "duration"), { remove: true }); assert.equal(newSaveResult(1, "end"), null); assert.equal(newSaveResult(null, "end"), null);
 });
 t("dcs: which save a condition takes", () => {
   const now = 1000000, p = (at, names, origin = null, dc = 20) => ({ at, names, origin, dc });
@@ -291,5 +293,6 @@ t("dcs: the result line", () => {
   assert.equal(resultWords({ name: "Ana", slug: "sickened", gone: true }), "Ana's sickened had already ended.");
   assert.equal(resultWords({ name: "Ana", slug: "slowed", granted: true }), "Passed, but slowed comes from an effect: the GM ends it by hand.");
   assert.equal(resultWords({ undone: true }), "Undone by the GM.");
+  assert.equal(resultWords({ name: "Bo", slug: "paralyzed", shorter: true }), "Passed: Bo's paralyzed lasts 1 round less (the GM shortens it).");
 });
 console.log(`unit: ${n} groups passed`);

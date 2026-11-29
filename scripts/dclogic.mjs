@@ -37,13 +37,15 @@ export function conditionsNamed(text, slugs = SAVE_CONDITIONS) {
 }
 
 /** Does a text let the creature try a new save at the end of its turns, and does a success end or reduce the condition?
-    Answers "end", "reduce" or null. ("At the end of each of its turns, the target can attempt a new Fortitude save to reduce the
+    Answers "end", "reduce", "duration" (a success takes a round off its duration, a critical success ends it: Paralyze) or null. ("At the end of each of its turns, the target can attempt a new Fortitude save to reduce the
     stunned value by 1", "... a new save; on a success, the effect ends".) */
 export function newSaveRule(text) {
   const t = String(text ?? "").toLowerCase();
   const m = /(?:attempt|make|roll|try|repeat)s?\s+(?:a\s+)?(?:new|another)\s+(?:\w+\s+){0,2}sav(?:e|ing throw)\b([^.]*\.?[^.]*)/.exec(t) ?? /\b(?:repeat(?:s)? the save|new saving throw)\b([^.]*\.?[^.]*)/.exec(t);
   if (!m) return null;
-  return /\breduc|\bdecreas|\blower/.test(m[1] ?? "") ? "reduce" : "end";
+  const rest = m[1] ?? "";
+  if (/\bduration\b|\brounds?\b/.test(rest) && /\breduc|\bdecreas|\blower|\bshorten/.test(rest)) return "duration";
+  return /\breduc|\bdecreas|\blower/.test(rest) ? "reduce" : "end";
 }
 
 /** A save card's facts, or null: { dc, stat, degree, reduce } from a PF2e card's context. reduce is this module's own roll (a
@@ -64,6 +66,7 @@ export const retchDrop = degree => degree === 3 ? 2 : degree === 2 ? 1 : 0;
 /** What a new save does to a condition: { remove: true } or { drop: n } or null (failed). how: "end" or "reduce". */
 export function newSaveResult(degree, how) {
   if (degree == null || degree < 2) return null;
+  if (how === "duration") return degree === 3 ? { remove: true } : { shorter: true };
   return how === "reduce" ? { drop: degree === 3 ? 2 : 1 } : { remove: true };
 }
 
@@ -95,10 +98,10 @@ export const dcWords = (rec, showDC = true) => rec?.dc ? `${showDC ? `DC ${rec.d
 export function dcCardWords(kind, r, { showDC = true } = {}) {
   const what = conditionName(r.slug, r.value), dc = dcWords(r, showDC), from = r.source ? ` (from ${r.source})` : "";
   switch (kind) {
-    case "remembered": return `${r.name} is ${what.toLowerCase()}: the ${dc} is remembered${from}.${r.slug === RETCH.slug ? " Retch (1 action) rolls it." : r.how ? ` A new save at the end of each of ${r.name}'s turns ${r.how === "reduce" ? "reduces it" : "ends it"}.` : ""}`;
+    case "remembered": return `${r.name} is ${what.toLowerCase()}: the ${dc} is remembered${from}.${r.slug === RETCH.slug ? " Retch (1 action) rolls it." : r.how ? ` A new save at the end of each of ${r.name}'s turns ${r.how === "reduce" ? "reduces it" : r.how === "duration" ? "shortens it (a critical success ends it)" : "ends it"}.` : ""}`;
     case "nodc": return `${r.name} is ${what.toLowerCase()}, but no DC is known for it. The GM can set one for Retch.`;
     case "remind": return `${r.name} is ${what.toLowerCase()}: Retch (1 action) is a ${dc}${from}.`;
-    case "retry": return `End of ${r.name}'s turn: a new ${dc} against ${what.toLowerCase()}${from}, to ${r.how === "reduce" ? "reduce it" : "end it"}.`;
+    case "retry": return `End of ${r.name}'s turn: a new ${dc} against ${what.toLowerCase()}${from}, to ${r.how === "reduce" ? "reduce it" : r.how === "duration" ? "shorten it by a round (a critical success ends it)" : "end it"}.`;
     default: return "";
   }
 }
@@ -109,6 +112,7 @@ export function resultWords(res) {
   const what = conditionName(res.slug).toLowerCase();
   if (res.failed) return `${res.name} stays ${what} ${res.from}.`;
   if (res.gone) return `${res.name}'s ${what} had already ended.`;
+  if (res.shorter) return `Passed: ${res.name}'s ${what} lasts 1 round less (the GM shortens it).`;
   if (res.granted) return `Passed, but ${what} comes from an effect: the GM ends it by hand.`;
   if (res.removed || !res.to) return `${res.name} is no longer ${what}.`;
   return `${res.name} is now ${what} ${res.to} (was ${res.from}).`;

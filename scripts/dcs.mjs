@@ -60,7 +60,7 @@ async function remember(item, p, { quiet = false } = {}) {
   const how = item.slug === RETCH.slug ? "retch" : p.how ?? null;
   const rec = { dc: p.dc, stat: item.slug === RETCH.slug ? RETCH.stat : p.stat, source: p.source ?? null, by: p.by ?? null, origin: p.origin ?? null, card: p.card ?? null, how, set: p.set ?? "save", value: item.value ?? null, at: Date.now() };
   await item.update({ [`flags.${ID}.dc`]: rec });
-  if (!quiet) await postCard("remembered", item);
+  if (!quiet && how) await postCard("remembered", item);   /* only when there is something to press: Retch or a new save */
   return rec;
 }
 
@@ -127,6 +127,7 @@ export async function handleReduce(message, facts = saveFacts(message?.flags?.pf
   else {
     const change = how === "retch" ? (retchDrop(facts.degree) ? { drop: retchDrop(facts.degree) } : null) : newSaveResult(facts.degree, how);
     if (!change) res.failed = true;
+    else if (change.shorter) res.shorter = true;
     else if (item.flags?.pf2e?.grantedBy) res.granted = true;   /* an effect gives it: ending the effect is the GM's call */
     else {
       const to = change.remove ? 0 : Math.max(0, (Number(item.value) || 1) - change.drop);
@@ -190,7 +191,7 @@ export async function onTurn(combatant, when) {
   for (const c of actor.itemTypes?.condition ?? []) {
     const rec = recordOf(c); if (!rec?.dc) continue;
     if (when === "start" && rec.how === "retch") await postCard("remind", c);
-    if (when === "end" && (rec.how === "end" || rec.how === "reduce")) await postCard("retry", c);
+    if (when === "end" && ["end", "reduce", "duration"].includes(rec.how)) await postCard("retry", c);
   }
 }
 
@@ -276,7 +277,7 @@ export function renderDcs(message, html) {
     if (!item || !actor) return;
     const mine = game.user.isGM || actor.isOwner;
     if (mine && rec.dc && rec.how === "retch") content.append(button("Retch", `${dcWords(rec, showDC())} (1 action)`, () => rollReduce(actor, item, "retch")));
-    if (mine && rec.dc && (rec.how === "end" || rec.how === "reduce") && card.kind !== "remind") content.append(button("Save", `A new ${dcWords(rec, showDC())}`, () => rollReduce(actor, item, rec.how)));
+    if (mine && rec.dc && ["end", "reduce", "duration"].includes(rec.how) && card.kind !== "remind") content.append(button("Save", `A new ${dcWords(rec, showDC())}`, () => rollReduce(actor, item, rec.how)));
     if (game.user.isGM) content.append(button(rec.dc ? "Change DC" : "Set DC", "The GM sets the DC", () => askDC(item)));
     return;
   }
