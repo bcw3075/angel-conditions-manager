@@ -195,7 +195,8 @@ export async function afflict(actor, item, { degree = 1, dc = null, stat = null,
     /* a creature no player owns: its affliction is the GM's to know (no token icon, unidentified to players) */
     system: { duration: { value: -1, unit: "unlimited", expiry: null, sustained: false }, tokenIcon: { show: !hidden }, unidentified: hidden, rules: [],
       level: { value: Number(item.level ?? item.system?.level?.value) || 0 }, description: { value: item.system?.description?.value ?? "" },
-      context: { origin: { actor: aff.by, token: null, item: item.uuid, spellcasting: null, rollOptions: [] }, target: null, roll: null } },
+      /* PF2e wants an origin actor: a poison from the compendium or the GM's drop has none */
+      context: aff.by ? { origin: { actor: aff.by, token: null, item: item.uuid, spellcasting: null, rollOptions: [] }, target: null, roll: null } : null },
     flags: { [ID]: { affliction: aff } },
   }]);
   if (!effect) return { state: "error" };
