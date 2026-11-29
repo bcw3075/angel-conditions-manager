@@ -62,7 +62,7 @@ export async function recordSave(actor, { dc, stat, degree = null, origin, card 
 /** Write a save's DC on a condition and post the small card saying so. */
 async function remember(item, p, { quiet = false } = {}) {
   const how = item.slug === RETCH.slug ? "retch" : p.how ?? null;
-  const rec = { dc: p.dc, stat: item.slug === RETCH.slug ? RETCH.stat : p.stat, source: p.source ?? null, by: p.by ?? null, origin: p.origin ?? null, card: p.card ?? null, how, set: p.set ?? "save", value: item.value ?? null, at: Date.now() };
+  const rec = { dc: p.dc, stat: item.slug === RETCH.slug ? RETCH.stat : p.stat, source: p.source ?? null, by: p.by ?? null, origin: p.origin ?? null, card: p.card ?? null, how, set: p.set ?? "save", value: item.value ?? null, at: Date.now(), ...(p.hidden ? { hidden: true } : {}) };
   await item.update({ [`flags.${ID}.dc`]: rec });
   if (!quiet && how) await postCard("remembered", item);   /* only when there is something to press: Retch or a new save */
   return rec;
@@ -76,6 +76,9 @@ export async function onCondition(item, { raised = false, from = null } = {}) {
   if (old && !raised) return old;
   if (raised && !(Number(item.value) > Number(from ?? old?.value ?? 0))) return old;   /* lowered (a Retch, an Undo, the GM): keep the DC */
   const giver = item.flags?.pf2e?.grantedBy?.id ? actor.items.get(item.flags.pf2e.grantedBy.id) : null;
+  /* the timed-condition tool (0.5.0) gives the DC itself: its effect's flag names it */
+  const timed = giver?.flags?.[ID]?.timed;
+  if (!old && timed?.dc) return remember(item, { dc: timed.dc, stat: timed.stat, source: timed.source ?? giver.name, set: "tool", how: null, hidden: !!timed.hidden });
   const origin = giver?.system?.context?.origin?.item ?? null;
   const p = pickSave(actor.flags?.[ID]?.saves, item.slug, { now: Date.now(), within: WITHIN, origin });
   if (!p) {
@@ -103,7 +106,7 @@ export async function postCard(kind, item) {
   return ChatMessage.implementation.create({
     speaker: ChatMessage.implementation.getSpeaker({ token: token?.document ?? token, actor }),
     content: `<p>${foundry.utils.escapeHTML?.(dcCardWords(kind, r, { showDC: false })) ?? dcCardWords(kind, r, { showDC: false })}</p>`,
-    whisper: recipients(actor, token),
+    whisper: rec.hidden ? game.users.filter(u => u.isGM).map(u => u.id) : recipients(actor, token),   /* the GM hid it from players (0.5.0 tool) */
     flags: { [ID]: { handled: true, dcCard: { kind, actor: actor.uuid, item: item.id, slug: item.slug, at: Date.now() } } },
   });
 }

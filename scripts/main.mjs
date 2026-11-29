@@ -3,6 +3,7 @@ import { ID, applyEffect, effectsFrom } from "./effect.mjs";
 import { isCastCard, stampTargets, handleCast, undo, renderLine, ownedElsewhere } from "./buffs.mjs";
 import { flatCardKind, handleFlat, voidFlat, renderFlat, flatToTarget, useQueue } from "./flat.mjs";
 import { afterCardKind, wantsTargets, handleAfter, undoAfter, renderAfter } from "./after.mjs";
+import { timerHooks, openTimers, openTool, putTimed, timersOf, timerList, switchOffToolbelt } from "./timers.mjs";
 import { dcHooks, useDcQueue, renderDcs, dcsOf, setDC, rollReduce, handleReduce, undoReduce, recordOf } from "./dcs.mjs";
 
 const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
@@ -18,7 +19,9 @@ Hooks.once("init", () => {
   game.settings.register(ID, "afterEffects", { name: "Put after-effects on by themselves", hint: "What an action leaves behind: Treat Wounds and Battle Medicine immunity on the patient (PF2e's own action or PF2e Workbench's macro), Shield Immunity after a Shield Block with the Shield spell (the spell ends), Guidance's hour of immunity, Demoralize's frightened and its 10 minutes of immunity, and Treat Poison's and Treat Disease's bonus to the next save. The card says what went on, with an Undo for the GM.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(ID, "dcs", { name: "Remember save DCs, with Retch and new-save buttons", hint: "A condition put on after a save (sickened from a failed Fortitude save, a spell's slowed) keeps that save's DC. Sickened gets a Retch button (a Fortitude save against it: success -1, critical success -2), on its card and at the start of each of the creature's turns; a condition whose source lets it try a new save at the end of its turns gets a Save button then. The GM can set a DC when none is known, and Undo a Retch.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(ID, "buffs", { name: "Put buff spell effects on by themselves", hint: "When a player or the GM casts a spell with no damage, save or attack whose text links one spell effect (Shield, Heroism, Haste, Bless, Courageous Anthem...), put it on its target, the caster, or the allies its emanation catches. The cast card says who got it and has an Undo for the GM.", scope: "world", config: true, type: Boolean, default: true });
+  game.settings.register(ID, "replaceToolbelt", { name: "Switch off PF2e Toolbelt's Condition Manager", hint: "This module's timed-condition tool (the hourglass on the token HUD and the Timers list in the token controls) replaces it, so the two never both answer one condition. While on, Toolbelt's Condition Manager is switched off for every user each time the world loads.", scope: "world", config: true, type: Boolean, default: true });
   dcHooks();
+  timerHooks();
 });
 
 Hooks.on("preCreateChatMessage", (message, data, options, userId) => {
@@ -42,6 +45,7 @@ Hooks.on("createChatMessage", (message) => {
 Hooks.on("renderChatMessageHTML", (message, html) => { renderLine(message, html); renderFlat(message, html); renderAfter(message, html); renderDcs(message, html); });
 
 Hooks.once("ready", () => {
+  if (isActiveGM() && game.settings.get(ID, "replaceToolbelt")) switchOffToolbelt().catch(e => console.error(`${ID} | Toolbelt`, e));
   game.modules.get(ID).api = {
     /** The flag another module puts on its cards so this one leaves them alone: message.updateSource({ [api.HANDLED]: true }). */
     HANDLED: `flags.${ID}.handled`,
@@ -65,5 +69,11 @@ Hooks.once("ready", () => {
     /** Act on a Retch or new-save card again by id (for tests), and the GM's Undo of it. */
     handleReduce: async id => { const m = game.messages.get(id); if (!m || !isActiveGM()) return null; return later(() => handleReduce(m)); },
     undoReduce: async id => undoReduce(game.messages.get(id)),
+    /** The Timers list (0.5.0): open it (GMs), and its data: [{ uuid, name, timers: [{ id, kind, name, remaining, words, ... }] }]. */
+    timers: () => openTimers(), timerList: () => game.user.isGM ? timerList() : [], timersOf: actor => game.user.isGM || actor?.isOwner ? timersOf(actor) : [],   /* review 11 */
+    /** The timed-condition tool: its window for tokens (or the selected ones), or put one on with no window:
+        putTimed(actorOrToken, { slug, value, duration: { value, unit, expiry }, origin: actor | { actor, token }, hidden, label, dc, stat, source }). */
+    openTool: (tokens = null, slug = null) => openTool({ tokens, slug }), putTimed,
+    switchOffToolbelt,
   };
 });

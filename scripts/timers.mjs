@@ -1,0 +1,218 @@
+/* Timers and the timed-condition tool (0.5.0): the GM's Timers list of every timed effect and affliction on the party and the
+   scene's creatures, and the tool that puts a condition on for a time (replacing PF2e Toolbelt's Condition Manager, which is
+   switched off for every user). */
+import { ID } from "./effect.mjs";
+import { UNITS, EXPIRIES, NOT_TIMED, counted, cleanDuration, timedEffectData, isTimer, sortTimers, rowWords } from "./timerlogic.mjs";
+
+const TOOLBELT = "pf2e-toolbelt", TB_KEY = "pf2e-toolbelt.conditionManager.enabled";
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
+
+/** PF2e's conditions the tool offers, one per slug, by name. */
+export function conditionList() {
+  const seen = new Map();
+  for (const c of game.pf2e?.ConditionManager?.conditions?.values?.() ?? []) if (c?.slug && !NOT_TIMED.has(c.slug) && !seen.has(c.slug)) seen.set(c.slug, c);
+  return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+const conditionOf = slug => conditionList().find(c => c.slug === slug) ?? null;
+const shape = c => c ? { uuid: c.uuid, slug: c.slug, name: c.name, img: c.img, valued: !!c.system?.value?.isValued } : null;
+
+/** Put a condition on for a time, with no window (the tool's Create, and the API). target: an actor or a token. Answers the effect. */
+export async function putTimed(target, { slug, value = 1, duration = { value: 1, unit: "rounds", expiry: "turn-start" }, origin = null, hidden = false, label = "", dc = null, stat = null, source = "" } = {}) {
+  const actor = target?.actor ?? target; if (!actor?.createEmbeddedDocuments) return null;
+  if (!actor.isOwner) { ui.notifications?.warn(`You don't own ${actor.name}.`); return null; }
+  const condition = shape(conditionOf(slug)); if (!condition) return null;
+  /* the origin is someone else whose turn it ends on; a creature's own turn needs none */
+  let o = null;
+  if (origin) {
+    const oa = origin.actor ?? origin, ot = origin.token ?? oa?.token ?? oa?.getActiveTokens?.(false, true)?.[0] ?? null;
+    /* the effect's name shows to the bearer's owners: no name players can't see (review 2) */
+    const seen = (ot?.document ?? ot)?.playersCanSeeName ?? true;
+    if (oa?.uuid && oa.uuid !== actor.uuid) o = { actor: oa.uuid, token: ot?.uuid ?? ot?.document?.uuid ?? null, name: seen ? (ot?.name ?? oa.name) : null };
+  }
+  const data = timedEffectData(ID, { condition, value, duration, origin: o, hidden: game.user.isGM && hidden, label, dc, stat, source, by: game.user.id });
+  if (!data) return null;
+  const [eff] = await actor.createEmbeddedDocuments("Item", [data]);
+  return eff ?? null;
+}
+
+let toolCount = 0;
+/** The timed-condition window. tokens: the token documents (or actors) it is for; slug: the condition picked already (a drop). */
+export async function openTool({ tokens = null, slug = null, value = 1 } = {}) {
+  let list = (tokens ?? canvas?.tokens?.controlled?.map(t => t.document) ?? []).map(t => t?.actor ? t : (t?.document ?? t)).filter(t => t?.actor || t?.isOwner);
+  const actors = [...new Map(list.map(t => [(t.actor ?? t).uuid, t.actor ?? t])).values()].filter(a => game.user.isGM || a.isOwner);
+  if (!actors.length) { ui.notifications?.warn("Select a token first (or drop a condition on a creature in the Timers list)."); return null; }
+  const conds = conditionList();
+  const combat = game.combat, current = combat?.combatant ?? null;
+  const originOpts = [`<option value="">Nobody else (its own turn)</option>`]
+    .concat((combat?.combatants?.contents ?? []).filter(c => c.actor).map(c => `<option value="${c.id}" ${current?.id === c.id && !actors.some(a => a.uuid === c.actor.uuid) ? "selected" : ""}>${esc(game.user.isGM || c.playersCanSeeName ? c.name : "Unknown")}</option>`));
+  const opt = (vals, sel, words) => vals.map(v => `<option value="${v}" ${v === sel ? "selected" : ""}>${esc(words(v))}</option>`).join("");
+  const unitWords = u => ({ rounds: "Rounds", minutes: "Minutes", hours: "Hours", days: "Days", unlimited: "Until removed", encounter: "Until the encounter ends" })[u];
+  const expWords = e => ({ "turn-start": "At the start of the turn", "turn-end": "At the end of the turn", "round-end": "At the end of the round" })[e];
+  const content = `<p>For: <strong>${esc(actors.map(a => a.token?.name ?? a.getActiveTokens?.()?.[0]?.name ?? a.name).join(", "))}</strong></p>
+    <div class="form-group"><label>Condition</label><select name="slug">${conds.map(c => `<option value="${c.slug}" ${c.slug === slug ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
+    <div class="form-group"><label>Value</label><input type="number" name="value" min="1" max="20" value="${Math.max(1, Number(value) || 1)}"><p class="hint">For a condition with a value (frightened 2, sickened 1); ignored otherwise.</p></div>
+    <div class="form-group"><label>Lasts</label><input type="number" name="dvalue" min="1" value="1" style="flex:0 0 4em"><select name="unit">${opt(UNITS, "rounds", unitWords)}</select><p class="hint">"Until removed" and "until the encounter ends" take no number and no ending.</p></div>
+    <div class="form-group"><label>Ends</label><select name="expiry">${opt(EXPIRIES, "turn-start", expWords)}</select></div>
+    <div class="form-group"><label>Whose turn</label><select name="origin">${originOpts.join("")}</select><p class="hint">Rounds end on this creature's turn.</p></div>
+    <div class="form-group"><label>Source</label><input type="text" name="source" placeholder="What caused it (optional)"></div>
+    <div class="form-group"><label>DC</label><input type="number" name="dc" min="1" max="60" placeholder="optional" style="flex:0 0 5em"><select name="stat"><option value="fortitude">Fortitude</option><option value="reflex">Reflex</option><option value="will">Will</option></select><p class="hint">Sickened's Retch is always Fortitude.</p></div>
+    <div class="form-group"><label>Label</label><input type="text" name="label" placeholder="Effect: (condition)"></div>
+    ${game.user.isGM ? `<div class="form-group"><label>Hide from players</label><input type="checkbox" name="hidden"><p class="hint">Hides the effect's name and the DC card; the condition itself still shows.</p></div>` : ""}`;
+  const n = ++toolCount;
+  const data = await foundry.applications.api.DialogV2.input({
+    id: `${ID}-tool-${n}`, window: { title: "Timed condition", icon: "fa-solid fa-hourglass-half" }, position: { width: 440 },
+    content, ok: { label: "Put it on", icon: "fa-solid fa-check" }, rejectClose: false,
+  }).catch(() => null);
+  if (!data?.slug) return null;
+  const originCombatant = data.origin ? combat?.combatants?.get(data.origin) : null;
+  const duration = cleanDuration({ value: data.dvalue, unit: data.unit, expiry: data.expiry });
+  const made = [];
+  for (const a of actors) {
+    const e = await putTimed(a, { slug: data.slug, value: data.value, duration, origin: originCombatant ? { actor: originCombatant.actor, token: originCombatant.token } : null,
+      hidden: !!data.hidden, label: data.label, dc: data.dc, stat: data.stat, source: data.source });
+    if (e) made.push(e);
+  }
+  return made;
+}
+
+/* ---------- the Timers list ---------- */
+
+/** The creatures the list covers: the party, the viewed scene's creatures and the encounter's combatants. */
+export function creatures() {
+  const out = new Map();
+  const add = (actor, token = null) => { if (!actor?.isOfType?.("creature") || out.has(actor.uuid)) return; out.set(actor.uuid, { actor, token, name: token?.name ?? actor.name }); };
+  for (const a of game.actors?.party?.members ?? []) add(a, a.getActiveTokens?.(false, true)?.[0] ?? null);
+  for (const t of canvas?.scene?.tokens ?? []) add(t.actor, t);
+  for (const c of game.combat?.combatants ?? []) add(c.actor, c.token);
+  return [...out.values()];
+}
+
+/** A creature's timers: its timed effects and afflictions, soonest first. */
+export function timersOf(actor) {
+  if (!actor) return [];
+  const inCombat = !!game.combat?.started, rows = [];
+  for (const e of actor.itemTypes?.effect ?? []) {
+    const d = e.system?.duration ?? {}, timed = e.flags?.[ID]?.timed ?? null;
+    if (!isTimer({ unit: d.unit, sustained: d.sustained, mine: !!timed })) continue;
+    const origin = e.origin && e.origin.uuid !== actor.uuid ? e.origin : null;   /* review 4: by uuid */
+    const granted = timed ? actor.items.find(i => i.flags?.pf2e?.grantedBy?.id === e.id) : null;
+    const rec = granted?.flags?.[ID]?.dc ?? null;
+    let remaining = Infinity; try { remaining = e.remainingDuration?.remaining ?? Infinity; } catch { /* no start yet */ }
+    rows.push({ id: e.id, kind: "effect", name: granted?.value ? `${granted.name} ${granted.value}` : e.name, img: e.img, remaining, unit: d.unit, expiry: d.expiry, counted: counted(d.unit), sustained: !!d.sustained,
+      originName: origin?.name ?? null, dc: rec?.dc ?? timed?.dc ?? null, stat: rec?.stat ?? timed?.stat ?? null, source: rec?.source ?? timed?.source ?? null, hidden: !!e.system?.unidentified, inCombat, mine: !!timed });
+  }
+  for (const a of actor.itemTypes?.affliction ?? []) {
+    /* review 5: PF2e's onsetDuration is the whole onset; its start is the onset's end (8.7.0 _preCreate) */
+    let remaining = Infinity; try { remaining = (a.system?.status?.onset ? (a.system?.start?.value ?? game.time.worldTime) - game.time.worldTime : a.remainingStageDuration?.remaining) ?? Infinity; } catch { /* no stage yet */ }
+    rows.push({ id: a.id, kind: "affliction", name: a.system?.status?.onset ? `${a.name} (onset)` : a.name, img: a.img, remaining, unit: null, expiry: null, counted: false,
+      stage: a.system?.status?.onset ? null : a.stage, maxStage: a.maxStage, dc: a.system?.save?.value ?? null, stat: a.system?.save?.type ?? null, source: null, hidden: false, inCombat });
+  }
+  return sortTimers(rows);
+}
+
+/** Every listed creature with its timers (the API's list, and the window's). */
+export function timerList() {
+  return creatures().map(c => ({ uuid: c.actor.uuid, name: c.name, img: c.token?.texture?.src ?? c.actor.img, timers: timersOf(c.actor).map(r => ({ ...r, words: rowWords(r) })) }));
+}
+
+let app = null;
+/** Open (or bring up) the Timers list. GMs only. */
+export function openTimers() {
+  if (!game.user.isGM) return null;
+  if (!app) {
+    const { ApplicationV2 } = foundry.applications.api;
+    class TimersApp extends ApplicationV2 {
+      static DEFAULT_OPTIONS = { id: `${ID}-timers`, classes: [`${ID}-timers`], window: { title: "Timers", icon: "fa-solid fa-hourglass-half", resizable: true }, position: { width: 520, height: 560 } };
+      async _renderHTML() { return listHTML(); }
+      _replaceHTML(html, content) { content.innerHTML = html; wire(content); }
+    }
+    app = new TimersApp();
+  }
+  app.render({ force: true });
+  return app;
+}
+
+function listHTML() {
+  const list = timerList();
+  const head = `<div class="acm-bar" style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">
+      <button type="button" data-acm="add-selected" style="flex:0 0 auto;width:auto;padding:0 10px;"><i class="fa-solid fa-plus"></i> Timed condition for the selected tokens</button>
+      <span style="opacity:.7;font-size:12px;">${game.combat?.started ? `Round ${game.combat.round}` : "Out of combat: by the world clock"}</span></div>
+      <p style="margin:0 0 6px;font-size:12px;opacity:.75;">Drop a condition on a creature to give it a timed one.</p>`;
+  if (!list.length) return `<div style="padding:6px;">${head}<p>No creatures here: no party members and no tokens on this scene.</p></div>`;
+  const body = list.map(c => `<section class="acm-creature" data-actor="${esc(c.uuid)}" style="border:1px solid var(--color-border-light-2,#7a7971);border-radius:4px;margin:0 0 6px;padding:4px 6px;">
+      <header style="display:flex;align-items:center;gap:6px;"><img src="${esc(c.img)}" width="24" height="24" style="border:none;flex:0 0 24px;"><strong style="flex:1 1 auto;">${esc(c.name)}</strong>
+        <button type="button" data-acm="add" data-actor="${esc(c.uuid)}" title="Timed condition" style="flex:0 0 auto;width:auto;padding:0 8px;line-height:20px;"><i class="fa-solid fa-hourglass-half"></i> Add</button></header>
+      ${c.timers.length ? `<ul style="list-style:none;margin:4px 0 0;padding:0;">${c.timers.map(r => `<li class="acm-timer" data-id="${r.id}" data-kind="${r.kind}" style="display:flex;align-items:center;gap:6px;margin:2px 0;">
+          <img src="${esc(r.img)}" width="18" height="18" style="border:none;flex:0 0 18px;"><span style="flex:1 1 auto;">${esc(r.words)}</span>
+          <button type="button" data-acm="open" data-actor="${esc(c.uuid)}" data-id="${r.id}" title="Open" style="flex:0 0 auto;width:26px;line-height:20px;padding:0;"><i class="fa-solid fa-eye"></i></button>
+          <button type="button" data-acm="remove" data-actor="${esc(c.uuid)}" data-id="${r.id}" title="End it now" style="flex:0 0 auto;width:26px;line-height:20px;padding:0;"><i class="fa-solid fa-trash"></i></button></li>`).join("")}</ul>`
+        : `<p style="margin:2px 0 0;opacity:.6;font-size:12px;">No timers</p>`}</section>`).join("");
+  return `<div style="padding:6px;">${head}${body}</div>`;
+}
+
+function wire(root) {
+  root.querySelectorAll("[data-acm]").forEach(b => b.addEventListener("click", async ev => {
+    ev.preventDefault();
+    const what = b.dataset.acm, actor = b.dataset.actor ? await fromUuid(b.dataset.actor) : null;
+    if (what === "add-selected") return openTool();
+    if (what === "add") return openTool({ tokens: [actor] });
+    const item = actor?.items?.get(b.dataset.id); if (!item) return;
+    if (what === "open") return item.sheet?.render(true);
+    if (what === "remove") return item.delete();
+  }));
+  root.querySelectorAll(".acm-creature").forEach(s => {
+    s.addEventListener("dragover", ev => { ev.preventDefault(); s.style.outline = "2px solid var(--color-warm-2,#ee9b3a)"; });
+    s.addEventListener("dragleave", ev => { if (!s.contains(ev.relatedTarget)) s.style.outline = ""; });
+    s.addEventListener("drop", async ev => {
+      ev.preventDefault(); s.style.outline = "";
+      const got = await droppedCondition(ev); if (!got) return ui.notifications?.warn("Drop a condition (from the compendium or a sheet).");
+      openTool({ tokens: [await fromUuid(s.dataset.actor)], slug: got.slug, value: got.value });
+    });
+  });
+}
+
+/** The condition dropped ({ slug, value }: an Item by uuid, with its value when it comes from a sheet), or null. */
+async function droppedCondition(ev) {
+  let data = null;
+  try { data = (foundry.applications?.ux?.TextEditor?.implementation ?? TextEditor).getDragEventData(ev); } catch { return null; }
+  if (data?.type !== "Item" || !data.uuid) return null;
+  const item = await fromUuid(data.uuid).catch(() => null);
+  return item?.type === "condition" && conditionOf(item.slug) ? { slug: item.slug, value: item.value ?? 1 } : null;
+}
+
+const refresh = foundry.utils.debounce(() => { if (app?.rendered) app.render(); }, 250);
+
+/** PF2e Toolbelt's Condition Manager is switched off for every user (cm-0: this tool replaces it, so the two never both answer one
+    drop). Active GM only; once per load, while the setting asks for it. */
+export async function switchOffToolbelt() {
+  if (!isActiveGM() || !game.modules.get(TOOLBELT)?.active) return 0;
+  let n = 0;
+  for (const s of game.settings.storage.get("user")?.contents ?? [...(game.settings.storage.get("user") ?? [])]) {
+    if (s?.key !== TB_KEY) continue;
+    let v = s.value; try { if (typeof v === "string") v = JSON.parse(v); } catch { /* keep */ }
+    if (v === true) { await s.update({ value: "false" }); n++; }
+  }
+  if (n) console.log(`${ID} | switched PF2e Toolbelt's Condition Manager off for ${n} user(s)`);
+  return n;
+}
+
+/** Wire the hooks (main.mjs, at init). */
+export function timerHooks() {
+  for (const h of ["createItem", "updateItem", "deleteItem", "updateWorldTime", "updateCombat", "deleteCombat", "createCombatant", "deleteCombatant", "canvasReady", "createToken", "deleteToken"]) Hooks.on(h, () => { refresh(); });
+  Hooks.on("getSceneControlButtons", (controls) => {
+    if (!game.user.isGM) return;
+    const tokens = controls.tokens ?? controls.token; if (!tokens?.tools) return;
+    tokens.tools[`${ID}-timers`] = { name: `${ID}-timers`, title: "Timers (Conditions Manager)", icon: "fa-solid fa-hourglass-half", button: true, order: 90, visible: true, onChange: () => { openTimers(); } };
+  });
+  Hooks.on("renderTokenHUD", (hud, html) => {
+    const token = hud.object?.document ?? hud.document; if (!token?.actor?.isOwner) return;
+    const root = html instanceof HTMLElement ? html : html?.[0]; const col = root?.querySelector(".col.left") ?? root?.querySelector(".col"); if (!col) return;
+    const b = document.createElement("button"); b.type = "button"; b.className = `control-icon ${ID}-timed`;   /* no data-action: the HUD would look for a handler */
+    b.dataset.tooltip = "Timed condition"; b.setAttribute("aria-label", "Timed condition"); b.innerHTML = `<i class="fa-solid fa-hourglass-half"></i>`;
+    b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation();
+      const sel = canvas.tokens.controlled.map(t => t.document); openTool({ tokens: sel.some(t => t.id === token.id) ? sel : [token] }); });
+    col.appendChild(b);
+  });
+}
+

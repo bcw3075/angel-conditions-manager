@@ -1,0 +1,42 @@
+---
+feature: timers
+files: [scripts/timers.mjs, scripts/timerlogic.mjs]
+functions: []
+dependsOn: [module, dcs]
+since: 0.5.0
+---
+The Timers list (every timed effect and affliction on the party and the scene's creatures, with the time left) and the timed-condition tool that replaces PF2e Toolbelt's Condition Manager.
+
+## Decisions
+- **What it is for** (Rhea's wish 1, 2026-11-14: "A way to track things that last awhile and trigger on their own when time gated things happen"; the design's R5).
+- **The tool replaces Toolbelt's Condition Manager** (cm-0, Rhea 2026-11-28: "Not everything, just the condections manager"). It does what Toolbelt's does: a condition with its value, a duration (rounds, minutes, hours, days, until removed, until the encounter ends), when it ends (turn start, turn end, round end), whose turn it counts on (the origin, by default the creature whose turn it is, as Toolbelt), a label, and hidden from players (as PF2e marks an unidentified effect: its name and the DC card are hidden, the condition itself still shows on the sheet and the token); it is PF2e's own timed effect granting the condition, so PF2e ends it by itself. Toolbelt's tool is switched off for every user while the world setting `replaceToolbelt` is on (default on), so the two never both answer one condition.
+- **Angel's additions** (the design's cm-0 notes, Angel's calls): no held key: an hourglass button on the token HUD (for the selected tokens when the HUD's token is one of them), an Add button on each creature in the Timers list, and a condition dropped on a creature in the Timers list opens the tool with it chosen. A normal drop of a condition on a token stays PF2e's (it isn't taken over). The source and a DC with its save can be typed in the tool: the condition it grants keeps that DC (the remembered DCs of 0.4.0, so a timed sickened has Retch). What the tool made shows in the Timers list, even "until removed".
+- **The Timers list** (Angel's call): a GM window (the hourglass in the token controls), one block per creature: the party's members, the viewed scene's creatures and the encounter's combatants. It lists effects with a duration (not "unlimited" ones such as stances, unless the tool made them), sustained ones, the tool's, and PF2e affliction items with their stage. Time left reads in rounds while an encounter is running (under a minute, for every creature listed) and by the world clock otherwise; each row has Open and End it now. It redraws by itself when items, the clock or the encounter change.
+- **Who can use the tool** (Angel's call): the GM on any creature; a player on the creatures they own (as Toolbelt's, which was per user). Only the GM can hide one from players. The Timers list is the GM's. The effect's name names whose turn it ends on only when players can see that creature's name.
+- **Split of R5** (Angel's call, 2026-11-29): R5 is two releases, so each is small enough to test fully: 0.5.0 the tool and the list; 0.6.0 afflictions (poisons and diseases put on PF2e's affliction item from a failed save) and their saves when the clock passes a stage.
+- **No feel round** (Rhea, 2026-11-28, 6:01 PM: "it's just, does it work").
+
+## How it works
+- `timedEffectData` (pure) builds the effect: `system.duration` from `cleanDuration`, a `GrantItem` of the condition with `onDeleteActions.grantee: "restrict"` (the condition can't be removed apart from it), the value as a `badge-value` override alteration (written once at grant time: the granted condition is a real item, its value can change later), `system.context.origin` for someone else's turn, `system.unidentified` for hidden, the token icon off (`tokenIcon`), and the module flag `timed` `{ slug, value, dc, stat, source, by, hidden }`.
+- `putTimed(actorOrToken, opts)` makes it (the caller must own the actor); `openTool({ tokens, slug })` is the DialogV2 window (a fresh id each time).
+- `onCondition` (dcs): a condition granted by an effect whose `timed` flag has a DC keeps it (`set: "tool"`).
+- An affliction in its onset counts down to its `system.start` (PF2e sets it to the onset's end when it is made).
+- `timersOf(actor)` reads `remainingDuration` (PF2e works it out from the effect's start and the clock, or the encounter's turn) of each effect, and an affliction's `remainingStageDuration` or `onsetDuration`; `timerList()` covers `creatures()`. The window is an ApplicationV2 drawn from a string, redrawn (debounced) on item, world time, combat, combatant and token hooks.
+- `switchOffToolbelt()` on `ready` (active GM, setting `replaceToolbelt`): every user's stored `pf2e-toolbelt.conditionManager.enabled` Setting document that is true is updated to false (a GM can update another user's setting); Toolbelt's own `onChange` then drops its key on that user's page.
+- Scene control: `getSceneControlButtons`, a button tool in the token controls (GM only). Token HUD: `renderTokenHUD`, a `control-icon` button in the left column (owners).
+- API: `timers()`, `timerList()`, `timersOf(actor)`, `openTool(tokens, slug)`, `putTimed(...)`, `switchOffToolbelt()`.
+
+## Checks
+- (tm-1) {live} The tool from the token HUD's hourglass as the GM: frightened 2 for 2 rounds, ending at the start of a goblin's turn, on Test Hero: the effect is made with frightened 2 granted; in an encounter it ends at the start of the goblin's turn after 2 rounds (PF2e removes it and the frightened with it).
+- (tm-2) {live} Every unit and ending: rounds (turn start, turn end, round end), minutes, hours and days by the world clock out of combat (moving the clock ends it), until removed, until the encounter ends (ends with the encounter).
+- (tm-3) {live} {player} As Test Player on Test Hero, from the token HUD: the tool opens, has no Hide from players, puts the condition on; on a creature Test Player doesn't own there is no hourglass.
+- (tm-4) {live} {player} Hidden from players: the GM's hidden timed condition shows to Test Player as an unidentified effect.
+- (tm-5) {live} Source and DC in the tool: a timed sickened with DC 18 keeps it (`api.dcsOf`), its card has Retch, and a Retch lowers it; the Timers list shows the DC and the source.
+- (tm-6) {live} The Timers list: opens from the token controls' hourglass (GM only; no button for Test Player); lists the party, the scene's creatures and combatants with their timed effects (a buff spell effect, the tool's), soonest first, the time left in rounds in an encounter and by the clock outside one; redraws when the clock moves or a round passes; Open and End it now work; Add and a dropped condition open the tool for that creature.
+- (tm-7) {live} PF2e Toolbelt's Condition Manager is switched off for every user that had it on, after a reload; with the setting off it is left alone.
+- (tm-8) {live} A Runner monster turn with a timed condition on its target doubles nothing, and R4's turn-start and turn-end cards still come.
+- (tm-9) {unit} The pure logic: durations, time left in words, the tool's effect data, which effects are timers, their order and words.
+
+## Traps
+
+## Open items

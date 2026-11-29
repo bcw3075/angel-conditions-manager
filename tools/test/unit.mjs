@@ -4,6 +4,7 @@ import { isCastCard, spellEffectLinks, effectWords, buffShape, noTargetFallback,
 import { targetFlat, actionFlats, flatKind, damageFromAttackOrSpell, flatWords, otherPreciseSense } from "../../scripts/flatlogic.mjs";
 import { afterKind, shieldBlocked, medicineDuration, demoralizeFrightened, treatBonus, frightenedImmunity, degreeOf, durationWords, afterWords, SPELL_COOLDOWN, FX } from "../../scripts/afterlogic.mjs";
 import { SAVE_CONDITIONS, NEVER_REDUCE, plainText, conditionsNamed, inflicted, newSaveRule, saveFacts, retchDrop, newSaveResult, pickSave, keepSaves, dcWords, dcCardWords, resultWords, conditionName } from "../../scripts/dclogic.mjs";
+import { UNITS, NOT_TIMED, counted, cleanDuration, timeLeft, endsWords, durationText, timedName, timedEffectData, isTimer, sortTimers, rowWords } from "../../scripts/timerlogic.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 
 let n = 0; const t = (name, f) => { f(); n++; };
@@ -297,5 +298,60 @@ t("dcs: the result line", () => {
   assert.equal(resultWords({ name: "Ana", slug: "slowed", granted: true }), "Passed, but slowed comes from an effect: the GM ends it by hand.");
   assert.equal(resultWords({ undone: true }), "Undone by the GM.");
   assert.equal(resultWords({ name: "Bo", slug: "paralyzed", shorter: true }), "Passed: Bo's paralyzed lasts 1 round less (the GM shortens it).");
+});
+
+t("timers: durations kept clean", () => {
+  assert.deepEqual(cleanDuration({ value: "3", unit: "rounds", expiry: "turn-end" }), { value: 3, unit: "rounds", expiry: "turn-end", sustained: false });
+  assert.deepEqual(cleanDuration({ value: 0, unit: "minutes" }), { value: 1, unit: "minutes", expiry: "turn-start", sustained: false });
+  assert.deepEqual(cleanDuration({ value: 5, unit: "unlimited", expiry: "turn-end" }), { value: -1, unit: "unlimited", expiry: null, sustained: false });
+  assert.deepEqual(cleanDuration({ unit: "encounter" }), { value: -1, unit: "encounter", expiry: null, sustained: false });
+  assert.equal(cleanDuration({ unit: "weeks" }).unit, "rounds");
+  assert.equal(counted("rounds"), true); assert.equal(counted("encounter"), false);
+  assert.deepEqual(UNITS, ["rounds", "minutes", "hours", "days", "unlimited", "encounter"]);
+});
+t("timers: time left in words", () => {
+  assert.equal(timeLeft(Infinity), "until removed"); assert.equal(timeLeft(Infinity, { unit: "encounter" }), "until the encounter ends");
+  assert.equal(timeLeft(0), "ends now"); assert.equal(timeLeft(-5), "ends now");
+  assert.equal(timeLeft(12, { inCombat: true }), "2 rounds"); assert.equal(timeLeft(6, { inCombat: true }), "1 round"); assert.equal(timeLeft(7, { inCombat: true }), "2 rounds");
+  assert.equal(timeLeft(12), "12 seconds"); assert.equal(timeLeft(60), "1 minute"); assert.equal(timeLeft(61), "2 minutes"); assert.equal(timeLeft(600, { inCombat: true }), "10 minutes");
+  assert.equal(timeLeft(3600), "1 hour"); assert.equal(timeLeft(3600 + 300), "1 hour 5 minutes"); assert.equal(timeLeft(7199), "2 hours");
+  assert.equal(timeLeft(86400), "1 day"); assert.equal(timeLeft(86400 + 7200), "1 day 2 hours"); assert.equal(timeLeft(2 * 86400 - 1), "2 days");
+});
+t("timers: when it ends, and a duration", () => {
+  assert.equal(endsWords("turn-start", "Gob"), "at the start of Gob's turn"); assert.equal(endsWords("turn-end", null), "at the end of its own turn");
+  assert.equal(endsWords("round-end", "Gob"), "at the end of the round"); assert.equal(endsWords(null), "");
+  assert.equal(durationText({ value: 3, unit: "rounds" }), "3 rounds"); assert.equal(durationText({ value: 1, unit: "hours" }), "1 hour");
+  assert.equal(durationText({ unit: "unlimited" }), "until removed"); assert.equal(durationText({ unit: "encounter" }), "until the encounter ends");
+});
+const cond = { uuid: "Compendium.pf2e.conditionitems.Item.F", slug: "frightened", name: "Frightened", img: "f.webp", valued: true };
+t("timers: the tool's effect", () => {
+  assert.equal(timedName({ condition: "Frightened", value: 2, valued: true }), "Effect: Frightened 2");
+  assert.equal(timedName({ condition: "Blinded", value: 2, valued: false, origin: "Gob" }), "Effect: Blinded (Gob)");
+  assert.equal(timedName({ label: "  Fear  ", condition: "Frightened" }), "Fear");
+  const d = timedEffectData("acm", { condition: cond, value: "2", duration: { value: 3, unit: "rounds", expiry: "turn-end" }, origin: { actor: "Actor.g", token: "Scene.s.Token.t", name: "Gob" }, hidden: true, dc: "18", stat: "will", source: " Fear ", by: "u1" });
+  assert.equal(d.type, "effect"); assert.equal(d.name, "Effect: Frightened 2 (Gob)"); assert.equal(d.img, "f.webp");
+  assert.deepEqual(d.system.duration, { value: 3, unit: "rounds", expiry: "turn-end", sustained: false });
+  assert.equal(d.system.unidentified, true); assert.deepEqual(d.system.tokenIcon, { show: false });
+  assert.deepEqual(d.system.rules, [{ key: "GrantItem", uuid: cond.uuid, onDeleteActions: { grantee: "restrict" }, alterations: [{ mode: "override", property: "badge-value", value: 2 }] }]);
+  assert.equal(d.system.context.origin.actor, "Actor.g"); assert.equal(d.system.context.origin.token, "Scene.s.Token.t");
+  assert.deepEqual(d.flags.acm.timed, { slug: "frightened", value: 2, dc: 18, stat: "will", source: "Fear", by: "u1", hidden: true });
+  const plain = timedEffectData("acm", { condition: { ...cond, slug: "blinded", name: "Blinded", valued: false }, value: 3, duration: { unit: "unlimited" } });
+  assert.deepEqual(plain.system.rules[0].alterations, [], "no value for an unvalued condition"); assert.equal(plain.system.context, undefined);
+  assert.equal(plain.flags.acm.timed.value, null); assert.equal(plain.flags.acm.timed.dc, null); assert.equal(plain.flags.acm.timed.stat, null);
+  assert.equal(timedEffectData("acm", { condition: cond, value: 1, duration: { value: 1, unit: "rounds" } }).system.rules[0].alterations.length, 0, "value 1 needs no alteration");
+  assert.equal(timedEffectData("acm", { condition: { ...cond, slug: "dying" } }), null); assert.equal(timedEffectData("acm", {}), null);
+  assert.equal(timedEffectData("acm", { condition: cond, dc: 15, stat: "luck" }).flags.acm.timed.stat, "fortitude");
+  assert.ok(NOT_TIMED.has("persistent-damage"));
+});
+t("timers: which effects are timers, and their order and words", () => {
+  assert.equal(isTimer({ unit: "rounds" }), true); assert.equal(isTimer({ unit: "unlimited" }), false); assert.equal(isTimer({ unit: "unlimited", mine: true }), true);
+  assert.equal(isTimer({ unit: "unlimited", sustained: true }), true); assert.equal(isTimer({ unit: "encounter" }), true); assert.equal(isTimer({}), false);
+  assert.deepEqual(sortTimers([{ name: "b", remaining: Infinity }, { name: "a", remaining: 60 }, { name: "c", remaining: 6 }, { name: "a", remaining: Infinity }]).map(r => r.name), ["c", "a", "a", "b"]);
+  assert.equal(rowWords({ name: "Frightened 2", remaining: 12, inCombat: true, unit: "rounds", counted: true, expiry: "turn-start", originName: "Gob", dc: 18, stat: "will", source: "Fear", hidden: true }),
+    "Frightened 2: 2 rounds, ends at the start of Gob's turn. DC 18 Will (Fear). Hidden from players");
+  assert.equal(rowWords({ name: "Spell Effect: Heroism", remaining: 540, unit: "minutes", counted: true, expiry: "turn-start" }), "Spell Effect: Heroism: 9 minutes, ends at the start of its own turn");
+  assert.equal(rowWords({ name: "Blinded", remaining: Infinity, unit: "unlimited", counted: false }), "Blinded: until removed");
+  assert.equal(rowWords({ name: "Effect: Sustained", remaining: 60, unit: "minutes", counted: true, expiry: "turn-end", sustained: true }), "Effect: Sustained: 1 minute, sustained, ends at the end of its own turn");
+  assert.equal(rowWords({ name: "Spider Venom", remaining: 6, inCombat: true, stage: 2, maxStage: 3, dc: 17, stat: "fortitude" }), "Spider Venom: 1 round. Stage 2 of 3. DC 17 Fortitude");
 });
 console.log(`unit: ${n} groups passed`);
