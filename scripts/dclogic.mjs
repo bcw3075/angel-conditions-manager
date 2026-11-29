@@ -30,6 +30,14 @@ export function plainText(html) {
   return s.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
 }
 
+/** The conditions an ability's inline checks say they inflict: `@Check[fortitude|dc:15|options:area-effect,inflicts:sickened]`
+    (PF2e's monster abilities carry them, seen live on Stench). */
+export function inflicted(html, slugs = SAVE_CONDITIONS) {
+  const out = new Set();
+  for (const m of String(html ?? "").matchAll(/inflicts:([a-z-]+)/g)) if (slugs.includes(m[1])) out.add(m[1]);
+  return [...out];
+}
+
 /** Which of these conditions a text names ("sickened 1", "Off-Guard", "become slowed"). */
 export function conditionsNamed(text, slugs = SAVE_CONDITIONS) {
   const t = String(text ?? "").toLowerCase();

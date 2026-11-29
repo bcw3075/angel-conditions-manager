@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { isCastCard, spellEffectLinks, effectWords, buffShape, noTargetFallback, areaIncludesCaster, feetBetween, spaceOf, cardWords, onlyForOthers, undeadDiffers } from "../../scripts/logic.mjs";
 import { targetFlat, actionFlats, flatKind, damageFromAttackOrSpell, flatWords, otherPreciseSense } from "../../scripts/flatlogic.mjs";
 import { afterKind, shieldBlocked, medicineDuration, demoralizeFrightened, treatBonus, frightenedImmunity, degreeOf, durationWords, afterWords, SPELL_COOLDOWN, FX } from "../../scripts/afterlogic.mjs";
-import { SAVE_CONDITIONS, NEVER_REDUCE, plainText, conditionsNamed, newSaveRule, saveFacts, retchDrop, newSaveResult, pickSave, keepSaves, dcWords, dcCardWords, resultWords, conditionName } from "../../scripts/dclogic.mjs";
+import { SAVE_CONDITIONS, NEVER_REDUCE, plainText, conditionsNamed, inflicted, newSaveRule, saveFacts, retchDrop, newSaveResult, pickSave, keepSaves, dcWords, dcCardWords, resultWords, conditionName } from "../../scripts/dclogic.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 
 let n = 0; const t = (name, f) => { f(); n++; };
@@ -229,6 +229,8 @@ t("dcs: which conditions a text names", () => {
   assert.deepEqual(conditionsNamed("It becomes Off Guard"), ["off-guard"]);
   assert.deepEqual(conditionsNamed("unsickened stupefaction"), [], "whole words only");
   assert.deepEqual(conditionsNamed("frightened 2 and stunned 1"), ["frightened", "stunned"]);
+  assert.deepEqual(inflicted("<p>10 feet. @Check[fortitude|dc:15|options:area-effect,inflicts:sickened,inflicts:slowed]</p>"), ["sickened", "slowed"]);
+  assert.deepEqual(inflicted("@Check[will|dc:20|options:inflicts:persistent-damage]"), [], "only the conditions a save can put on");
   assert.equal(SAVE_CONDITIONS.includes("persistent-damage"), false); assert.equal(NEVER_REDUCE.has("frightened"), true);
 });
 t("dcs: a new save at the end of its turns", () => {

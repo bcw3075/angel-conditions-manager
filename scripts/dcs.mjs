@@ -2,7 +2,7 @@
    (a Fortitude save against it, success −1, critical success −2) and a condition whose source lets the creature try a new save at the
    end of its turns gets a Save button there; the GM can set a DC when none is known. All automatic work on the active GM's page. */
 import { ID } from "./effect.mjs";
-import { SAVE_CONDITIONS, RETCH, NEVER_REDUCE, plainText, conditionsNamed, newSaveRule, saveFacts, degreeOf, retchDrop, newSaveResult,
+import { SAVE_CONDITIONS, RETCH, NEVER_REDUCE, plainText, conditionsNamed, inflicted, newSaveRule, saveFacts, degreeOf, retchDrop, newSaveResult,
   pickSave, keepSaves, dcCardWords, resultWords, conditionName, dcWords } from "./dclogic.mjs";
 
 const EB = "lythara-encounter-builder", TOOLBELT = "pf2e-toolbelt";
@@ -48,7 +48,7 @@ export async function recordSave(actor, { dc, stat, degree = null, origin, card 
   const had = (actor.flags?.[ID]?.saves ?? []).find(p => p.key === k);
   if (had && had.dc === dc && had.degree === degree) return had;
   stat = stat || item.system?.defense?.save?.statistic || null;   /* review 9 */
-  const rec = { key: k, dc, stat, degree, origin, source: item.name, by: item.actor?.uuid ?? null, names: conditionsNamed(text), how: newSaveRule(text), at: had?.at ?? now, card };
+  const rec = { key: k, dc, stat, degree, origin, source: item.name, by: item.actor?.uuid ?? null, names: [...new Set([...conditionsNamed(text), ...inflicted(item.system?.description?.value)])], how: newSaveRule(text), at: had?.at ?? now, card };
   await actor.update({ [`flags.${ID}.saves`]: keepSaves(actor.flags?.[ID]?.saves, rec, { now, within: WITHIN }) });
   /* a condition already put on just before the save was rolled (the GM was quick) takes it too */
   for (const c of actor.itemTypes?.condition ?? []) {
@@ -153,11 +153,15 @@ export async function handleReduce(message, facts = saveFacts(message?.flags?.pf
   /* review 2: a hero point's reroll replaces the first roll: put back what that one did, then use this result */
   if (facts.reroll) {
     const first = game.messages.contents.filter(m => m.id !== message.id && m.speaker?.actor === message.speaker?.actor && (m.speaker?.token ?? null) === (message.speaker?.token ?? null) && m.flags?.[ID]?.reduce?.item === itemId && !m.flags[ID].reduce.undone).at(-1);
-    if (first) {
-      const r0 = first.flags[ID].reduce;
-      if (!r0.kept || await putBack(actor, r0)) await first.update({ [`flags.${ID}.reduce.undone`]: true, [`flags.${ID}.reduce.rerolled`]: true });
-      item = actor.items.get(itemId);
+    /* PF2e deletes the first card when its reroll keeps the new result (seen live), so the first roll's result is kept on the
+       creature too (`lastReduce`) */
+    const last = actor.flags?.[ID]?.lastReduce;
+    const r0 = first?.flags[ID].reduce ?? (last && last.item === itemId && !last.undone && last.card !== message.id && Date.now() - last.at < 300000 ? last : null);
+    if (r0 && (!r0.kept || await putBack(actor, r0))) {
+      if (first) await first.update({ [`flags.${ID}.reduce.undone`]: true, [`flags.${ID}.reduce.rerolled`]: true });
+      if (last && (!first || last.card === first.id)) await actor.update({ [`flags.${ID}.lastReduce.undone`]: true });
     }
+    item = actor.items.get(itemId);
   }
   const res = { name, slug, how, item: itemId, from: item?.value ?? null, to: item?.value ?? null, degree: facts.degree, at: Date.now() };
   if (card && game.messages.get(card)) await game.messages.get(card).update({ [`flags.${ID}.dcCard.used`]: message.id });
@@ -175,6 +179,7 @@ export async function handleReduce(message, facts = saveFacts(message?.flags?.pf
     }
   }
   await message.update({ [`flags.${ID}.reduce`]: { ...res, undone: false } });
+  await actor.update({ [`flags.${ID}.lastReduce`]: { ...res, card: message.id, undone: false } });
   return message.flags?.[ID]?.reduce ?? null;
 }
 
@@ -187,6 +192,7 @@ export async function undoReduce(message) {
       return false;
     }
     await message.update({ [`flags.${ID}.reduce.undone`]: true });
+    if (message.actor?.flags?.[ID]?.lastReduce?.card === message.id) await message.actor.update({ [`flags.${ID}.lastReduce.undone`]: true });
     return true;
   });
 }
