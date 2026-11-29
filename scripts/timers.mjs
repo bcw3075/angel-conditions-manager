@@ -99,7 +99,7 @@ export function timersOf(actor) {
     const granted = timed ? actor.items.find(i => i.flags?.pf2e?.grantedBy?.id === e.id) : null;
     const rec = granted?.flags?.[ID]?.dc ?? null;
     let remaining = Infinity; try { remaining = e.remainingDuration?.remaining ?? Infinity; } catch { /* no start yet */ }
-    rows.push({ id: e.id, kind: "effect", name: granted?.value ? `${granted.name} ${granted.value}` : e.name, img: e.img, remaining, unit: d.unit, expiry: d.expiry, counted: counted(d.unit), sustained: !!d.sustained,
+    rows.push({ id: e.id, kind: "effect", name: granted?.name ?? e.name   /* PF2e puts the value in a condition's name */, img: e.img, remaining, unit: d.unit, expiry: d.expiry, counted: counted(d.unit), sustained: !!d.sustained,
       originName: origin?.name ?? null, dc: rec?.dc ?? timed?.dc ?? null, stat: rec?.stat ?? timed?.stat ?? null, source: rec?.source ?? timed?.source ?? null, hidden: !!e.system?.unidentified, inCombat, mine: !!timed });
   }
   for (const a of actor.itemTypes?.affliction ?? []) {
