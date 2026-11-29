@@ -150,6 +150,7 @@ async function demoralize(message, rows, { actor: who, token: whoTok, degree }) 
 
 /** Treat Poison and Treat Disease: the patient's bonus (or penalty) to the next save, by the check's result. */
 async function treat(message, rows, { kind, healer, healerToken, degree }) {
+  if (degree == null) { rows.push({ name: healer?.name ?? "?", state: "nodegree", what: kind === "treat-poison" ? "Treat Poison" : "Treat Disease", hidden: true }); return; }   /* rolled with no DC (found live) */
   const bonus = treatBonus(degree); if (bonus == null) return;
   const patients = await patientsOf(message), against = kind === "treat-poison" ? "poison" : "disease";
   if (!patients.length) { rows.push({ name: healer?.name ?? "?", state: "nopatient", what: kind === "treat-poison" ? "Treat Poison" : "Treat Disease" }); return; }
@@ -212,6 +213,9 @@ export async function undoAfter(message) {
 export function renderAfter(message, html) {
   const after = message?.flags?.[ID]?.after; if (!after || !html?.querySelector) return;
   html.querySelector(".acm-after")?.remove();
+  /* Workbench's own "Apply ... Immunity" link would add a second copy of what is already on: hidden while ours stands */
+  if (after.kind === "workbench") for (const a of html.querySelectorAll('a.content-link[data-pack^="xdy-pf2e-workbench"]'))
+    if (/Immunity/i.test(a.textContent ?? "")) a.style.display = after.undone || !(after.rows ?? []).some(r => ["on", "before", "already"].includes(r.state)) ? "" : "none";
   if (!game.user.isGM && message.isContentVisible === false) return;   /* review 2: a blind roll's result stays hidden */
   const words = afterWords(after.rows ?? [], { undone: after.undone, gm: game.user.isGM }); if (!words.length) return;
   const box = document.createElement("div"); box.className = "acm-after";

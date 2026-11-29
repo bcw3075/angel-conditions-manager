@@ -149,9 +149,10 @@ t("flat: words", () => {
   assert.deepEqual(cardWords("Spell Effect: Heroism", [{ name: "A", state: "on" }, { name: "B", state: "flat" }], { gm: false }), ["Heroism is on A.", "Not on B: the flat check failed."]);
 });
 t("after: which cards", () => {
-  const chk = (opts, extra = {}) => ({ flags: { pf2e: { context: { type: "skill-check", options: opts, ...extra }, treatWoundsMacroFlag: { bonus: 0 } } } });
-  assert.equal(afterKind(chk(["action:treat-wounds"])), "medicine");
-  assert.equal(afterKind({ flags: { pf2e: { context: { type: "skill-check", options: ["action:treat-wounds"] } } } }), null, "Workbench's check and the healing roll (no PF2e macro flag)");
+  const chk = (opts, extra = {}) => ({ flags: { pf2e: { context: { type: "skill-check", options: opts, traits: ["exploration", "healing", "manipulate"], ...extra } } } });
+  assert.equal(afterKind(chk(["action:treat-wounds"])), "medicine", "PF2e's action, before its macro flag is written (seen live)");
+  assert.equal(afterKind(chk(["action:treat-wounds"], { traits: [] })), null, "Workbench's own check: a bare Medicine roll");
+  assert.equal(afterKind({ flags: { pf2e: { context: { type: "skill-check", options: ["action:treat-wounds"], traits: ["healing"] }, origin: { messageId: "x" } } } }), null, "the healing roll after PF2e's check");
   assert.equal(afterKind({ flags: { treat_wounds_battle_medicine: { id: "t" }, pf2e: {} } }), "workbench");
   assert.equal(afterKind(chk(["action:treat-poison"])), "treat-poison");
   assert.equal(afterKind(chk(["action:treat-disease"])), "treat-disease");
@@ -201,6 +202,9 @@ t("after: the card's words", () => {
   assert.deepEqual(afterWords([{ name: "Ana", state: "on", what: "treat-poison", bonus: -2, against: "poison" }]), ["Ana: -2 circumstance penalty to the next save against poison."]);
   assert.deepEqual(afterWords([{ name: "Hid", state: "on", what: "treat-wounds", duration: h, hidden: true }, { name: "A", state: "already", what: "treat-wounds" }], { gm: false }), []);
   assert.deepEqual(afterWords([{ name: "x", state: "on", what: "treat-wounds", duration: h }], { undone: true }), ["After-effects: undone by the GM."]);
+  assert.deepEqual(afterWords([{ name: "Ana", state: "nodegree", what: "Treat Poison", hidden: true }]), ["Treat Poison was rolled with no DC, so its result isn't known: put its effect on by hand."]);
+  assert.deepEqual(afterWords([{ name: "Ana", state: "nodegree", what: "Treat Poison", hidden: true }], { gm: false }), []);
+  assert.deepEqual(afterWords([{ name: "Bo", state: "nopatient", what: "Treat Poison" }]), ["No patient was targeted: put Treat Poison's effect on by hand."]);
   assert.deepEqual(afterWords([{ name: "Bo", state: "nopatient", what: "treat-wounds" }]), ["No patient was targeted: put Treat Wounds immunity on by hand."]);
   assert.deepEqual(cardWords("Spell Effect: Shield", [{ name: "Wiz", state: "cooldown" }], { gm: false }), ["Not on Wiz: still immune to Shield from an earlier one."]);
 });

@@ -23,7 +23,7 @@ export function degreeOf(outcome) {
 }
 
 /** What kind of card leaves an after-effect behind, or null. m: a message or its data. Kinds:
-    "medicine" (PF2e's own Treat Wounds check: a check roll with the action's roll option and PF2e's treatWoundsMacroFlag; also used
+    "medicine" (PF2e's own Treat Wounds check: a check with the action's roll option and its healing trait; also used
     from the Battle Medicine feat's link), "workbench" (PF2e Workbench's Treat Wounds and Battle Medicine macro: its result card,
     flagged treat_wounds_battle_medicine, one a patient), "treat-poison", "treat-disease", "demoralize" (those actions' checks), and
     "damage" (a damage-taken card: a Shield Block with the Shield spell is read from its words). Rerolls are left alone. */
@@ -34,7 +34,10 @@ export function afterKind(m) {
   if (ctx.type === "damage-taken") return "damage";
   if (ctx.isReroll || !/-check$/.test(ctx.type)) return null;
   const o = new Set(ctx.options ?? []);
-  if (o.has("action:treat-wounds")) return f.pf2e.treatWoundsMacroFlag ? "medicine" : null;   /* Workbench's own check, and the healing roll, are not */
+  /* PF2e's own action carries the action's traits (healing, manipulate); Workbench's own check is a bare Medicine roll with no traits,
+     and the healing roll after PF2e's check copies its context but points back at it (origin.messageId). PF2e's treatWoundsMacroFlag
+     is no sign: it is written by an update after the card renders on the rolling page (test build 1, found live). */
+  if (o.has("action:treat-wounds")) return (ctx.traits ?? []).includes("healing") && !f.pf2e.origin?.messageId ? "medicine" : null;
   if (o.has("action:treat-poison")) return "treat-poison";
   if (o.has("action:treat-disease")) return "treat-disease";
   if (o.has("action:demoralize")) return "demoralize";
@@ -100,6 +103,7 @@ export function afterWhat(row) {
 /** The after-effect line. rows: [{ name, state, what, by?, duration?, frightened?, bonus?, against?, immune?, hidden? }]; states:
     on (made), already (this card's, or another module's copy made just now), before (immune already, from earlier: nothing new),
     renewed (Treat Poison's or Treat Disease's bonus replaced), shield (the Shield spell ended after a Shield Block), nopatient,
+    nodegree (Treat Poison or Treat Disease rolled with no DC: GM only),
     error. gm: false keeps hidden creatures and immunity details to the GM. */
 export function afterWords(rows, { undone = false, gm = true } = {}) {
   if (undone) return ["After-effects: undone by the GM."];
@@ -119,7 +123,8 @@ export function afterWords(rows, { undone = false, gm = true } = {}) {
       case "shield": out.push(`${r.name}'s Shield spell ends after the Shield Block; no Shield again for ${dur}.`); break;
       case "before": out.push(`${r.name} was already immune to ${what}${r.what === "demoralize" ? ": this Demoralize has no effect" : r.what === "treat-wounds" || r.what === "battle-medicine" ? ": the GM decides whether this one counts" : ""}.`); break;
       case "already": out.push(`${r.name} already had it from this ${r.what === "shield" ? "block" : "action"}.`); break;
-      case "nopatient": out.push(`No patient was targeted: put ${what} immunity on by hand.`); break;
+      case "nopatient": out.push(`No patient was targeted: put ${what}${["treat-wounds", "battle-medicine"].includes(r.what) ? " immunity" : "'s effect"} on by hand.`); break;
+      case "nodegree": out.push(`${r.what} was rolled with no DC, so its result isn't known: put its effect on by hand.`); break;
       case "error": out.push(`Something went wrong putting it on ${r.name} (see the console).`); break;
     }
   }
