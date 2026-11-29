@@ -26,13 +26,14 @@ export function degreeOf(outcome) {
     "medicine" (PF2e's own Treat Wounds check: a check with the action's roll option and its healing trait; also used
     from the Battle Medicine feat's link), "workbench" (PF2e Workbench's Treat Wounds and Battle Medicine macro: its result card,
     flagged treat_wounds_battle_medicine, one a patient), "treat-poison", "treat-disease", "demoralize" (those actions' checks), and
-    "damage" (a damage-taken card: a Shield Block with the Shield spell is read from its words). Rerolls are left alone. */
+    "damage" (a damage-taken card: a Shield Block with the Shield spell is read from its words). A hero point's reroll is a card of
+    its kind too (0.6.1): its result replaces the first one's (`after.mjs` puts back what the first did). */
 export function afterKind(m) {
   const f = m?.flags ?? {};
   if (f.treat_wounds_battle_medicine) return "workbench";
   const ctx = f.pf2e?.context; if (!ctx?.type) return null;
   if (ctx.type === "damage-taken") return "damage";
-  if (ctx.isReroll || !/-check$/.test(ctx.type)) return null;
+  if (!/-check$/.test(ctx.type)) return null;
   const o = new Set(ctx.options ?? []);
   /* PF2e's own action carries the action's traits (healing, manipulate); Workbench's own check is a bare Medicine roll with no traits,
      and the healing roll after PF2e's check copies its context but points back at it (origin.messageId). PF2e's treatWoundsMacroFlag

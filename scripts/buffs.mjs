@@ -1,9 +1,9 @@
 /* Buffs from the party's and the GM's own casts (0.1.0): a spell with no damage, save or attack whose text links one spell effect
    goes on by itself, on the active GM's page, and the cast card says who got it. */
-import { ID, applyEffect, spreadsItself } from "./effect.mjs";
+import { ID, applyEffect, spreadsItself, restoreCopies } from "./effect.mjs";
 import { SPELL_COOLDOWN } from "./afterlogic.mjs";
 export { isCastCard };
-import { isCastCard, spellEffectLinks, onlyForOthers, undeadDiffers, buffShape, noTargetFallback, areaIncludesCaster, feetBetween, spaceOf, cardWords } from "./logic.mjs";
+import { isCastCard, spellEffectLinks, onlyForOthers, undeadDiffers, buffShape, noTargetFallback, areaIncludesCaster, feetBetween, spaceOf, cardWords, harmingParts } from "./logic.mjs";
 
 const EB = "lythara-encounter-builder";
 
@@ -28,7 +28,7 @@ export function ownedElsewhere(message) {
 /** The facts buffShape reads, from the spell. */
 export function factsOf(spell) {
   const sys = spell?.system ?? {};
-  return { damage: Object.keys(sys.damage ?? {}).length, save: sys.defense?.save?.statistic ?? null,
+  return { damage: harmingParts(sys), save: sys.defense?.save?.statistic ?? null,
     attack: !!sys.defense?.passive || (sys.traits?.value ?? []).includes("attack"), targetText: sys.target?.value ?? "",
     area: sys.area ?? null, links: spellEffectLinks(sys.description?.value) };
 }
@@ -130,7 +130,7 @@ export async function undo(message) {
     if (!r.effect) continue;
     if (!actor?.items?.get(r.effect)) continue;   /* review 3: gone already (a later recast replaced it, or it ran out): put nothing back */
     await actor.deleteEmbeddedDocuments("Item", [r.effect]);
-    if (r.old?.length) await actor.createEmbeddedDocuments("Item", r.old, { keepId: true }).catch(e => console.warn(`${ID} | undo`, e));
+    if (r.old?.length) await restoreCopies(actor, r.old).catch(e => console.warn(`${ID} | undo`, e));
   }
   return true;
 }

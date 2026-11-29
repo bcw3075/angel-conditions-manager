@@ -97,3 +97,8 @@ export function cardWords(effectName, rows, { undone = false, aura = false, gm =
   return out.length ? out : gm ? [`${e}: nobody in reach to put it on.`] : [];
 }
 
+/** How many of a spell's damage parts do harm: a part of a healing spell that lists no damage kind only heals (Soothe's 1d10+4, 0.6.1). */
+export function harmingParts(sys) {
+  const healing = (sys?.traits?.value ?? []).includes("healing");
+  return Object.values(sys?.damage ?? {}).filter(p => { const k = [...(p?.kinds ?? [])]; return k.includes("damage") || !(healing && (!k.length || k.every(x => x === "healing"))); }).length;
+}

@@ -19,6 +19,7 @@ Buffs from the party's and the GM's own casts: a spell with no damage, save or a
 - **Spells with their own immunity** (0.3.0, after-effects.md): a Shield or Guidance cast on a creature still immune from an earlier one puts nothing on (row `cooldown`, on both lines); Guidance's hour of immunity goes on with its effect, and the cast's Undo takes it off too.
 - **Undo** takes off what the card put on and puts back the copy a recast replaced, but only while the card's own copy is still on (a later recast or the effect running out means nothing comes back, so Undo never makes a second copy). It is marked undone before it acts, so a second press does nothing.
 
+- **Healing is not damage** (found in the 0.6.1 mixed-fight test, Soothe): a spell with the healing trait whose damage parts only heal (no damage kind) counts as having no damage (`harmingParts`), so its linked effect goes on (Soothe's +2 to saves against mental effects). Heal at an undead (a damage kind) still counts as damage.
 ## How it works
 `stampTargets` (preCreateChatMessage, the casting page) writes the targets (token uuids, under the module's flag `targets`) on a cast card (PF2e's casting flag and an origin of type spell). `handleCast` (active GM, queued) reads the spell from the card (`message.item`), `factsOf` → `buffShape` decides, `applyEffect` puts it on each creature, and the result goes on the card under the module's flag `buff` `{ effect, uuid, mode, aura, rows, undone, at }` (each row: name, state, token, actor, the effect made, the copy it replaced). `renderLine` draws `cardWords(...)` under the card's content. `undo` deletes what the card made and puts back what it replaced. Distances use PF2e's grid rule on the tokens' spaces (`feetBetween`, every second diagonal 10 ft).
 
@@ -34,6 +35,7 @@ Buffs from the party's and the GM's own casts: a spell with no damage, save or a
 - (bf-9) {unit} The pure logic: links, shape, no-target fallback, whether an emanation includes its caster, distances, the card's public and GM words.
 - (bf-11) {live} {player} Lay on Hands (champion): at an ally, its +2 AC effect goes on the ally; at the caster herself, nothing, and the GM's line says it is only for others; at an undead ally, nothing, left to the GM.
 - (bf-10) {live} {player} Showing a buff spell in chat from the sheet (not casting it) puts nothing on; a buff cast from a scroll or wand does.
+- (bf-12) {live} {player} Soothe cast at an ally: its spell effect goes on (the healing is no damage); Heal at an undead puts nothing on.
 
 ## Traps
 - A spell only posted to chat looks like a cast on its flags (above). Seen in test build 1, where showing Haste put it on.

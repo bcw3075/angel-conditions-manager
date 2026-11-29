@@ -25,6 +25,7 @@ What an action leaves behind, put on by itself: Treat Wounds and Battle Medicine
 - **After the flat checks** (0.2.0): an action a flat check lost (grabbed, deafened) leaves nothing behind; the GM's Void on that check puts its after-effect on then (found in test build 2).
 - **Whose card** (cm-1): a card stamped `handled`, or one by the Runner's account (except a damage-taken card), is the Runner's and is left alone.
 
+- **A hero point's reroll replaces the first result** (found in the 0.6.1 mixed-fight test: Kyra's Demoralize rerolled from a critical failure to a critical success left the target unfrightened). PF2e deletes the first card, so the roller keeps what its latest after-effect did (actor flag `lastAfter`: kind, card, rows, patients); a reroll of the same kind within 5 minutes takes that off (immunity, frightened, the bonus) and its own result counts, on the same patients. Treat Wounds' immunity, which comes whatever the result, goes back on as it was.
 ## How it works
 - Cards (`afterKind`, pure): `medicine` is PF2e's own Treat Wounds check (a check with `action:treat-wounds` and the action's healing trait; the healing roll that follows copies that context but points back at the check, and Workbench's own check is a bare Medicine roll with no traits); `workbench` is Workbench's result card (`flags.treat_wounds_battle_medicine` `{ id: the patient's token id, healerId, dos }`, Battle Medicine when its flavor says so); `treat-poison`, `treat-disease`, `demoralize` by their roll options; `damage` a damage-taken card.
 - Patients: a Treat Wounds, Treat Poison or Treat Disease check names no patient, so `preCreateChatMessage` on the rolling page keeps the roller's targets on it (module flag `targets`); Demoralize's target is in the check's context.
@@ -43,6 +44,7 @@ What an action leaves behind, put on by itself: Treat Wounds and Battle Medicine
 - (ae-8) {live} Treat Poison and Treat Disease: the result's bonus effect on the patient; a failure puts nothing on; rolled with no DC, nothing, and the GM's line says so.
 - (ae-9) {live} With the setting off, nothing; a Runner card (stamped `handled`) is left alone; a grabbed healer whose flat check fails leaves no immunity, and the GM's Void on that check puts it on.
 - (ae-10) {unit} The pure logic: which cards, Shield Block's words, durations, results, the card's words.
+- (ae-11) {live} {player} A hero point's reroll (Test Player's real right-click) of a Demoralize that failed, to a success: the target is frightened by the new result, immune once; of one that succeeded, to a failure: the frightened it raised goes.
 
 ## Traps
 - PF2e's `treatWoundsMacroFlag` on its Treat Wounds check is written by an update after the card renders on the rolling page, so it isn't there when the GM's page sees the card made (test build 1: nothing happened).

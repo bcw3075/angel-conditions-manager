@@ -3,7 +3,7 @@
    the creature saves again and the stage goes up or down. A creature a player owns gets a Save button; any other is rolled on the
    active GM's page. A Strike that hits with a poison (its attack effects) asks for the first save the same way. All automatic work
    on the active GM's page. (PF2e 8.7.0's own affliction item throws in a release build.) */
-import { ID } from "./effect.mjs";
+import { ID, restoreCopies } from "./effect.mjs";
 import { parseAffliction, isAfflictionItem, initialStage, exposeAgain, stageAfterSave, afflictWords, nextDue, secondsOf, stageWords } from "./afflictlogic.mjs";
 
 let queued = job => job();
@@ -332,7 +332,7 @@ async function restore(actor, card, { bump = true } = {}) {
   if (bump) { back.seq = Math.max(back.seq ?? 0, afflictionOf(live)?.seq ?? 0) + 1; back.asked = null; }
   let effect = live;
   if (effect) await effect.update({ name: c.kept.name, [`flags.${ID}.affliction`]: Forced(back) });
-  else [effect] = await actor.createEmbeddedDocuments("Item", [foundry.utils.mergeObject(foundry.utils.deepClone(c.kept), { [`flags.${ID}.affliction`]: back })], { keepId: true });
+  else [effect] = await restoreCopies(actor, [foundry.utils.mergeObject(foundry.utils.deepClone(c.kept), { [`flags.${ID}.affliction`]: back })]);
   if (!effect) return false;
   await stageConditions(actor, effect, afflictionOf(effect));
   return true;

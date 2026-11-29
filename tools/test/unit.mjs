@@ -1,6 +1,6 @@
 /* Unit tests for the pure logic: node tools/test/unit.mjs */
 import assert from "node:assert/strict";
-import { isCastCard, spellEffectLinks, effectWords, buffShape, noTargetFallback, areaIncludesCaster, feetBetween, spaceOf, cardWords, onlyForOthers, undeadDiffers } from "../../scripts/logic.mjs";
+import { isCastCard, spellEffectLinks, effectWords, buffShape, noTargetFallback, areaIncludesCaster, feetBetween, spaceOf, cardWords, onlyForOthers, undeadDiffers, harmingParts } from "../../scripts/logic.mjs";
 import { targetFlat, actionFlats, flatKind, damageFromAttackOrSpell, flatWords, otherPreciseSense } from "../../scripts/flatlogic.mjs";
 import { afterKind, shieldBlocked, medicineDuration, demoralizeFrightened, treatBonus, frightenedImmunity, degreeOf, durationWords, afterWords, SPELL_COOLDOWN, FX } from "../../scripts/afterlogic.mjs";
 import { SAVE_CONDITIONS, NEVER_REDUCE, plainText, conditionsNamed, inflicted, newSaveRule, saveFacts, retchDrop, newSaveResult, pickSave, keepSaves, dcWords, dcCardWords, resultWords, conditionName } from "../../scripts/dclogic.mjs";
@@ -160,7 +160,13 @@ t("after: which cards", () => {
   assert.equal(afterKind(chk(["action:treat-poison"])), "treat-poison");
   assert.equal(afterKind(chk(["action:treat-disease"])), "treat-disease");
   assert.equal(afterKind(chk(["action:demoralize"])), "demoralize");
-  assert.equal(afterKind(chk(["action:demoralize"], { isReroll: true })), null);
+  assert.equal(afterKind(chk(["action:demoralize"], { isReroll: true })), "demoralize", "a reroll is a card of its kind (0.6.1)");
+  { const L = { harmingParts };
+    assert.equal(L.harmingParts({ traits: { value: ["healing", "mental"] }, damage: { 0: { formula: "1d10+4", kinds: new Set(["healing"]) } } }), 0, "Soothe's healing is no damage");
+    assert.equal(L.harmingParts({ traits: { value: ["healing", "mental"] }, damage: { 0: { formula: "1d10+4", kinds: new Set() } } }), 0, "a healing spell's part with no kind");
+    assert.equal(L.harmingParts({ traits: { value: ["healing"] }, damage: { 0: { formula: "1d8", kinds: new Set(["damage", "healing"]) } } }), 1, "Heal against undead harms");
+    assert.equal(L.harmingParts({ traits: { value: ["fire"] }, damage: { 0: { formula: "2d6", kinds: new Set() } } }), 1, "a plain damage spell");
+    assert.equal(L.harmingParts({ traits: { value: [] }, damage: {} }), 0); }
   assert.equal(afterKind({ flags: { pf2e: { context: { type: "damage-taken" } } } }), "damage");
   assert.equal(afterKind({ flags: { pf2e: { context: { type: "attack-roll", options: ["action:demoralize"] } } } }), null);
   assert.equal(afterKind({ flags: {} }), null);

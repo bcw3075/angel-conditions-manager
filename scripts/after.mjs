@@ -2,13 +2,14 @@
    line on the card and the GM's Undo. Treat Wounds and Battle Medicine immunity (PF2e's own action and PF2e Workbench's macro),
    Shield Immunity after a Shield Block with the Shield spell (the spell ends), Demoralize's frightened and its 10-minute immunity,
    Treat Poison's and Treat Disease's bonus. Guidance's and Shield's own cooldowns on a cast are in buffs.mjs. */
-import { ID } from "./effect.mjs";
+import { ID, restoreCopies } from "./effect.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { FX, afterKind, shieldBlocked, medicineDuration, demoralizeFrightened, treatBonus, frightenedImmunity, degreeOf, afterWords } from "./afterlogic.mjs";
 
 const sourceOf = e => e?._stats?.compendiumSource ?? e?.flags?.core?.sourceId ?? e?.sourceId ?? null;
 const ageOf = doc => { const t = doc?._stats?.createdTime; return Number.isFinite(t) ? Date.now() - t : Infinity; };
 /* feats and class features (PF2e keeps both as items of type feat) */
+const REROLL_WITHIN = 300000;   /* a hero point's reroll replaces the roller's latest after-effect of its kind within 5 minutes (0.6.1) */
 const slugsOf = actor => (actor?.itemTypes?.feat ?? []).map(i => i.slug).filter(Boolean);
 const tokenOf = (message, actor) => message.token ?? actor?.getActiveTokens?.(false, true)?.[0] ?? null;
 
@@ -123,8 +124,8 @@ async function shieldBlock(message, rows) {
 
 /** Demoralize: frightened by the result, and immune to this demoralizer's Demoralize for 10 minutes, whatever the result. A target
     already immune to it gets nothing. */
-async function demoralize(message, rows, { actor: who, token: whoTok, degree }) {
-  const [t] = await patientsOf(message); if (!t?.actor) return;
+async function demoralize(message, rows, { actor: who, token: whoTok, degree, patients = null }) {
+  const [t] = patients ?? await patientsOf(message); if (!t?.actor) return;
   const target = t.actor, by = whoTok?.name ?? who?.name ?? "?";
   const action = game.pf2e?.actions?.get?.("demoralize");
   const spec = { slug: "demoralize-immunity", name: `Demoralize Immunity from ${by}`, altName: `Demoralize Immunity from ${by}`, per: who?.uuid, giver: who, giverToken: whoTok,
@@ -149,10 +150,10 @@ async function demoralize(message, rows, { actor: who, token: whoTok, degree }) 
 }
 
 /** Treat Poison and Treat Disease: the patient's bonus (or penalty) to the next save, by the check's result. */
-async function treat(message, rows, { kind, healer, healerToken, degree }) {
+async function treat(message, rows, { kind, healer, healerToken, degree, patients: given = null }) {
   if (degree == null) { rows.push({ name: healer?.name ?? "?", state: "nodegree", what: kind === "treat-poison" ? "Treat Poison" : "Treat Disease", hidden: true }); return; }   /* rolled with no DC (found live) */
   const bonus = treatBonus(degree); if (bonus == null) return;
-  const patients = await patientsOf(message), against = kind === "treat-poison" ? "poison" : "disease";
+  const patients = given ?? await patientsOf(message), against = kind === "treat-poison" ? "poison" : "disease";
   if (!patients.length) { rows.push({ name: healer?.name ?? "?", state: "nopatient", what: kind === "treat-poison" ? "Treat Poison" : "Treat Disease" }); return; }
   for (const t of patients) {
     const spec = { uuid: kind === "treat-poison" ? FX.treatPoison : FX.treatDisease, giver: healer, giverToken: healerToken, selection: bonus, renew: true };
@@ -164,7 +165,7 @@ async function treat(message, rows, { kind, healer, healerToken, degree }) {
 /** Act on a card that leaves an after-effect. lost: its flat check lost the action (nothing is left behind). */
 export async function handleAfter(message, kind = afterCardKind(message), { lost = false } = {}) {
   if (!kind || message.flags?.[ID]?.after || lost || message.flags?.[ID]?.flat?.lost) return null;
-  const rows = [];
+  const rows = []; let replaces = null, same = null, roller = null, used = [], bm = false;
   try {
     if (kind === "damage") await shieldBlock(message, rows);
     else if (kind === "workbench") {
@@ -173,17 +174,35 @@ export async function handleAfter(message, kind = afterCardKind(message), { lost
       if (!healer) { rows.push({ name: "?", state: "error", what: "treat-wounds" }); return null; }
       const scene = game.scenes.get(message.speaker?.scene) ?? canvas?.scene;
       const tok = scene?.tokens.get(wf.id) ?? game.scenes.contents.map(s => s.tokens.get(wf.id)).find(Boolean);
-      const bm = /Battle Medicine/.test(message.flavor ?? "");
+      bm = /Battle Medicine/.test(message.flavor ?? "");
       await medicine(message, rows, { healer, healerToken: tokenOf(message, healer), bm, patients: tok?.actor ? [tok] : [], degree: Number(wf.dos) });
     } else {
       const actor = message.actor, token = tokenOf(message, actor), degree = degreeOf(message.flags.pf2e.context.outcome);
       if (!actor) return null;
-      if (kind === "medicine") await medicine(message, rows, { healer: actor, healerToken: token, bm: isBattleMedicine(message, actor), patients: await patientsOf(message), degree });
-      else if (kind === "demoralize") await demoralize(message, rows, { actor, token, degree });
-      else await treat(message, rows, { kind, healer: actor, healerToken: token, degree });
+      /* a hero point's reroll (0.6.1): PF2e deletes the first card, so what it did is kept on the roller (`lastAfter`): put that back,
+         then this result counts, on the same patients */
+      if (message.flags.pf2e.context.isReroll) {
+        const last = actor.flags?.[ID]?.lastAfter;
+        /* review 0.6.1: only the card this reroll replaces: same kind, not undone, recent, and the same patients when the reroll names any
+           (PF2e copies the first check's target into the reroll) */
+        const named = await patientsOf(message), was = new Set(last?.patients ?? []);
+        if (last && last.kind === kind && !last.replaced && Date.now() - (last.at ?? 0) < REROLL_WITHIN && named.every(t => was.has(t.uuid))) {
+          await undoRows(last.rows ?? []);
+          replaces = last.card ?? null; same = last.patients ?? null;
+        }
+      }
+      const patients = same?.length ? (await Promise.all(same.map(u => fromUuid(u).catch(() => null)))).filter(t => t?.actor) : await patientsOf(message);
+      bm = kind === "medicine" && isBattleMedicine(message, actor);
+      if (kind === "medicine") await medicine(message, rows, { healer: actor, healerToken: token, bm, patients, degree });
+      else if (kind === "demoralize") await demoralize(message, rows, { actor, token, degree, patients });
+      else await treat(message, rows, { kind, healer: actor, healerToken: token, degree, patients });
+      roller = actor; used = patients.map(t => t.uuid);
     }
   } finally {
-    if (rows.length) await message.update({ [`flags.${ID}.after`]: { kind, rows, undone: false, at: Date.now() } });
+    /* review 0.6.1: written for every check card, even one that made nothing, and before the card's own write, so a reroll never finds
+       an older card of the same kind */
+    if (roller) await roller.update({ [`flags.${ID}.lastAfter`]: new foundry.data.operators.ForcedReplacement({ kind, card: message.id, at: Date.now(), rows, patients: used }) }).catch(e => console.warn(`${ID} | lastAfter`, e));
+    if (rows.length) await message.update({ [`flags.${ID}.after`]: { kind, rows, undone: false, at: Date.now(), ...(replaces ? { replaces } : {}) } });
   }
   return message.flags?.[ID]?.after ?? null;
 }
@@ -192,12 +211,22 @@ export async function handleAfter(message, kind = afterCardKind(message), { lost
 export async function undoAfter(message) {
   const after = message?.flags?.[ID]?.after; if (!game.user.isGM || !after || after.undone) return false;
   await message.update({ [`flags.${ID}.after.undone`]: true });
-  for (const r of after.rows ?? []) {
+  /* review 0.6.1: an undone card is never put back again by a later reroll */
+  const roller = message.actor;
+  if (roller?.flags?.[ID]?.lastAfter?.card === message.id) await roller.update({ [`flags.${ID}.lastAfter.replaced`]: true }).catch(e => console.warn(`${ID} | lastAfter`, e));
+  await undoRows(after.rows ?? []);
+  return true;
+}
+
+/** Take off what these rows put on, and give back the Shield spell, the bonus they replaced and the frightened they raised (the GM's
+    Undo; a hero point's reroll, 0.6.1). */
+async function undoRows(rows) {
+  for (const r of rows) {
     const doc = await fromUuid(r.token ?? r.actor).catch(() => null), actor = doc?.actor ?? doc; if (!actor) continue;
     const made = r.effect && actor.items.get(r.effect);
     if (made) await actor.deleteEmbeddedDocuments("Item", [r.effect]);
-    if (made && r.old?.length) await actor.createEmbeddedDocuments("Item", r.old, { keepId: true }).catch(e => console.warn(`${ID} | undo`, e));
-    if (r.removed?.length && !(actor.itemTypes?.effect ?? []).some(e => sourceOf(e) === FX.shieldSpell)) await actor.createEmbeddedDocuments("Item", r.removed, { keepId: true }).catch(e => console.warn(`${ID} | undo`, e));
+    if (made && r.old?.length) await restoreCopies(actor, r.old).catch(e => console.warn(`${ID} | undo`, e));
+    if (r.removed?.length && !(actor.itemTypes?.effect ?? []).some(e => sourceOf(e) === FX.shieldSpell)) await restoreCopies(actor, r.removed).catch(e => console.warn(`${ID} | undo`, e));
     if (r.frightened) {
       const cond = actor.getCondition?.("frightened"), now = Number(cond?.value ?? 0) || 0;
       if (now === r.frightened) {
