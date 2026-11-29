@@ -145,7 +145,12 @@ async function putBack(actor, res) {
     const [eff] = await actor.createEmbeddedDocuments("Item", [res.keptEffect], { keepId: true }); if (!eff) return false;
     if (res.keptEffect.system?.start) await eff.update({ "system.start": res.keptEffect.system.start });   /* PF2e restarts a new effect's clock (test build 3: 10 minutes again) */
     const c = actor.items.find(i => i.type === "condition" && i.flags?.pf2e?.grantedBy?.id === eff.id);
-    if (c) { await c.update({ [`flags.${ID}.dc`]: res.kept.flags?.[ID]?.dc ?? null }); if (Number(c.value) !== Number(res.from)) await game.pf2e.ConditionManager.updateConditionValue(c.id, actor, res.from); }
+    if (c) {
+      await c.update({ [`flags.${ID}.dc`]: res.kept.flags?.[ID]?.dc ?? null });
+      if (Number(c.value) !== Number(res.from)) await game.pf2e.ConditionManager.updateConditionValue(c.id, actor, res.from);
+      /* the grant made a new condition (a new id): the old cards' buttons name the old one, so a fresh card carries Retch (test build 4) */
+      if (recordOf(actor.items.get(c.id))?.how) await postCard("remembered", actor.items.get(c.id));
+    }
     return true;
   }
   await actor.createEmbeddedDocuments("Item", [res.kept], { keepId: true }); return true;
