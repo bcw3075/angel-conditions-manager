@@ -4,6 +4,7 @@
    card posts, on one public card of their own (with the GM's Void), and noted on the card that asked for them. */
 import { ID } from "./effect.mjs";
 import { ownedElsewhere, handleCast } from "./buffs.mjs";
+import { afterCardKind, handleAfter } from "./after.mjs";
 import { isCastCard } from "./logic.mjs";
 import { flatKind, targetFlat, actionFlats, damageFromAttackOrSpell, flatWords, otherPreciseSense } from "./flatlogic.mjs";
 
@@ -169,6 +170,8 @@ export async function voidFlat(card, i) {
       if (more.length) await postRows(source, fc.kind, more, source.actor, tokenOf(source, source.actor), flat);
       else await source.update({ [`flags.${ID}.flat.skipped`]: false });
     }
+    /* 0.3.0: an action the Void gives back leaves its after-effect behind now (Treat Wounds while grabbed) */
+    if (row.kind === "action" && !flat.lost && game.settings.get(ID, "afterEffects")) { const k = afterCardKind(source); if (k) await handleAfter(source, k); }
     const buff = source.flags?.[ID]?.buff;
     if (fc.kind !== "cast" || !isCastCard(source) || !game.settings.get(ID, "buffs") || buff?.undone) return true;   /* review 6 */
     const now = source.flags[ID].flat;

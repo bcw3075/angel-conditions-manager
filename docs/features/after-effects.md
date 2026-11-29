@@ -22,7 +22,7 @@ What an action leaves behind, put on by itself: Treat Wounds and Battle Medicine
 - **Never a second copy** (cm-1's second guard): an effect counts as already there when it is from the same compendium source (for Battle Medicine and Demoralize: from the same giver, by origin or by the name PF2e Workbench's macros give it) and was made by this card, or by another module or a person in the last 10 seconds ("already": nothing added). An older one means the patient was already immune: nothing new is put on, and the card says so; for Treat Wounds and Battle Medicine "the GM decides whether this one counts".
 - **PF2e Workbench's names** (Angel's call, read in Workbench 7.7.5's Treat Wounds and Battle Medicine macro): the immunities are named as Workbench names them ("Treat Wounds", "Battle Medicine by <healer>", "Demoralize Immunity from <name>"), so Workbench's own macro sees a patient the module made immune, and the module sees Workbench's. On Workbench's result card its "Apply ... Immunity" link is hidden while the module's immunity stands (pressing it would add a second copy); after the GM's Undo it shows again.
 - **Battle Medicine through PF2e's own sheet** (seen live 2026-11-28): PF2e 8.7.0 has no Battle Medicine action; the feat's card links Treat Wounds' check, and that check looks like a Treat Wounds. It counts as Battle Medicine when the healer has the feat and their last card before it, within 2 minutes, is the feat's card, or when the healer is in a started encounter (Treat Wounds takes 10 minutes).
-- **After the flat checks** (0.2.0): an action a flat check lost (grabbed, deafened) leaves nothing behind.
+- **After the flat checks** (0.2.0): an action a flat check lost (grabbed, deafened) leaves nothing behind; the GM's Void on that check puts its after-effect on then (found in test build 2).
 - **Whose card** (cm-1): a card stamped `handled`, or one by the Runner's account (except a damage-taken card), is the Runner's and is left alone.
 
 ## How it works
@@ -41,7 +41,7 @@ What an action leaves behind, put on by itself: Treat Wounds and Battle Medicine
 - (ae-6) {live} {player} Guidance cast at an ally: Spell Effect: Guidance and Guidance Immunity (1 hour) on the ally; cast again: nothing ("still immune"); the cast's Undo takes both off.
 - (ae-7) {live} {player} Demoralize at a foe: success frightened 1, critical success 2, failure none; immune to that demoralizer for 10 minutes; a second Demoralize by the same character does nothing; another character's works; a mindless or fear-immune target isn't frightened.
 - (ae-8) {live} Treat Poison and Treat Disease: the result's bonus effect on the patient; a failure puts nothing on; rolled with no DC, nothing, and the GM's line says so.
-- (ae-9) {live} With the setting off, nothing; a Runner card (stamped `handled`) is left alone; a grabbed healer whose flat check fails leaves no immunity.
+- (ae-9) {live} With the setting off, nothing; a Runner card (stamped `handled`) is left alone; a grabbed healer whose flat check fails leaves no immunity, and the GM's Void on that check puts it on.
 - (ae-10) {unit} The pure logic: which cards, Shield Block's words, durations, results, the card's words.
 
 ## Traps
