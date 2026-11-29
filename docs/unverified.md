@@ -9,3 +9,4 @@ The gate counts the open ones; above the limit in `.modtools.json` a release mus
 - (u-2) [0.1.0] open: Hex and gridless scenes: an emanation's reach uses square-grid counting
 - (u-3) [0.2.0] open: Confused's recovery check after an Elemental Blast or other action-type attack: the damage-taken card's options must carry attack or action:strike
 - (u-4) [0.3.0] open: Battle Medicine rolled from the feat card's Treat Wounds link outside an encounter more than 2 minutes after the feat's card counts as Treat Wounds
+- (u-5) [0.4.0] open: The new-save rule is read from the whole source text: Paralyze's turn-end save is offered after a failure too, though only its critical failure allows it

@@ -2,7 +2,7 @@
   "id": "angel-conditions-manager",
   "title": "Conditions Manager",
   "description": "PF2e automation for what conditions and effects leave behind: spell effects from the party's and the GM's own casts go on by themselves (with an Undo for the GM), flat checks roll by themselves (concealed, hidden, blinded, dazzled, stupefied, grabbed, deafened, confused), after-effects go on by themselves (Treat Wounds, Battle Medicine, Shield and Guidance immunity, Demoralize's frightened and immunity, Treat Poison and Disease bonuses), and later remembered DCs and timers. Works alongside the Encounter Builder's Runner without applying anything twice.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "compatibility": {
     "minimum": "14",
     "verified": "14.370"
