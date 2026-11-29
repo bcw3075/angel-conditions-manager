@@ -49,15 +49,16 @@ export function newSaveRule(text) {
 }
 
 /** A save card's facts, or null: { dc, stat, degree, reduce } from a PF2e card's context. reduce is this module's own roll (a
-    Retch or a new save): { slug, item, how } from its roll option `acm:reduce:<slug>:<item id>:<end|reduce|retch>`. */
+    Retch or a new save): { slug, item, how, card } from its roll option `acm:reduce:<slug>:<item id>:<retch|end|reduce|duration>[:<turn-end card id>]`;
+    reroll: a hero point's reroll (PF2e makes a new card). */
 export function saveFacts(ctx) {
-  if (!ctx || ctx.type !== "saving-throw" || ctx.isReroll) return null;
+  if (!ctx || ctx.type !== "saving-throw") return null;
   const dc = Number(ctx.dc?.value); if (!Number.isFinite(dc) || dc <= 0) return null;
   const stat = String(ctx.statistic ?? (ctx.domains ?? []).find(d => ["fortitude", "reflex", "will"].includes(d)) ?? "");
   const opt = (ctx.options ?? []).find(o => /^acm:reduce:/.test(o));
   let reduce = null;
-  if (opt) { const [, , slug, item, how] = opt.split(":"); reduce = { slug, item, how: how ?? "retch" }; }
-  return { dc, stat, degree: degreeOf(ctx.outcome), reduce };
+  if (opt) { const [, , slug, item, how, card] = opt.split(":"); reduce = { slug, item, how: how ?? "retch", card: card || null }; }
+  return { dc, stat, degree: degreeOf(ctx.outcome), reduce, reroll: !!ctx.isReroll };
 }
 
 /** How much a Retch takes off sickened: critical success 2, success 1, otherwise 0. */

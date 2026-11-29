@@ -43,8 +43,12 @@ export async function recordSave(actor, { dc, stat, degree = null, origin, card 
   if (!actor || !dc || !origin) return null;
   const item = await fromUuid(origin).catch(() => null); if (!item) return null;
   const text = plainText(localized(item.system?.description?.value));
-  const rec = { key: key ?? card, dc, stat, degree, origin, source: item.name, by: item.actor?.uuid ?? null, names: conditionsNamed(text), how: newSaveRule(text), at: Date.now(), card };
-  const now = Date.now();
+  const now = Date.now(), k = key ?? card;
+  /* review 3: a save already kept (the GM's page reloaded and read a card's rows again) keeps its first time */
+  const had = (actor.flags?.[ID]?.saves ?? []).find(p => p.key === k);
+  if (had && had.dc === dc && had.degree === degree) return had;
+  stat = stat || item.system?.defense?.save?.statistic || null;   /* review 9 */
+  const rec = { key: k, dc, stat, degree, origin, source: item.name, by: item.actor?.uuid ?? null, names: conditionsNamed(text), how: newSaveRule(text), at: had?.at ?? now, card };
   await actor.update({ [`flags.${ID}.saves`]: keepSaves(actor.flags?.[ID]?.saves, rec, { now, within: WITHIN }) });
   /* a condition already put on just before the save was rolled (the GM was quick) takes it too */
   for (const c of actor.itemTypes?.condition ?? []) {
@@ -104,25 +108,59 @@ export async function postCard(kind, item) {
   });
 }
 
-/** The actor a card's record names (an unlinked token's own copy too). */
-async function actorFrom(uuid) { const d = await fromUuid(uuid).catch(() => null); return d?.actor ?? d ?? null; }
-
 /** Roll a Retch (how "retch") or a new save ("end" / "reduce") against a condition's remembered DC, on the clicking page. The
     active GM's page reads the result card and changes the condition. */
-export async function rollReduce(actor, item, how = null) {
+export async function rollReduce(actor, item, how = null, card = null) {
   const rec = recordOf(item); if (!actor || !item || !rec?.dc) return null;
   how = how ?? rec.how ?? (item.slug === RETCH.slug ? "retch" : null); if (!how) return null;
-  const stat = how === "retch" ? RETCH.stat : rec.stat;
+  if (how !== "retch" && !card) return null;   /* review 1: a new save only from its turn-end card */
+  const stat = how === "retch" ? RETCH.stat : rec.stat || "fortitude";
   const save = actor.saves?.[stat]; if (!save) { ui.notifications?.warn(`${actor.name} has no ${stat} save.`); return null; }
-  return save.roll({ dc: { value: rec.dc }, extraRollOptions: [`acm:reduce:${item.slug}:${item.id}:${how}`, ...(how === "retch" ? ["action:retch"] : [])] });
+  return save.roll({ dc: { value: rec.dc }, extraRollOptions: [`acm:reduce:${item.slug}:${item.id}:${how}${card ? `:${card}` : ""}`, ...(how === "retch" ? ["action:retch"] : [])] });
+}
+
+/** Is this the latest turn-end card for that condition, and still unused (or used by the roll a reroll replaces)? */
+function retryOpen(cardId, item, { reroll = false } = {}) {
+  const card = game.messages.get(cardId), c = card?.flags?.[ID]?.dcCard;
+  if (!c || c.kind !== "retry" || c.item !== item.id || (c.used && !reroll)) return false;
+  const later = game.messages.contents.some(m => { const o = m.flags?.[ID]?.dcCard; return o && o.kind === "retry" && o.item === item.id && o.at > c.at; });
+  return !later;
+}
+
+/** Put a creature's condition back as a reduce card found it: the value it had, or the condition itself (with its DC). Only when
+    nothing changed it since (review 6, 7). Answers true when put back. */
+async function putBack(actor, res) {
+  if (!actor || !res?.kept) return false;
+  const now = actor.items.get(res.kept._id);
+  if (now) {
+    if (res.removed || Number(now.value) !== Number(res.to)) return false;
+    await game.pf2e.ConditionManager.updateConditionValue(now.id, actor, res.from); return true;
+  }
+  if (!res.removed || (actor.itemTypes?.condition ?? []).some(c => c.slug === res.slug)) return false;
+  await actor.createEmbeddedDocuments("Item", [res.kept], { keepId: true }); return true;
 }
 
 /** The active GM's page: a Retch or new-save card from this module's button lowers or ends the condition, with the GM's Undo. */
 export async function handleReduce(message, facts = saveFacts(message?.flags?.pf2e?.context)) {
-  if (!facts?.reduce || message.flags?.[ID]?.reduce) return null;
+  if (!facts?.reduce || message.flags?.[ID]?.reduce || message.flags?.[ID]?.handled) return null;   /* review 5 */
   const actor = message.actor; if (!actor) return null;
-  const { slug, item: itemId, how } = facts.reduce, item = actor.items.get(itemId), name = message.token?.name ?? actor.name;
-  const res = { name, slug, how, from: item?.value ?? null, to: item?.value ?? null, degree: facts.degree, at: Date.now() };
+  const { slug, item: itemId, how, card } = facts.reduce, name = message.token?.name ?? actor.name;
+  let item = actor.items.get(itemId);
+  /* review 4: only a roll that matches the condition it names: its slug, its remembered DC, and a way out its record allows */
+  const rec = recordOf(item);
+  if (item && (item.type !== "condition" || item.slug !== slug || !rec || Number(rec.dc) !== facts.dc || (how === "retch" ? slug !== RETCH.slug : rec.how !== how))) return null;
+  if (item && how !== "retch" && !retryOpen(card, item, { reroll: facts.reroll })) return null;   /* review 1 */
+  /* review 2: a hero point's reroll replaces the first roll: put back what that one did, then use this result */
+  if (facts.reroll) {
+    const first = game.messages.contents.filter(m => m.id !== message.id && m.speaker?.actor === message.speaker?.actor && (m.speaker?.token ?? null) === (message.speaker?.token ?? null) && m.flags?.[ID]?.reduce?.item === itemId && !m.flags[ID].reduce.undone).at(-1);
+    if (first) {
+      const r0 = first.flags[ID].reduce;
+      if (!r0.kept || await putBack(actor, r0)) await first.update({ [`flags.${ID}.reduce.undone`]: true, [`flags.${ID}.reduce.rerolled`]: true });
+      item = actor.items.get(itemId);
+    }
+  }
+  const res = { name, slug, how, item: itemId, from: item?.value ?? null, to: item?.value ?? null, degree: facts.degree, at: Date.now() };
+  if (card && game.messages.get(card)) await game.messages.get(card).update({ [`flags.${ID}.dcCard.used`]: message.id });
   if (!item) res.gone = true;
   else {
     const change = how === "retch" ? (retchDrop(facts.degree) ? { drop: retchDrop(facts.degree) } : null) : newSaveResult(facts.degree, how);
@@ -142,13 +180,15 @@ export async function handleReduce(message, facts = saveFacts(message?.flags?.pf
 
 /** The GM's Undo of a Retch or new save: the condition back at the value it had, with its remembered DC. */
 export async function undoReduce(message) {
-  const res = message?.flags?.[ID]?.reduce; if (!game.user.isGM || !res || res.undone || !res.kept) return false;
-  await message.update({ [`flags.${ID}.reduce.undone`]: true });
-  const actor = message.actor; if (!actor) return true;
-  const now = actor.items.get(res.kept._id);
-  if (now) await game.pf2e.ConditionManager.updateConditionValue(now.id, actor, res.from);
-  else await actor.createEmbeddedDocuments("Item", [res.kept], { keepId: true }).catch(e => console.warn(`${ID} | undo`, e));
-  return true;
+  return queued(async () => {   /* review 6: one at a time, so two presses can't both pass */
+    const res = message?.flags?.[ID]?.reduce; if (!game.user.isGM || !res || res.undone || !res.kept) return false;
+    if (!await putBack(message.actor, res).catch(e => { console.warn(`${ID} | undo`, e); return false; })) {
+      ui.notifications?.warn("The condition has changed since this roll, so it wasn't put back: set it by hand.");
+      return false;
+    }
+    await message.update({ [`flags.${ID}.reduce.undone`]: true });
+    return true;
+  });
 }
 
 /** The GM sets (or changes) a condition's DC. */
@@ -263,7 +303,7 @@ const button = (label, title, fn) => {
 
 /** Draw the module's DC cards (every page, with the DC only where PF2e shows DCs) and the line on a Retch or new save. */
 export function renderDcs(message, html) {
-  if (!html?.querySelector) return;
+  if (!html?.querySelector || !on()) return;   /* review 8 */
   const card = message?.flags?.[ID]?.dcCard;
   if (card) {
     const content = html.querySelector(".message-content"); if (!content) return;
@@ -277,7 +317,7 @@ export function renderDcs(message, html) {
     if (!item || !actor) return;
     const mine = game.user.isGM || actor.isOwner;
     if (mine && rec.dc && rec.how === "retch") content.append(button("Retch", `${dcWords(rec, showDC())} (1 action)`, () => rollReduce(actor, item, "retch")));
-    if (mine && rec.dc && ["end", "reduce", "duration"].includes(rec.how) && card.kind !== "remind") content.append(button("Save", `A new ${dcWords(rec, showDC())}`, () => rollReduce(actor, item, rec.how)));
+    if (mine && rec.dc && card.kind === "retry" && ["end", "reduce", "duration"].includes(rec.how) && retryOpen(message.id, item)) content.append(button("Save", `A new ${dcWords(rec, showDC())}`, () => rollReduce(actor, item, rec.how, message.id)));
     if (game.user.isGM) content.append(button(rec.dc ? "Change DC" : "Set DC", "The GM sets the DC", () => askDC(item)));
     return;
   }
@@ -288,6 +328,7 @@ export function renderDcs(message, html) {
   box.style.cssText = "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
   const p = document.createElement("p"); p.style.margin = "0";
   p.textContent = `${res.how === "retch" ? "Retch" : "New save"}: ${resultWords(res)}`; box.append(p);
+  if (res.rerolled) p.textContent += " (replaced by a reroll)";
   if (game.user.isGM && !res.undone && res.kept) box.append(button("Undo", null, () => undoReduce(message)));
   const content = html.querySelector(".message-content");
   if (content) content.after(box); else html.append(box);

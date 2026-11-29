@@ -242,11 +242,12 @@ t("dcs: a new save at the end of its turns", () => {
 });
 t("dcs: a save card's facts", () => {
   const ctx = (o = {}) => ({ type: "saving-throw", dc: { value: 20 }, statistic: "fortitude", outcome: "failure", options: [], ...o });
-  assert.deepEqual(saveFacts(ctx()), { dc: 20, stat: "fortitude", degree: 1, reduce: null });
+  assert.deepEqual(saveFacts(ctx()), { dc: 20, stat: "fortitude", degree: 1, reduce: null, reroll: false });
   assert.deepEqual(saveFacts(ctx({ statistic: undefined, domains: ["will", "saving-throw"] })).stat, "will");
-  assert.deepEqual(saveFacts(ctx({ options: ["action:retch", "acm:reduce:sickened:abc123:retch"], outcome: "criticalSuccess" })).reduce, { slug: "sickened", item: "abc123", how: "retch" });
+  assert.deepEqual(saveFacts(ctx({ options: ["action:retch", "acm:reduce:sickened:abc123:retch"], outcome: "criticalSuccess" })).reduce, { slug: "sickened", item: "abc123", how: "retch", card: null });
+  assert.deepEqual(saveFacts(ctx({ options: ["acm:reduce:slowed:i1:end:c9"] })).reduce, { slug: "slowed", item: "i1", how: "end", card: "c9" });
   assert.equal(saveFacts(ctx({ dc: null })), null, "no DC: nothing to remember");
-  assert.equal(saveFacts(ctx({ isReroll: true })), null);
+  assert.equal(saveFacts(ctx({ isReroll: true })).reroll, true, "a reroll counts (its result replaces the first)");
   assert.equal(saveFacts({ type: "skill-check", dc: { value: 15 } }), null);
   assert.equal(saveFacts(null), null);
 });
