@@ -140,6 +140,12 @@ async function putBack(actor, res) {
   await actor.createEmbeddedDocuments("Item", [res.kept], { keepId: true }); return true;
 }
 
+/** The creature's latest Retch or new save, written whole: a flag update merges objects, so keys of an older roll (failed,
+    removed, kept) would stay on a newer one (test build 2). */
+async function setLast(actor, value) {
+  await actor.update({ [`flags.${ID}.lastReduce`]: new foundry.data.operators.ForcedReplacement(value) });   /* Foundry 14: the old -= syntax warns */
+}
+
 /** The active GM's page: a Retch or new-save card from this module's button lowers or ends the condition, with the GM's Undo. */
 export async function handleReduce(message, facts = saveFacts(message?.flags?.pf2e?.context)) {
   if (!facts?.reduce || message.flags?.[ID]?.reduce || message.flags?.[ID]?.handled) return null;   /* review 5 */
@@ -152,14 +158,16 @@ export async function handleReduce(message, facts = saveFacts(message?.flags?.pf
   if (item && how !== "retch" && !retryOpen(card, item, { reroll: facts.reroll })) return null;   /* review 1 */
   /* review 2: a hero point's reroll replaces the first roll: put back what that one did, then use this result */
   if (facts.reroll) {
-    const first = game.messages.contents.filter(m => m.id !== message.id && m.speaker?.actor === message.speaker?.actor && (m.speaker?.token ?? null) === (message.speaker?.token ?? null) && m.flags?.[ID]?.reduce?.item === itemId && !m.flags[ID].reduce.undone).at(-1);
-    /* PF2e deletes the first card when its reroll keeps the new result (seen live), so the first roll's result is kept on the
-       creature too (`lastReduce`) */
+    /* The roll a reroll replaces is this creature's latest one on that condition (`lastReduce`): PF2e deletes the first card when
+       its reroll keeps the new result (seen live), and a search of the chat found an older roll instead (test build 2: an earlier
+       failed Retch was "replaced" and the success counted twice). The chat is searched only when there is no lastReduce. */
     const last = actor.flags?.[ID]?.lastReduce;
-    const r0 = first?.flags[ID].reduce ?? (last && last.item === itemId && !last.undone && last.card !== message.id && Date.now() - last.at < 300000 ? last : null);
-    if (r0 && (!r0.kept || await putBack(actor, r0))) {
-      if (first) await first.update({ [`flags.${ID}.reduce.undone`]: true, [`flags.${ID}.reduce.rerolled`]: true });
-      if (last && (!first || last.card === first.id)) await actor.update({ [`flags.${ID}.lastReduce.undone`]: true });
+    const lastOk = last && last.item === itemId && last.card !== message.id && Date.now() - last.at < 300000;
+    const first = lastOk ? game.messages.get(last.card) ?? null : game.messages.contents.filter(m => m.id !== message.id && m.speaker?.actor === message.speaker?.actor && (m.speaker?.token ?? null) === (message.speaker?.token ?? null) && m.flags?.[ID]?.reduce?.item === itemId).at(-1) ?? null;
+    const r0 = lastOk ? last : first?.flags[ID].reduce ?? null;
+    if (r0 && !r0.undone && (!r0.kept || await putBack(actor, r0))) {
+      if (first) await first.update({ [`flags.${ID}.reduce.undone`]: true, [`flags.${ID}.reduce.rerolled`]: true }).catch(() => null);
+      if (lastOk) await setLast(actor, { ...last, undone: true });
     }
     item = actor.items.get(itemId);
   }
@@ -179,7 +187,7 @@ export async function handleReduce(message, facts = saveFacts(message?.flags?.pf
     }
   }
   await message.update({ [`flags.${ID}.reduce`]: { ...res, undone: false } });
-  await actor.update({ [`flags.${ID}.lastReduce`]: { ...res, card: message.id, undone: false } });
+  await setLast(actor, { ...res, card: message.id, undone: false });
   return message.flags?.[ID]?.reduce ?? null;
 }
 
@@ -192,7 +200,8 @@ export async function undoReduce(message) {
       return false;
     }
     await message.update({ [`flags.${ID}.reduce.undone`]: true });
-    if (message.actor?.flags?.[ID]?.lastReduce?.card === message.id) await message.actor.update({ [`flags.${ID}.lastReduce.undone`]: true });
+    const last = message.actor?.flags?.[ID]?.lastReduce;
+    if (last?.card === message.id) await setLast(message.actor, { ...last, undone: true });
     return true;
   });
 }
