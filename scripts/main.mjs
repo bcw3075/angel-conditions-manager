@@ -3,6 +3,7 @@ import { ID, applyEffect, effectsFrom } from "./effect.mjs";
 import { isCastCard, stampTargets, handleCast, undo, renderLine, ownedElsewhere } from "./buffs.mjs";
 import { flatCardKind, handleFlat, voidFlat, renderFlat, flatToTarget, useQueue } from "./flat.mjs";
 import { afterCardKind, wantsTargets, handleAfter, undoAfter, renderAfter } from "./after.mjs";
+import { dcHooks, useDcQueue, renderDcs, dcsOf, setDC, rollReduce, handleReduce, undoReduce, recordOf } from "./dcs.mjs";
 
 const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 
@@ -10,11 +11,14 @@ const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.
 let queue = Promise.resolve();
 const later = job => { queue = queue.then(job).catch(e => console.error(`${ID} |`, e)); return queue; };
 useQueue(later);
+useDcQueue(later);
 
 Hooks.once("init", () => {
   game.settings.register(ID, "flatChecks", { name: "Roll flat checks by themselves", hint: "For the party's and the GM's own actions: targeting a concealed, hidden or undetected creature, attacking while blinded or dazzled, casting while stupefied, a manipulate action while grabbed, an auditory action while deafened, and confused's recovery check on taking damage from an attack or spell. The check goes on its own card, with a Void for the GM.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(ID, "afterEffects", { name: "Put after-effects on by themselves", hint: "What an action leaves behind: Treat Wounds and Battle Medicine immunity on the patient (PF2e's own action or PF2e Workbench's macro), Shield Immunity after a Shield Block with the Shield spell (the spell ends), Guidance's hour of immunity, Demoralize's frightened and its 10 minutes of immunity, and Treat Poison's and Treat Disease's bonus to the next save. The card says what went on, with an Undo for the GM.", scope: "world", config: true, type: Boolean, default: true });
+  game.settings.register(ID, "dcs", { name: "Remember save DCs, with Retch and new-save buttons", hint: "A condition put on after a save (sickened from a failed Fortitude save, a spell's slowed) keeps that save's DC. Sickened gets a Retch button (a Fortitude save against it: success -1, critical success -2), on its card and at the start of each of the creature's turns; a condition whose source lets it try a new save at the end of its turns gets a Save button then. The GM can set a DC when none is known, and Undo a Retch.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(ID, "buffs", { name: "Put buff spell effects on by themselves", hint: "When a player or the GM casts a spell with no damage, save or attack whose text links one spell effect (Shield, Heroism, Haste, Bless, Courageous Anthem...), put it on its target, the caster, or the allies its emanation catches. The cast card says who got it and has an Undo for the GM.", scope: "world", config: true, type: Boolean, default: true });
+  dcHooks();
 });
 
 Hooks.on("preCreateChatMessage", (message, data, options, userId) => {
@@ -35,7 +39,7 @@ Hooks.on("createChatMessage", (message) => {
     if (after) await handleAfter(message, after, { lost: !!f?.lost });
   });
 });
-Hooks.on("renderChatMessageHTML", (message, html) => { renderLine(message, html); renderFlat(message, html); renderAfter(message, html); });
+Hooks.on("renderChatMessageHTML", (message, html) => { renderLine(message, html); renderFlat(message, html); renderAfter(message, html); renderDcs(message, html); });
 
 Hooks.once("ready", () => {
   game.modules.get(ID).api = {
@@ -52,5 +56,14 @@ Hooks.once("ready", () => {
     /** Act on a card's after-effects again by id (for tests), and the GM's Undo of them (0.3.0). */
     handleAfter: async id => { const m = game.messages.get(id); if (!m || !isActiveGM()) return null; return later(() => handleAfter(m)).then(() => m.flags?.[ID]?.after ?? null); },
     undoAfter: async id => undoAfter(game.messages.get(id)),
+    /** The conditions on a creature with a remembered DC (0.4.0): [{ slug, value, dc, stat, source, how, set, item }]. */
+    dcsOf,
+    /** The GM sets a condition's DC: setDC(actor, slug, dc, stat). */
+    setDC: async (actor, slug, dc, stat) => setDC((actor?.itemTypes?.condition ?? []).find(c => c.slug === slug), dc, stat),
+    /** Roll a Retch (sickened) or a new save against a condition's remembered DC, on this page: retch(actor, slug = "sickened"). */
+    retch: async (actor, slug = "sickened") => { const c = (actor?.itemTypes?.condition ?? []).find(x => x.slug === slug); return c ? rollReduce(actor, c, recordOf(c)?.how) : null; },
+    /** Act on a Retch or new-save card again by id (for tests), and the GM's Undo of it. */
+    handleReduce: async id => { const m = game.messages.get(id); if (!m || !isActiveGM()) return null; return later(() => handleReduce(m)); },
+    undoReduce: async id => undoReduce(game.messages.get(id)),
   };
 });

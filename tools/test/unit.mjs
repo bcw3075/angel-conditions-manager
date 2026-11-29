@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { isCastCard, spellEffectLinks, effectWords, buffShape, noTargetFallback, areaIncludesCaster, feetBetween, spaceOf, cardWords, onlyForOthers, undeadDiffers } from "../../scripts/logic.mjs";
 import { targetFlat, actionFlats, flatKind, damageFromAttackOrSpell, flatWords, otherPreciseSense } from "../../scripts/flatlogic.mjs";
 import { afterKind, shieldBlocked, medicineDuration, demoralizeFrightened, treatBonus, frightenedImmunity, degreeOf, durationWords, afterWords, SPELL_COOLDOWN, FX } from "../../scripts/afterlogic.mjs";
+import { SAVE_CONDITIONS, NEVER_REDUCE, plainText, conditionsNamed, newSaveRule, saveFacts, retchDrop, newSaveResult, pickSave, keepSaves, dcWords, dcCardWords, resultWords, conditionName } from "../../scripts/dclogic.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 
 let n = 0; const t = (name, f) => { f(); n++; };
@@ -213,5 +214,82 @@ t("hook handlers have block bodies (a handler returning false stops every later 
     const src = readFileSync(new URL(`../../scripts/${f}`, import.meta.url), "utf8");
     for (const m of src.matchAll(/Hooks\.(?:on|once)\(\s*"[^"]+",\s*(?:async\s*)?\([^)]*\)\s*=>\s*(.)/g)) assert.equal(m[1], "{", `${f}: ${m[0]}`);
   }
+});
+
+t("dcs: a description as plain words", () => {
+  assert.equal(plainText('<p>The target must attempt a @Check[fortitude|dc:20|basic] or be @UUID[Compendium.pf2e.conditionitems.Item.x]{Sickened 1} for [[/gmr 1d4 #rounds]]{1d4 rounds}.</p>'),
+    "The target must attempt a DC 20 Fortitude save or be Sickened 1 for 1d4 rounds.");
+  assert.equal(plainText("@Check[will]"), "Will save");
+  assert.equal(plainText("@UUID[Compendium.pf2e.conditionitems.Item.Slowed]"), "Slowed");
+  assert.equal(plainText(null), "");
+});
+t("dcs: which conditions a text names", () => {
+  assert.deepEqual(conditionsNamed("Failure The target is sickened 1. Critical Failure sickened 2 and slowed 1."), ["sickened", "slowed"]);
+  assert.deepEqual(conditionsNamed("The creature is off-guard until the start of your next turn."), ["off-guard"]);
+  assert.deepEqual(conditionsNamed("It becomes Off Guard"), ["off-guard"]);
+  assert.deepEqual(conditionsNamed("unsickened stupefaction"), [], "whole words only");
+  assert.deepEqual(conditionsNamed("frightened 2 and stunned 1"), ["frightened", "stunned"]);
+  assert.equal(SAVE_CONDITIONS.includes("persistent-damage"), false); assert.equal(NEVER_REDUCE.has("frightened"), true);
+});
+t("dcs: a new save at the end of its turns", () => {
+  assert.equal(newSaveRule("At the end of each of its turns, the target can attempt a new Will save to end the effect."), "end");
+  assert.equal(newSaveRule("It can attempt a new Fortitude save at the end of each of its turns; on a success, it reduces the slowed value by 1."), "reduce");
+  assert.equal(newSaveRule("The target can make another saving throw at the end of its turn to end the paralysis."), "end");
+  assert.equal(newSaveRule("The target attempts a Fortitude save."), null);
+  assert.equal(newSaveRule(""), null);
+});
+t("dcs: a save card's facts", () => {
+  const ctx = (o = {}) => ({ type: "saving-throw", dc: { value: 20 }, statistic: "fortitude", outcome: "failure", options: [], ...o });
+  assert.deepEqual(saveFacts(ctx()), { dc: 20, stat: "fortitude", degree: 1, reduce: null });
+  assert.deepEqual(saveFacts(ctx({ statistic: undefined, domains: ["will", "saving-throw"] })).stat, "will");
+  assert.deepEqual(saveFacts(ctx({ options: ["action:retch", "acm:reduce:sickened:abc123:retch"], outcome: "criticalSuccess" })).reduce, { slug: "sickened", item: "abc123", how: "retch" });
+  assert.equal(saveFacts(ctx({ dc: null })), null, "no DC: nothing to remember");
+  assert.equal(saveFacts(ctx({ isReroll: true })), null);
+  assert.equal(saveFacts({ type: "skill-check", dc: { value: 15 } }), null);
+  assert.equal(saveFacts(null), null);
+});
+t("dcs: what a Retch or a new save takes off", () => {
+  assert.deepEqual([3, 2, 1, 0, null].map(retchDrop), [2, 1, 0, 0, 0]);
+  assert.deepEqual(newSaveResult(2, "end"), { remove: true }); assert.deepEqual(newSaveResult(3, "reduce"), { drop: 2 });
+  assert.deepEqual(newSaveResult(2, "reduce"), { drop: 1 }); assert.equal(newSaveResult(1, "end"), null); assert.equal(newSaveResult(null, "end"), null);
+});
+t("dcs: which save a condition takes", () => {
+  const now = 1000000, p = (at, names, origin = null, dc = 20) => ({ at, names, origin, dc });
+  const list = [p(now - 5000, ["sickened"], "A", 18), p(now - 1000, ["sickened", "slowed"], "B", 22), p(now - 700000, ["sickened"], "C", 30)];
+  assert.equal(pickSave(list, "sickened", { now }).dc, 22, "the newest that names it");
+  assert.equal(pickSave(list, "slowed", { now }).origin, "B");
+  assert.equal(pickSave(list, "dazzled", { now }), null);
+  assert.equal(pickSave(list, "dazzled", { now, origin: "A" }).dc, 18, "the giver's own source, whatever its text names");
+  assert.equal(pickSave([p(now - 700000, ["sickened"])], "sickened", { now }), null, "too old");
+  assert.equal(pickSave([p(now + 60000, ["sickened"])], "sickened", { now }), null, "from the future (another launch's clock)");
+  assert.equal(pickSave(null, "sickened", { now }), null);
+});
+t("dcs: keeping the newest saves", () => {
+  const now = 1000000;
+  const kept = keepSaves([{ at: now - 700000, key: "old" }, { at: now - 10, key: "a" }], { at: now, key: "b" }, { now });
+  assert.deepEqual(kept.map(k => k.key), ["a", "b"]);
+  assert.deepEqual(keepSaves([{ at: now - 10, key: "a" }], { at: now, key: "a" }, { now }).map(k => k.at), [now], "the same save again replaces it");
+  assert.equal(keepSaves(Array.from({ length: 9 }, (_, i) => ({ at: now - i, key: String(i) })), null, { now }).length, 6);
+});
+t("dcs: the cards' words", () => {
+  const r = { name: "Ana", slug: "sickened", value: 2, dc: 20, stat: "fortitude", source: "Gob's Stench", how: "retch" };
+  assert.equal(dcWords(r), "DC 20 Fortitude save"); assert.equal(dcWords(r, false), "Fortitude save"); assert.equal(dcWords({}), "no DC known");
+  assert.equal(conditionName("off-guard"), "Off-guard"); assert.equal(conditionName("sickened", 2), "Sickened 2");
+  assert.equal(dcCardWords("remembered", r), "Ana is sickened 2: the DC 20 Fortitude save is remembered (from Gob's Stench). Retch (1 action) rolls it.");
+  assert.equal(dcCardWords("remembered", r, { showDC: false }), "Ana is sickened 2: the Fortitude save is remembered (from Gob's Stench). Retch (1 action) rolls it.");
+  assert.equal(dcCardWords("remind", r), "Ana is sickened 2: Retch (1 action) is a DC 20 Fortitude save (from Gob's Stench).");
+  assert.equal(dcCardWords("nodc", { name: "Ana", slug: "sickened", value: 1 }), "Ana is sickened 1, but no DC is known for it. The GM can set one for Retch.");
+  const s = { name: "Bo", slug: "slowed", value: 1, dc: 19, stat: "will", source: "Slow", how: "end" };
+  assert.equal(dcCardWords("remembered", s), "Bo is slowed 1: the DC 19 Will save is remembered (from Slow). A new save at the end of each of Bo's turns ends it.");
+  assert.equal(dcCardWords("retry", s), "End of Bo's turn: a new DC 19 Will save against slowed 1 (from Slow), to end it.");
+  assert.equal(dcCardWords("x", s), "");
+});
+t("dcs: the result line", () => {
+  assert.equal(resultWords({ name: "Ana", slug: "sickened", from: 2, to: 1 }), "Ana is now sickened 1 (was 2).");
+  assert.equal(resultWords({ name: "Ana", slug: "sickened", from: 2, to: 0, removed: true }), "Ana is no longer sickened.");
+  assert.equal(resultWords({ name: "Ana", slug: "sickened", from: 2, failed: true }), "Ana stays sickened 2.");
+  assert.equal(resultWords({ name: "Ana", slug: "sickened", gone: true }), "Ana's sickened had already ended.");
+  assert.equal(resultWords({ name: "Ana", slug: "slowed", granted: true }), "Passed, but slowed comes from an effect: the GM ends it by hand.");
+  assert.equal(resultWords({ undone: true }), "Undone by the GM.");
 });
 console.log(`unit: ${n} groups passed`);

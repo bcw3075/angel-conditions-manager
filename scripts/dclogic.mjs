@@ -1,0 +1,115 @@
+/* Pure logic of the remembered DCs and the save buttons (0.4.0). No Foundry globals, so the unit tests run it in plain Node. */
+import { degreeOf } from "./afterlogic.mjs";
+export { degreeOf };
+
+/** PF2e 8.7.0's conditions a save can put on (the attitudes, detection states, dying, wounded, doomed and persistent damage left out:
+    no save puts those on with a DC to remember, or PF2e Workbench owns them). */
+export const SAVE_CONDITIONS = ["blinded", "broken", "clumsy", "confused", "controlled", "dazzled", "deafened", "drained", "encumbered",
+  "enfeebled", "fascinated", "fatigued", "fleeing", "frightened", "grabbed", "immobilized", "off-guard", "paralyzed", "petrified", "prone",
+  "restrained", "sickened", "slowed", "stunned", "stupefied", "unconscious"];
+
+/** Conditions whose own rule lets the creature shake them off with a save against the DC that gave them: sickened's retching
+    ("a single action retching ... a Fortitude save against the DC of the effect that made you sickened"). */
+export const RETCH = { slug: "sickened", stat: "fortitude" };
+
+/** Conditions this module never lowers or ends on a save (PF2e Workbench and PF2e own their ends: frightened at each turn's end,
+    stunned and slowed by their own rules, dying). */
+export const NEVER_REDUCE = new Set(["frightened", "stunned", "dying", "persistent-damage", "wounded", "doomed"]);
+
+/** A description as plain words: inline rolls and links become their labels, `@Check[fortitude|dc:20]` becomes "DC 20 Fortitude
+    save", tags go (tools repo traps: PF2e writes an ability's numbers as inline rolls and links). */
+export function plainText(html) {
+  let s = String(html ?? "");
+  s = s.replace(/\[\[[^\]]*\]\]\{([^}]*)\}/g, "$1").replace(/\[\[[^\]]*\]\]/g, "");
+  s = s.replace(/@Check\[([^\]]*)\](?:\{([^}]*)\})?/g, (m, inner, label) => {
+    if (label) return label;
+    const parts = inner.split("|"), type = parts[0].replace(/^type:/, ""), dc = parts.map(p => /^dc:(\d+)/.exec(p)?.[1]).find(Boolean);
+    return `${dc ? `DC ${dc} ` : ""}${type.charAt(0).toUpperCase()}${type.slice(1)} save`;
+  });
+  s = s.replace(/@\w+\[[^\]]*\]\{([^}]*)\}/g, "$1").replace(/@\w+\[([^\]]*)\]/g, (m, inner) => inner.split(".").pop());
+  return s.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/** Which of these conditions a text names ("sickened 1", "Off-Guard", "become slowed"). */
+export function conditionsNamed(text, slugs = SAVE_CONDITIONS) {
+  const t = String(text ?? "").toLowerCase();
+  return slugs.filter(s => new RegExp(`(^|[^a-z-])${s.replace(/-/g, "[- ]")}($|[^a-z-])`).test(t));
+}
+
+/** Does a text let the creature try a new save at the end of its turns, and does a success end or reduce the condition?
+    Answers "end", "reduce" or null. ("At the end of each of its turns, the target can attempt a new Fortitude save to reduce the
+    stunned value by 1", "... a new save; on a success, the effect ends".) */
+export function newSaveRule(text) {
+  const t = String(text ?? "").toLowerCase();
+  const m = /(?:attempt|make|roll|try|repeat)s?\s+(?:a\s+)?(?:new|another)\s+(?:\w+\s+){0,2}sav(?:e|ing throw)\b([^.]*\.?[^.]*)/.exec(t) ?? /\b(?:repeat(?:s)? the save|new saving throw)\b([^.]*\.?[^.]*)/.exec(t);
+  if (!m) return null;
+  return /\breduc|\bdecreas|\blower/.test(m[1] ?? "") ? "reduce" : "end";
+}
+
+/** A save card's facts, or null: { dc, stat, degree, reduce } from a PF2e card's context. reduce is this module's own roll (a
+    Retch or a new save): { slug, item, how } from its roll option `acm:reduce:<slug>:<item id>:<end|reduce|retch>`. */
+export function saveFacts(ctx) {
+  if (!ctx || ctx.type !== "saving-throw" || ctx.isReroll) return null;
+  const dc = Number(ctx.dc?.value); if (!Number.isFinite(dc) || dc <= 0) return null;
+  const stat = String(ctx.statistic ?? (ctx.domains ?? []).find(d => ["fortitude", "reflex", "will"].includes(d)) ?? "");
+  const opt = (ctx.options ?? []).find(o => /^acm:reduce:/.test(o));
+  let reduce = null;
+  if (opt) { const [, , slug, item, how] = opt.split(":"); reduce = { slug, item, how: how ?? "retch" }; }
+  return { dc, stat, degree: degreeOf(ctx.outcome), reduce };
+}
+
+/** How much a Retch takes off sickened: critical success 2, success 1, otherwise 0. */
+export const retchDrop = degree => degree === 3 ? 2 : degree === 2 ? 1 : 0;
+
+/** What a new save does to a condition: { remove: true } or { drop: n } or null (failed). how: "end" or "reduce". */
+export function newSaveResult(degree, how) {
+  if (degree == null || degree < 2) return null;
+  return how === "reduce" ? { drop: degree === 3 ? 2 : 1 } : { remove: true };
+}
+
+/** The save a new condition remembers: the newest saved save on its bearer (within `within` ms) whose source names that condition,
+    or whose source is the condition's giver (an effect granting it). pending: [{ at, names: [slugs], origin }]. */
+export function pickSave(pending, slug, { now, within = 600000, origin = null } = {}) {
+  const fresh = (pending ?? []).filter(p => Number.isFinite(p.at) && now - p.at >= -1000 && now - p.at <= within);
+  const byOrigin = origin ? fresh.filter(p => p.origin && p.origin === origin) : [];
+  const pool = byOrigin.length ? byOrigin : fresh.filter(p => (p.names ?? []).includes(slug));
+  return pool.sort((a, b) => b.at - a.at)[0] ?? null;
+}
+
+/** Keep the newest few saves, dropping old ones. */
+export function keepSaves(list, add, { now, within = 600000, max = 6 } = {}) {
+  const all = [...(list ?? []).filter(p => now - p.at <= within && !(add && p.key && p.key === add.key)), ...(add ? [add] : [])];
+  return all.sort((a, b) => a.at - b.at).slice(-max);
+}
+
+const cap = s => String(s ?? "").charAt(0).toUpperCase() + String(s ?? "").slice(1);
+const saveName = stat => stat ? `${cap(stat)} save` : "save";
+/** "Sickened 2", "Off-guard". */
+export const conditionName = (slug, value) => `${cap(slug)}${value ? ` ${value}` : ""}`;
+
+/** The words of a DC: "DC 20 Fortitude" for the GM or when PF2e shows DCs to players; "Fortitude" otherwise. */
+export const dcWords = (rec, showDC = true) => rec?.dc ? `${showDC ? `DC ${rec.dc} ` : ""}${saveName(rec.stat)}` : "no DC known";
+
+/** The module's small cards. kind: remembered (a DC was kept), nodc (a sickened with no DC), remind (turn start: Retch), retry
+    (turn end: a new save). r: { name, slug, value, dc, stat, source, how }. */
+export function dcCardWords(kind, r, { showDC = true } = {}) {
+  const what = conditionName(r.slug, r.value), dc = dcWords(r, showDC), from = r.source ? ` (from ${r.source})` : "";
+  switch (kind) {
+    case "remembered": return `${r.name} is ${what.toLowerCase()}: the ${dc} is remembered${from}.${r.slug === RETCH.slug ? " Retch (1 action) rolls it." : r.how ? ` A new save at the end of each of ${r.name}'s turns ${r.how === "reduce" ? "reduces it" : "ends it"}.` : ""}`;
+    case "nodc": return `${r.name} is ${what.toLowerCase()}, but no DC is known for it. The GM can set one for Retch.`;
+    case "remind": return `${r.name} is ${what.toLowerCase()}: Retch (1 action) is a ${dc}${from}.`;
+    case "retry": return `End of ${r.name}'s turn: a new ${dc} against ${what.toLowerCase()}${from}, to ${r.how === "reduce" ? "reduce it" : "end it"}.`;
+    default: return "";
+  }
+}
+
+/** The line on a save this module rolled: what came off. res: { name, slug, from, to, removed, failed, undone }. */
+export function resultWords(res) {
+  if (res.undone) return "Undone by the GM.";
+  const what = conditionName(res.slug).toLowerCase();
+  if (res.failed) return `${res.name} stays ${what} ${res.from}.`;
+  if (res.gone) return `${res.name}'s ${what} had already ended.`;
+  if (res.granted) return `Passed, but ${what} comes from an effect: the GM ends it by hand.`;
+  if (res.removed || !res.to) return `${res.name} is no longer ${what}.`;
+  return `${res.name} is now ${what} ${res.to} (was ${res.from}).`;
+}
