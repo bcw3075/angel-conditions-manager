@@ -48,6 +48,8 @@ What an action leaves behind, put on by itself: Treat Wounds and Battle Medicine
 - PF2e's `treatWoundsMacroFlag` on its Treat Wounds check is written by an update after the card renders on the rolling page, so it isn't there when the GM's page sees the card made (test build 1: nothing happened).
 - PF2e 8.7.0's Treat Wounds check records no target (the check's context target is null): the patient comes only from the roller's targets kept on the card, or from Toolbelt's targets on the healing roll that follows.
 - A Shield Block that takes all the damage makes a damage-taken card with `appliedDamage: null`: read the speaker, not the applied damage's uuid.
+- `increaseCondition` adds its value to a frightened already there (1 + 2 = 3): raise by the difference with `max`, and set it back on Undo with `ConditionManager.updateConditionValue`.
+- A cast or check made from the Runner's account (the Bridge's page) is the Runner's and gets nothing: self-test from the gm or player sessions.
 
 ## Open items
 - A Battle Medicine rolled from the feat card's link outside an encounter more than 2 minutes after the feat's card counts as Treat Wounds.
