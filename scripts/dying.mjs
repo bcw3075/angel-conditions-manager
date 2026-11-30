@@ -62,7 +62,7 @@ async function die(actor, combatant) {
 function snapshot(actor, combatant = combatantOf(actor)) {
   const hp = actor.system?.attributes?.hp ?? {};
   return { hp: Number(hp.value) || 0, temp: Number(hp.temp) || 0, dying: valueOf(actor, "dying"), wounded: valueOf(actor, "wounded"),
-    unconscious: !!actor.hasCondition?.("unconscious"), dead: !!actor.statuses?.has?.("dead"), defeated: !!(combatant?.isDefeated ?? combatant?.defeated),
+    unconscious: !!actor.hasCondition?.("unconscious"), prone: !!actor.hasCondition?.("prone"), dead: !!actor.statuses?.has?.("dead"), defeated: !!(combatant?.isDefeated ?? combatant?.defeated),
     combat: combatant?.parent?.id ?? null, combatant: combatant?.id ?? null, initiative: combatant?.initiative ?? null };
 }
 async function restore(actor, s, { keepHp = false } = {}) {
@@ -72,6 +72,8 @@ async function restore(actor, s, { keepHp = false } = {}) {
     await setValue(actor, "dying", s.dying);
     await setValue(actor, "wounded", s.wounded);
     if (!s.dying) await setUnconscious(actor, s.unconscious);
+    /* falling unconscious left it prone; the Undo takes that prone back too when it wasn't prone before (seen live in 0.8.0) */
+    if (s.prone === false && !actor.hasCondition?.("unconscious")) { const p = actor.getCondition?.("prone"); if (p && !p.isLocked) await actor.decreaseCondition("prone", { forceRemove: true }); }
     const combat = s.combat ? game.combats.get(s.combat) : null, cb = combat?.combatants.get(s.combatant) ?? null;
     if (cb) {
       if (!!(cb.isDefeated ?? cb.defeated) !== s.defeated) await cb.toggleDefeated({ to: s.defeated });
