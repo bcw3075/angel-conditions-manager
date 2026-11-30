@@ -99,9 +99,11 @@ async function moveBefore(combatant, by) {
   if (combatant.initiative === to) return null;
   await setInitiative(combat, combatant, to);
   /* review 6: a creature players can't see, or whose name they can't, isn't named on a card they see */
-  if (by.hidden || by.token?.hidden || by.token?.playersCanSeeName === false) return "the creature that dropped it";
+  if (by.hidden || by.token?.hidden || (nameRule() && by.token?.playersCanSeeName === false)) return true;   /* the card then says "the one that knocked <name> out" */
   return by.token?.name ?? by.name ?? null;
 }
+/** PF2e hides a token's name from players only when "tokens set name visibility" is on; otherwise every name shows (seen live in 0.8.0). */
+const nameRule = () => { try { return !!game.settings.get("pf2e", "metagame_tokenSetsNameVisibility"); } catch { return false; } };
 function moverFor(combatant, originUuid) {
   const combat = combatant?.parent; if (!combat) return null;
   let origin = null; try { origin = originUuid ? fromUuidSync(originUuid, { strict: false }) : null; } catch { origin = null; }   /* review 16 */
@@ -152,6 +154,8 @@ async function dropHeld(actor) {
   }
   return out;
 }
+/** The card's words for them: { items: dropped names, kept: strapped-on names }. */
+const heldWords = items => ({ items: items.filter(i => i.dropped).map(i => i.name).join(", ") || null, kept: items.filter(i => !i.dropped).map(i => i.name).join(", ") || null });
 async function putHeldBack(actor, items = []) {
   for (const i of items) { const it = actor.items.get(i.id); if (it) await it.update({ "system.equipped": i.was }).catch(e => console.warn(`${ID} | held items`, e)); }
 }
@@ -200,7 +204,7 @@ export async function knockout(actor, facts = {}) {
     const moved = ko.dead || !facts.dropped ? null : await moveBefore(combatant, moverFor(combatant, facts.origin));
     /* review 11: the dropped items are on this one card (one Undo) */
     const e = { kind: "knockout", dying: ko.dying, dead: ko.dead, crit: !!facts.crit, nonlethal: !!facts.nonlethal, woundedFrom: snap.wounded, moved, instant: facts.instant ?? null,
-      deliberate, items: items.map(i => i.name).join(", ") || null };
+      deliberate, ...heldWords(items) };
     return card(actor, token, e, { snap, items, made, facts, combatant });
   });
 }
@@ -422,7 +426,7 @@ export function dyingHooks() {
     const actor = item.parent; if (!actor?.isOfType?.("character") || isQuiet(actor, userId) || workbenchDoes("dropHeldItemsOnBecomingUnconscious")) return;
     later(async () => {
       const token = tokenOf(actor), items = await hushed(actor, () => dropHeld(actor));
-      if (items.length) await card(actor, token, { kind: "dropped", items: items.map(i => i.name).join(", ") }, { items });
+      if (items.length) await card(actor, token, { kind: "dropped", ...heldWords(items) }, { items });
     });
   });
   Hooks.on("pf2e.startTurn", (combatant) => {

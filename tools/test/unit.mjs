@@ -524,6 +524,8 @@ t("dying: initiative and held items", () => {
 t("dying: card words", () => {
   assert.equal(D.dyingWords({ kind: "knockout", name: "Bo", dying: 2, crit: true }), "Bo is knocked out: dying 2 (a critical).");
   assert.equal(D.dyingWords({ kind: "knockout", name: "Bo", dying: 2, woundedFrom: 1, moved: "Goblin" }), "Bo is knocked out: dying 2, with wounded 1. Bo's initiative moves to just before Goblin.");
+  assert.equal(D.dyingWords({ kind: "knockout", name: "Bo", dying: 1, items: "Longsword", kept: "Wooden Shield", moved: true }), "Bo is knocked out: dying 1. Drops Longsword. Wooden Shield stays strapped on. Bo's initiative moves to just before the one that knocked Bo out.");
+  assert.equal(D.dyingWords({ kind: "dropped", name: "Bo", items: null, kept: "Buckler" }), "Bo falls unconscious. Buckler stays strapped on.");
   assert.equal(D.dyingWords({ kind: "knockout", name: "Bo", nonlethal: true }), "Bo is knocked out by nonlethal damage: unconscious at 0 HP, not dying.");
   assert.equal(D.dyingWords({ kind: "knockout", name: "Bo", dying: 4, dead: true }), "Bo is knocked out and dies: dying 4 is the limit.");
   assert.equal(D.dyingWords({ kind: "hurt", name: "Bo", from: 1, dying: 2 }), "Bo takes damage while dying: dying 1 → 2.");

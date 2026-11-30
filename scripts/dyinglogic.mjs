@@ -133,13 +133,14 @@ export function dyingWords(e) {
   const n = e.name ?? "?";
   const w = e.wounded != null && e.wounded !== e.woundedFrom ? ` Wounded ${e.wounded}.` : "";
   const spare = e.spared === "numb" ? " Numb to Death: no wounded (once a day)." : e.spared === "bounce" ? " Bounce Back: no wounded (once a day)." : "";
-  const moved = e.moved ? ` ${n}'s initiative moves to just before ${e.moved}.` : "";
+  const moved = e.moved ? ` ${n}'s initiative moves to just before ${e.moved === true ? `the one that knocked ${n} out` : e.moved}.` : "";
+  const drops = e.items ? ` Drops ${e.items}.${e.kept ? ` ${e.kept} stays strapped on.` : ""}` : e.kept ? ` ${e.kept} stays strapped on.` : "";
   switch (e.kind) {
     case "knockout":
       if (e.instant) return `${n} is killed outright (${e.instant}).`;
-      if (e.nonlethal) return `${n} is knocked out by nonlethal damage: unconscious at 0 HP, not dying.${e.items ? ` Drops ${e.items}.` : ""}${moved}`;
+      if (e.nonlethal) return `${n} is knocked out by nonlethal damage: unconscious at 0 HP, not dying.${drops}${moved}`;
       if (e.dead) return `${n} is knocked out and dies: dying ${e.dying} is the limit.`;
-      return `${n} is knocked out: dying ${e.dying}${e.crit ? " (a critical)" : ""}${e.woundedFrom ? `, with wounded ${e.woundedFrom}` : ""}.${e.items ? ` Drops ${e.items}.` : ""}${moved}${e.deliberate ? ` Deliberate Death: ${n} can use it now (once a day).` : ""}`;
+      return `${n} is knocked out: dying ${e.dying}${e.crit ? " (a critical)" : ""}${e.woundedFrom ? `, with wounded ${e.woundedFrom}` : ""}.${drops}${moved}${e.deliberate ? ` Deliberate Death: ${n} can use it now (once a day).` : ""}`;
     case "hurt":
       return e.dead ? `${n} takes damage while dying and dies (dying ${e.from} → ${e.dying}).` : `${n} takes damage while dying: dying ${e.from} → ${e.dying}${e.crit ? " (a critical)" : ""}.`;
     case "recovery":
@@ -153,7 +154,7 @@ export function dyingWords(e) {
     case "ferocity":
       return `${n} uses Orc Ferocity: stays at 1 HP instead of dropping${e.temp ? `, with ${e.temp} temporary HP` : ""}.${w}${e.rampaging ? ` Rampaging Ferocity: ${n} can Strike as part of it.` : ""}`;
     case "dropped":
-      return `${n} falls unconscious and drops ${e.items}.`;
+      return e.items ? `${n} falls unconscious and drops ${e.items}.${e.kept ? ` ${e.kept} stays strapped on.` : ""}` : `${n} falls unconscious.${e.kept ? ` ${e.kept} stays strapped on.` : ""}`;
     case "treat":
       return `${n}'s wounded ${e.woundedFrom} ends: Treat Wounds restored HP.`;
     case "turn":
