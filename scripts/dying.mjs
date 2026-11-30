@@ -192,7 +192,9 @@ async function putHeldBack(actor, items = []) {
 async function card(actor, token, e, data = {}) {
   const combatant = data.combatant ?? combatantOf(actor, token);
   const name = token?.name ?? actor.name;
-  const hidden = !!token?.hidden || !!combatant?.hidden || token?.playersCanSeeName === false;
+  /* test build 1 of 0.9.0: PF2e's playersCanSeeName is false for every NPC token unless its name rule is on (traps), so a monster's
+     card was whispered to the GMs though players see its name: read the rule first, as moveBefore does */
+  const hidden = !!token?.hidden || !!combatant?.hidden || (nameRule() && token?.playersCanSeeName === false);
   const text = dyingWords({ ...e, name });
   const flags = { kind: e.kind, actor: actor.uuid, words: e, snap: data.snap ?? null, items: data.items ?? [], made: data.made ?? [], facts: data.facts ?? null, undone: false };
   const m = await ChatMessage.implementation.create({

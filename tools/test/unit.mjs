@@ -485,6 +485,7 @@ t("dying: who goes dying, and what a hit says", () => {
   assert.equal(D.enemyAtZero({ nonlethal: true, undead: true }), "ko");
   assert.equal(D.dyingWords({ kind: "enemy", name: "Goblin", how: "dies" }), "Goblin is reduced to 0 HP and dies.");
   assert.equal(D.dyingWords({ kind: "enemy", name: "Zombie", how: "destroyed" }), "Zombie is reduced to 0 HP and is destroyed.");
+  assert.equal(D.dyingWords({ kind: "enemy", name: "Zombie", how: "destroyed", instant: "PF2e's instant death" }), "Zombie is reduced to 0 HP and is destroyed.");
   assert.match(D.dyingWords({ kind: "enemy", name: "Goblin", how: "ko" }), /^Goblin is knocked out by nonlethal damage: unconscious at 0 HP, not dying\. Goblin comes to at 1 HP after 10 minutes or more/);
   assert.equal(D.dyingWords({ kind: "woke", name: "Bo" }), "Bo takes damage and wakes up: no longer unconscious.");
   assert.equal(D.dyingWords({ kind: "woke", name: "Bo", healed: true }), "Bo is healed and wakes up: no longer unconscious.");

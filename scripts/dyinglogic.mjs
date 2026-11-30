@@ -167,7 +167,7 @@ export function dyingWords(e) {
       return e.items ? `${n} falls unconscious and drops ${e.items}.${e.kept ? ` ${e.kept} stays strapped on.` : ""}` : `${n} falls unconscious.${e.kept ? ` ${e.kept} stays strapped on.` : ""}`;
     case "enemy":
       if (e.how === "ko") return `${n} is knocked out by nonlethal damage: unconscious at 0 HP, not dying. ${n} comes to at 1 HP after 10 minutes or more (the GM says when), or when healed.`;
-      return `${n} is reduced to 0 HP and ${e.how === "destroyed" ? "is destroyed" : "dies"}${e.instant ? ` (${e.instant})` : ""}.`;
+      return `${n} is reduced to 0 HP and ${e.how === "destroyed" ? "is destroyed" : "dies"}.`;   /* PF2e's own card already says how (test build 1) */
     case "woke":
       return e.healed ? `${n} is healed and wakes up: no longer unconscious.` : `${n} takes damage and wakes up: no longer unconscious.`;
     case "treat":
