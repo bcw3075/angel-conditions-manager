@@ -1,0 +1,37 @@
+---
+feature: turns
+files: [scripts/turns.mjs, scripts/turnlogic.mjs, scripts/takeover.mjs]
+functions: []
+dependsOn: [module]
+since: 0.7.0
+---
+Turn start and end: stunned lowers the actions a creature regains, frightened goes down, persistent damage and fast healing are applied with the recovery flat check; and PF2e Workbench's settings for those jobs switched off so the two never both act.
+
+## Decisions
+- **This module handles every condition and switches off what overlaps in other mods** (cm-6, Rhea, 2026-11-30, 12:35 AM Eastern: "I'd like out mod to handle everything and turn anything overlaping off on other mads"). Reverses the earlier split, where PF2e Workbench kept frightened, stunned, dying and persistent damage. The design (every overlap, who does what, the build order) is the private plan repo's `plan/conditions-manager-design.md`, "cm-6 design".
+- **Only Workbench's condition parts go off, nothing else of it** (Rhea, 12:37 AM: "Make sure those fuctions CAN be turned off without effecting whatever else workbenchg is doing"). Read in Workbench 7.7.5's code: each job sits behind its own setting and its hooks are registered only while one of their settings is on, so switching off exactly `autoReduceStunned`, `applyPersistentDamage`, `applyPersistentDamageRecoveryRoll`, `applyPersistentHealing` (world) and `decreaseFrightenedConditionEachTurn` (per browser) leaves auto-roll damage, the reminders, the macros and the rest running. The one tie: Workbench's actions reminder counts the actions stun took; with stun off it counts 0 (it is off in Rhea's worlds).
+- **Put back if wanted** (Angel's call): the old values of Workbench's world settings are kept (`workbenchWas`) and put back when `replaceWorkbench` or `turns` is switched off; a per-browser one is kept in that browser (`workbenchWasClient`). A Workbench setting that was already off is left off. Switch `replaceWorkbench` off before switching this module off or removing it: once it is gone nothing can put them back (review 9).
+- **For every creature, the Runner's monsters too** (Angel's call): turn start and end belong to the creature, not to a card, so cm-1's card rule doesn't apply; Workbench did them for everyone and the Runner never did them itself, so nothing doubles. The stun count is kept on the actor in Workbench's shape, also in Workbench's own flag while Workbench is active, so Encounter Builder 0.48.0 keeps reading it until its own update reads `api.stunReductionOf`.
+- **As PF2e Workbench did, by the rules** (Player Core pp. 444, 445, 446): frightened −1 at the end of each of the creature's turns, −2 with Dwarven Doughtiness or Calm and Centered, never below Workbench's Minimum Frightened flag, a frightened granted (locked) by an effect left alone; stunned takes at most the actions the creature regains (3, 4 quickened, 2 for a minion) and drops by that much; a stunned with no value (one with a duration) is left to its duration; minions with no combatant (a familiar, minion creatures owned by the same players) on their master's turn. Persistent damage: applied, then PF2e's own recovery check (DC 15, or the lower DC the GM gave the condition for help).
+- **A card for stunned, none for frightened** (Angel's call): losing actions is what the table needs to hear, with the GM's Undo (cm-4); a frightened drop shows on the token and sheet as it did under Workbench. A hidden creature's stunned card goes to the GM only.
+- **Never both** (Angel's call): each job checks Workbench's own setting on the page first and leaves the job to Workbench while it is on (a browser where it couldn't be switched); frightened and stunned are done at most once a creature a round, a turn card is applied once.
+
+## How it works
+- `pf2e.startTurn` (active GM): `reduceStunned` for the combatant and its minions: `stunPlan`, `updateConditionValue` or remove, `flags.<id>.stunReduction` `{ combat, round, reducedBy }` (and Workbench's while active), a card with `flags.<id>.stunCard` and an Undo (`undoStun`: `increaseCondition` by the amount lost, the flags cleared).
+- `pf2e.endTurn` (active GM): `reduceFrightened`: `frightenedDrop`, `flags.<id>.frightAt` "combat:round".
+- `createChatMessage` (active GM): `turnCardKind` (a damage roll with persistent instances to evaluate and a condition as origin; or a healing roll whose flavor is PF2e's fast healing or regeneration line) and `handleTurnCard`: `applyDamage` with the condition as item, then `rollRecovery`; healing as negative damage with IWR skipped. `flags.<id>.turnApplied` on the card.
+- `syncWorkbench()` (takeover.mjs) at `ready` and when `turns` or `replaceWorkbench` changes: for each part in `WORKBENCH_PARTS`, its world settings on the active GM's page and its client settings on every page, off (old value kept) or put back.
+- API: `stunReductionOf(actor, combat)`, `reduceStunned(combatant)`, `reduceFrightened(combatant)`, `handleTurnCard(id)`, `undoStun(id)`, `syncWorkbench()`.
+
+## Checks
+- (tn-1) {live} Stunned 2 on a goblin in an encounter: at its turn start it loses 2 actions, stunned is gone, the card says so, `api.stunReductionOf` answers 2 this round and 0 the next; stunned 5 on a quickened creature loses 4 and keeps 1. Undo puts the value back.
+- (tn-2) {live} Frightened 2 on Test Hero: at the end of its turn 1, then 0; with the Minimum Frightened effect at 1 it stays 1; a frightened granted by an effect is left alone; once a round even after a Delay.
+- (tn-3) {live} Persistent fire 1d6 on a creature: at its turn end PF2e's card comes, the damage is applied once (one damage-taken card), the DC 15 recovery check is rolled and a success removes it; fast healing applies at turn start.
+- (tn-4) {live} PF2e Workbench's five settings are off after a reload (the world ones on the active GM's page, the per-browser one on every page: Angel, Test Player), the old values kept; with `replaceWorkbench` off they come back; a Workbench setting already off stays off.
+- (tn-5) {live} With Workbench's condition settings off, the rest of Workbench still works: a Strike auto-rolls damage, the targeting reminder shows, its Treat Wounds macro gives its card, no Workbench errors in the console.
+- (tn-6) {live} With PF2e Workbench switched off as a module, all of tn-1 to tn-3 still work and nothing throws.
+- (tn-7) {live} {player} As Test Player: the stunned card shows on their creature without an Undo; a hidden monster's stunned card doesn't reach them.
+- (tn-8) {live} A Runner monster turn with stunned and persistent damage on the monster: the Runner gives it the right number of actions (reads the stun count), the damage is applied once, nothing doubles.
+- (tn-9) {unit} The pure logic: frightened, stunned, the stun flag, card words, which cards are persistent damage or healing, the Workbench settings list.
+
+## Traps

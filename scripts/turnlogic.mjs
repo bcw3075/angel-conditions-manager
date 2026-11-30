@@ -1,0 +1,69 @@
+/* Turn start and end, pure logic (0.7.0, cm-6): frightened at the end of a creature's turn, stunned at its start, which cards are
+   persistent damage or healing, and the PF2e Workbench settings this module takes over. No Foundry globals: run by the unit tests. */
+
+export const WORKBENCH = "xdy-pf2e-workbench";
+
+/** Feats that lower frightened by 2 at the end of a turn (as PF2e Workbench reads them): Dwarven Doughtiness, Calm and Centered. */
+export const DOUBLE_FRIGHT = ["dwarven-doughtiness", "calm-and-centered"];
+
+/** PF2e Workbench's settings each part of this module takes over (cm-6). world: world settings, set off by the active GM; client:
+    per-browser settings, set off on every page. A part's settings are taken while `replaceWorkbench` and that part are both on. */
+export const WORKBENCH_PARTS = {
+  turns: {
+    world: ["autoReduceStunned", "applyPersistentDamage", "applyPersistentDamageRecoveryRoll", "applyPersistentHealing"],
+    client: ["decreaseFrightenedConditionEachTurn"],
+  },
+};
+
+/** The value a setting is switched to so its job stops (all of R6's are booleans). */
+export const offValue = current => typeof current === "boolean" ? false : current;
+/** Whether a Workbench setting's value means its job runs. */
+export const isOn = v => v === true || (typeof v === "string" && v !== "" && v !== "none" && !v.startsWith("no"));
+
+/** Frightened at the end of the creature's turn (Rules: frightened decreases by 1 at the end of each of your turns, unless specified
+    otherwise). value: now; min: the floor (PF2e Workbench's "Effect: Minimum Frightened" flag); locked: granted by an effect, so left
+    alone; double: a feat that lowers it by 2. Answers the new value, or null when nothing changes. */
+export function frightenedDrop({ value, min = 0, locked = false, double = false } = {}) {
+  const v = Number(value) || 0;
+  if (v <= 0 || locked) return null;
+  const floor = Math.max(0, Number(min) || 0), next = Math.max(floor, v - (double ? 2 : 1));
+  return next < v ? next : null;
+}
+
+/** Stunned at the start of the creature's turn (Rules: each time you regain actions, reduce the number you regain by your stunned value,
+    then reduce your stunned value by the number of actions you lost). Answers { lose, left } or null: a stunned with no value (one
+    that lasts a duration) is left to its duration. The most it can take is what the creature regains (3, 4 quickened, 2 a minion),
+    as PF2e Workbench counts it, so the Encounter Runner reads the same number. */
+export function stunPlan({ stunned, quickened = false, minion = false } = {}) {
+  const s = Number(stunned);
+  if (!Number.isFinite(s) || s <= 0) return null;
+  const regain = minion ? 2 : 3 + (quickened ? 1 : 0), lose = Math.min(s, regain);
+  return { lose, left: s - lose };
+}
+
+/** The flag a stun reduction leaves on the actor, the same shape PF2e Workbench wrote (the Encounter Runner reads it). */
+export const stunFlag = (combatId, round, lose) => ({ combat: combatId, round, reducedBy: lose });
+/** The actions stun took this turn, from that flag: 0 unless it names this combat and round. */
+export const stunReduced = (flag, combatId, round) => flag && flag.combat === combatId && flag.round === round ? Number(flag.reducedBy) || 0 : 0;
+
+/** Words for the stunned card. */
+export function stunWords(name, { lose, left }) {
+  const a = lose === 1 ? "1 action" : `${lose} actions`;
+  return left > 0 ? `${name} is stunned: loses ${a} this turn (stunned ${left + lose} → ${left}).` : `${name} is stunned: loses ${a} this turn, and is no longer stunned.`;
+}
+
+/** A persistent damage card as PF2e posts it at a turn's end: a damage roll whose instances are persistent and rolled to be applied
+    (`options.evaluatePersistent`), with the condition as its origin. rolls: the message's rolls. */
+export function isPersistentDamage(rolls, originUuid) {
+  const r = Array.isArray(rolls) ? rolls[0] : null;
+  if (!r || !Array.isArray(r.instances)) return false;
+  return r.instances.some(i => i?.persistent && i?.options?.evaluatePersistent) && /\.Item\.[^.]+$/.test(String(originUuid ?? ""));
+}
+
+/** A persistent healing card (fast healing, regeneration) as PF2e posts it at a turn's start: a healing roll whose flavor says it was
+    received. labels: the localized "received" lines. */
+export function isPersistentHealing(rolls, flavor, labels = []) {
+  if (!Array.isArray(rolls) || !rolls.some(r => r?.kinds?.has?.("healing"))) return false;
+  const f = String(flavor ?? "");
+  return labels.some(l => l && f.includes(l));
+}

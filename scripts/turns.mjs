@@ -1,0 +1,173 @@
+/* Turn start and end (0.7.0, cm-6): stunned at the start of a creature's turn, frightened at its end, and the persistent damage
+   (and fast healing or regeneration) PF2e rolls then, applied with the recovery flat check. These were PF2e Workbench's; this module
+   does them for every creature, the Encounter Runner's monsters included, exactly where Workbench did (they belong to the creature's
+   turn, not to a card, so cm-1's card rule doesn't apply). All of it runs on the active GM's page only, where PF2e fires its turn
+   events. */
+import { ID } from "./effect.mjs";
+import { WORKBENCH, DOUBLE_FRIGHT, frightenedDrop, stunPlan, stunFlag, stunReduced, stunWords, isPersistentDamage, isPersistentHealing } from "./turnlogic.mjs";
+import { takingOver, workbenchDoes } from "./takeover.mjs";
+
+const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
+let later = job => job();
+export const useTurnQueue = q => { later = q; };
+
+/** The creature and the minions that act on its turn (they have no combatant of their own: PF2e makes none for the minion trait): a
+    character's familiar, and minion-trait creatures on its scene owned by the same players. */
+function actorsOfTurn(combatant) {
+  const actor = combatant?.actor; if (!actor) return [];
+  const out = [actor];
+  if (actor.isOfType?.("character")) {
+    if (actor.familiar) out.push(actor.familiar);
+    /* review 12: a minion goes with its own master: PF2e's link when it has one (a familiar's master), otherwise the character a
+       player who owns it has as their own */
+    const scene = combatant.token?.parent ?? game.scenes.current;
+    for (const t of scene?.tokens ?? []) {
+      const a = t.actor;
+      if (!a || out.includes(a) || !a.traits?.has?.("minion")) continue;
+      const master = a.master ?? null;
+      if (master ? master === actor : game.users.players.some(u => u.character === actor && a.testUserPermission?.(u, "OWNER"))) out.push(a);
+    }
+  }
+  return out;
+}
+
+/** The roll options' "has this feat" test, by slug. */
+const hasFeat = (actor, slug) => (actor.itemTypes?.feat ?? []).some(f => f.slug === slug) || (actor.items ?? []).some?.(i => i.slug === slug);
+
+/** Frightened down at the end of the turn. Answers [{ name, from, to }]. */
+export async function reduceFrightened(combatant) {
+  const done = [];
+  if (!isActiveGM() || !takingOver("turns") || workbenchDoes("decreaseFrightenedConditionEachTurn")) return done;
+  const combat = combatant?.combat ?? combatant?.parent, key = `${combat?.id}:${combat?.round}`;
+  for (const actor of actorsOfTurn(combatant)) {
+    const c = actor.getCondition?.("frightened"); if (!c) continue;
+    if (actor.getFlag(ID, "frightAt") === key) continue;   /* once a creature a round, even with a second turn (Delay) */
+    const min = Number(actor.flags?.[WORKBENCH]?.condition?.frightened?.min) || 0;   /* Workbench's "Effect: Minimum Frightened" */
+    const to = frightenedDrop({ value: c.value, min, locked: !!c.isLocked, double: DOUBLE_FRIGHT.some(s => hasFeat(actor, s)) });
+    if (to === null) continue;
+    const from = c.value;
+    if (to <= 0) await actor.decreaseCondition("frightened", { forceRemove: true });
+    else await game.pf2e.ConditionManager.updateConditionValue(c.id, actor, to);
+    await actor.setFlag(ID, "frightAt", key);
+    done.push({ name: actor.name, from, to });
+  }
+  return done;
+}
+
+/** Stunned at the start of the turn: the actions it takes, the value lowered, the number kept for the turn (for the Encounter Runner:
+    `api.stunReductionOf`, and Workbench's own flag while Workbench is on, which Encounter Builder 0.48.0 still reads). A card says
+    so, to everyone who can see the creature. Answers [{ name, lose, left, card }]. */
+export async function reduceStunned(combatant) {
+  const done = [];
+  if (!isActiveGM() || !takingOver("turns") || workbenchDoes("autoReduceStunned")) return done;
+  const combat = combatant?.combat ?? combatant?.parent; if (!combat) return done;
+  for (const actor of actorsOfTurn(combatant)) {
+    const c = actor.getCondition?.("stunned"); if (!c) continue;
+    if (stunReduced(actor.getFlag(ID, "stunReduction"), combat.id, combat.round)) continue;   /* already done this round */
+    const plan = stunPlan({ stunned: c.value, quickened: !!actor.hasCondition?.("quickened"), minion: !!actor.traits?.has?.("minion") });
+    if (!plan) continue;
+    /* review 3: the count first, so whoever reads the lowered stunned value (the Runner) already sees what it took */
+    const flag = stunFlag(combat.id, combat.round, plan.lose), upd = { [`flags.${ID}.stunReduction`]: flag };
+    if (game.modules.get(WORKBENCH)?.active) upd[`flags.${WORKBENCH}.stunReduction`] = flag;
+    await actor.update(upd);
+    if (plan.left <= 0) await actor.decreaseCondition("stunned", { forceRemove: true });
+    else await game.pf2e.ConditionManager.updateConditionValue(c.id, actor, plan.left);
+    const scene = combatant.token?.parent ?? game.scenes.current;
+    const token = actor === combatant.actor ? combatant.token : scene?.tokens?.find(x => x.actor === actor) ?? null;
+    /* review 6: to the GM only when players can't see the creature or its name */
+    const name = token?.name ?? actor.name, hidden = !!token?.hidden || (actor === combatant.actor && !!combatant.hidden) || token?.playersCanSeeName === false;
+    const card = await ChatMessage.implementation.create({
+      speaker: ChatMessage.implementation.getSpeaker({ actor, token }), content: `<p>${foundry.utils.escapeHTML?.(stunWords(name, plan)) ?? stunWords(name, plan)}</p>`,
+      whisper: hidden ? ChatMessage.implementation.getWhisperRecipients("GM").map(u => u.id) : [],
+      flags: { [ID]: { handled: true, stunCard: { actor: actor.uuid, lose: plan.lose, left: plan.left, combat: combat.id, round: combat.round } } },
+    });
+    done.push({ name, ...plan, card: card?.id ?? null });
+  }
+  return done;
+}
+
+/** The GM's Undo of a stunned card: the stunned value back, the turn's reduction cleared. */
+export async function undoStun(message) {
+  const s = message?.flags?.[ID]?.stunCard; if (!s || s.undone || !game.user.isGM) return false;
+  const actor = await fromUuid(s.actor); if (!actor) return false;
+  await message.update({ [`flags.${ID}.stunCard.undone`]: true });   /* review 2: first, so a second GM's click finds it done */
+  /* increaseCondition adds its value to a stunned still there (traps, PF2e 8.7.0): left + lose is the value before; with none left
+     it makes stunned at lose, which was the value before too */
+  await actor.increaseCondition("stunned", { value: s.lose });
+  await actor.unsetFlag(ID, "stunReduction");
+  if (game.modules.get(WORKBENCH)?.active && actor.flags?.[WORKBENCH]?.stunReduction) await actor.unsetFlag(WORKBENCH, "stunReduction");
+  return true;
+}
+
+/** The card for a stun, its Undo for the GM. */
+export function renderStun(message, html) {
+  const s = message?.flags?.[ID]?.stunCard; if (!s || !html?.querySelector) return;
+  html.querySelector(".acm-stun")?.remove();
+  const box = document.createElement("div"); box.className = "acm-stun"; box.style.cssText = "margin-top:4px;font-size:var(--font-size-12, 12px);";
+  if (s.undone) { const p = document.createElement("p"); p.style.margin = "2px 0"; p.textContent = "Undone by the GM: the stunned value is back."; box.append(p); }
+  else if (game.user.isGM) {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = "Undo"; b.title = "Put the stunned value back";
+    b.style.cssText = "margin:0 0 4px;width:auto;line-height:20px;padding:0 10px;";
+    b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); b.disabled = true; undoStun(message).catch(e => { console.error(`${ID} | undo stun`, e); b.disabled = false; }); });
+    box.append(b);
+  } else return;
+  const content = html.querySelector(".message-content"); if (content) content.after(box); else html.append(box);
+}
+
+/** The localized lines PF2e's fast healing and regeneration cards carry. */
+const healingLabels = () => ["PF2E.Encounter.Broadcast.FastHealing.fast-healing.ReceivedMessage", "PF2E.Encounter.Broadcast.FastHealing.regeneration.ReceivedMessage"].map(k => game.i18n.localize(k)).filter(l => l && !l.startsWith("PF2E."));
+
+/** Which turn card this is: "damage" (persistent damage at a turn's end), "healing" (fast healing or regeneration), or null. */
+export function turnCardKind(message) {
+  if (!message?.isDamageRoll || !message.actor) return null;
+  if (message.flags?.[ID]?.handled) return null;
+  const rolls = Array.isArray(message.rolls) ? message.rolls : [];
+  if (isPersistentDamage(rolls, message.flags?.pf2e?.origin?.uuid)) return "damage";
+  if (isPersistentHealing(rolls, message.flavor, healingLabels())) return "healing";
+  return null;
+}
+
+/** Apply a turn card's damage or healing, then (damage) roll the condition's recovery flat check: DC 15, or the lower DC the GM set
+    on it for assisted recovery (PF2e's own `rollRecovery`). Once a card. */
+export async function handleTurnCard(message, kind = turnCardKind(message)) {
+  if (!kind || !isActiveGM() || !takingOver("turns")) return null;
+  if (kind === "damage" && workbenchDoes("applyPersistentDamage")) return null;
+  if (kind === "healing" && workbenchDoes("applyPersistentHealing")) return null;
+  if (message.flags?.[ID]?.turnApplied) return null;
+  await message.update({ [`flags.${ID}.turnApplied`]: kind });   /* the queue runs one job at a time; cleared again if the apply fails (review 11) */
+  try { return await applyTurnCard(message, kind); }
+  catch (e) { await message.unsetFlag(ID, "turnApplied").catch(() => {}); throw e; }
+}
+
+async function applyTurnCard(message, kind) {
+  const actor = message.actor, token = message.token ?? actor.getActiveTokens?.()[0]?.document ?? null;
+  const rolls = message.rolls;
+  if (kind === "damage") {
+    const condition = fromUuidSync(message.flags?.pf2e?.origin?.uuid ?? "") ?? null;
+    const item = condition?.isOfType?.("condition") ? condition : message.item ?? null;
+    const rollOptions = new Set([...(item?.getRollOptions?.("item") ?? []), ...(actor.getSelfRollOptions?.() ?? [])]);
+    await actor.applyDamage({ damage: rolls[0], token, item, rollOptions });
+    /* review 7: Workbench rolls recovery only inside its own apply, so its apply setting (checked above) is the one that counts */
+    if (item?.isOfType?.("condition") && item.actor) await item.rollRecovery();
+    return { kind, recovery: !!item?.isOfType?.("condition") };
+  }
+  const amount = rolls.reduce((s, r) => s + (Number(r.total) || 0), 0);
+  if (amount > 0) await actor.applyDamage({ damage: -amount, token, skipIWR: true, rollOptions: new Set(actor.getSelfRollOptions?.() ?? []) });
+  return { kind, amount };
+}
+
+/** The actions stun took from a creature this turn (for the Encounter Runner): 0 unless this combat and round. */
+export const stunReductionOf = (actor, combat = game.combat) => Math.max(stunReduced(actor?.flags?.[ID]?.stunReduction, combat?.id, combat?.round), stunReduced(actor?.flags?.[WORKBENCH]?.stunReduction, combat?.id, combat?.round));   /* review 5: whichever names this round */
+
+/** Wire the hooks (main.mjs, at init). */
+export function turnHooks() {
+  /* review 3: stunned straight away, not queued behind card jobs, so it is done before the Runner settles on the turn */
+  Hooks.on("pf2e.startTurn", (combatant) => { if (isActiveGM()) reduceStunned(combatant).catch(e => console.error(`${ID} | stunned`, e)); });
+  Hooks.on("pf2e.endTurn", (combatant) => { if (isActiveGM()) later(() => reduceFrightened(combatant)); });
+  Hooks.on("createChatMessage", (message) => {
+    if (!isActiveGM()) return;
+    const kind = turnCardKind(message); if (!kind) return;
+    later(() => handleTurnCard(message, kind));
+  });
+  Hooks.on("renderChatMessageHTML", (message, html) => { renderStun(message, html); });
+}

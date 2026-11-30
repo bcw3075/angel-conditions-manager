@@ -6,6 +6,8 @@ import { afterCardKind, wantsTargets, handleAfter, undoAfter, renderAfter } from
 import { timerHooks, openTimers, openTool, putTimed, timersOf, timerList, switchOffToolbelt } from "./timers.mjs";
 import { afflictHooks, useAfflictQueue, renderAfflict, afflict, afflictionsOf, afflictionOf, rollStageSave, handleStageSave, undoAfflict, sweep } from "./afflict.mjs";
 import { saveFacts } from "./dclogic.mjs";
+import { turnHooks, useTurnQueue, reduceStunned, reduceFrightened, handleTurnCard, undoStun, stunReductionOf } from "./turns.mjs";
+import { syncWorkbench } from "./takeover.mjs";
 import { dcHooks, useDcQueue, renderDcs, dcsOf, setDC, rollReduce, handleReduce, undoReduce, recordOf } from "./dcs.mjs";
 
 const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
@@ -16,6 +18,7 @@ const later = job => { queue = queue.then(job).catch(e => console.error(`${ID} |
 useQueue(later);
 useDcQueue(later);
 useAfflictQueue(later);
+useTurnQueue(later);
 
 Hooks.once("init", () => {
   game.settings.register(ID, "flatChecks", { name: "Roll flat checks by themselves", hint: "For the party's and the GM's own actions: targeting a concealed, hidden or undetected creature, attacking while blinded or dazzled, casting while stupefied, a manipulate action while grabbed, an auditory action while deafened, and confused's recovery check on taking damage from an attack or spell. The check goes on its own card, with a Void for the GM.", scope: "world", config: true, type: Boolean, default: true });
@@ -24,9 +27,15 @@ Hooks.once("init", () => {
   game.settings.register(ID, "buffs", { name: "Put buff spell effects on by themselves", hint: "When a player or the GM casts a spell with no damage, save or attack whose text links one spell effect (Shield, Heroism, Haste, Bless, Courageous Anthem...), put it on its target, the caster, or the allies its emanation catches. The cast card says who got it and has an Undo for the GM.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(ID, "replaceToolbelt", { name: "Switch off PF2e Toolbelt's Condition Manager", hint: "This module's timed-condition tool (the hourglass on the token HUD and the Timers list in the token controls) replaces it, so the two never both answer one condition. While on, Toolbelt's Condition Manager is switched off for every user each time the world loads.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(ID, "afflictions", { name: "Run poisons and diseases by themselves", hint: "A failed save against a poison or disease (its text's Saving Throw, Onset, Maximum Duration and Stages) puts it on as an affliction: each stage's conditions go on and its damage is applied, and when a stage's time is up (the world clock, or the creature's own turns in an encounter) the creature saves again: a creature a player owns gets a Save button, any other is rolled for it. The cards have an Undo for the GM.", scope: "world", config: true, type: Boolean, default: true });
+  const sync = () => { syncWorkbench().catch(e => console.error(`${ID} | Workbench`, e)); };
+  game.settings.register(ID, "turns", { name: "Run frightened, stunned and persistent damage at turn start and end", hint: "Stunned lowers the actions a creature regains at the start of its turn (and a card says how many); frightened goes down at the end of each of its turns (by 2 with Dwarven Doughtiness or Calm and Centered, never below PF2e Workbench's Minimum Frightened); the persistent damage PF2e rolls at a turn's end is applied and its recovery flat check rolled, and fast healing and regeneration are applied. For every creature, the Encounter Runner's monsters included.", scope: "world", config: true, type: Boolean, default: true, onChange: sync });
+  game.settings.register(ID, "replaceWorkbench", { name: "Take over PF2e Workbench's condition automation", hint: "While on, PF2e Workbench's settings for what this module does (stunned, frightened, persistent damage and healing) are switched off each time the world loads, in every browser, so the two never both act; the rest of Workbench is untouched. Turning this off (or one of this module's parts) puts Workbench's settings back as they were: do that before switching this module off or removing it, or nobody does those jobs.", scope: "world", config: true, type: Boolean, default: true, onChange: sync });
+  game.settings.register(ID, "workbenchWas", { scope: "world", config: false, type: Object, default: {} });
+  game.settings.register(ID, "workbenchWasClient", { scope: "client", config: false, type: Object, default: {} });
   dcHooks();
   timerHooks();
   afflictHooks();
+  turnHooks();
 });
 
 Hooks.on("preCreateChatMessage", (message, data, options, userId) => {
@@ -51,9 +60,17 @@ Hooks.on("renderChatMessageHTML", (message, html) => { renderLine(message, html)
 
 Hooks.once("ready", () => {
   if (isActiveGM() && game.settings.get(ID, "replaceToolbelt")) switchOffToolbelt().catch(e => console.error(`${ID} | Toolbelt`, e));
+  syncWorkbench().catch(e => console.error(`${ID} | Workbench`, e));
   game.modules.get(ID).api = {
     /** The flag another module puts on its cards so this one leaves them alone: message.updateSource({ [api.HANDLED]: true }). */
     HANDLED: `flags.${ID}.handled`,
+    /** The actions stunned took from a creature at the start of its turn this round (0.7.0): stunReductionOf(actor, combat = game.combat). */
+    stunReductionOf,
+    /** Turn start and end by hand (for tests): stunned on a combatant, frightened on a combatant, a persistent damage or healing card by
+        id, the GM's Undo of a stunned card by id, and PF2e Workbench's settings switched to match (0.7.0). */
+    reduceStunned: async c => later(() => reduceStunned(c)), reduceFrightened: async c => later(() => reduceFrightened(c)),
+    handleTurnCard: async id => { const m = game.messages.get(id); return m ? later(() => handleTurnCard(m)) : null; },
+    undoStun: async id => undoStun(game.messages.get(id)), syncWorkbench,
     applyEffect, effectsFrom, ownedElsewhere,
     /** Act on a cast card again by id (for tests): only on the active GM's page. */
     handleCast: async id => { const m = game.messages.get(id); if (!m || !isActiveGM()) return null; return later(() => handleCast(m)).then(() => m.flags?.[ID]?.buff ?? null); },

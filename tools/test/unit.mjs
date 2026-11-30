@@ -6,6 +6,7 @@ import { afterKind, shieldBlocked, medicineDuration, demoralizeFrightened, treat
 import { SAVE_CONDITIONS, NEVER_REDUCE, plainText, conditionsNamed, inflicted, newSaveRule, saveFacts, retchDrop, newSaveResult, pickSave, keepSaves, dcWords, dcCardWords, resultWords, conditionName } from "../../scripts/dclogic.mjs";
 import { UNITS, NOT_TIMED, counted, cleanDuration, timeLeft, endsWords, durationText, timedName, timedEffectData, isTimer, sortTimers, rowWords } from "../../scripts/timerlogic.mjs";
 import { damageWords, parseDuration, secondsOf, stageConditions, stageDamage, parseAffliction, isAfflictionItem, initialStage, exposeAgain, stageAfterSave, stageWords, afflictWords, nextDue } from "../../scripts/afflictlogic.mjs";
+import { WORKBENCH_PARTS, offValue, isOn, frightenedDrop, stunPlan, stunFlag, stunReduced, stunWords, isPersistentDamage, isPersistentHealing } from "../../scripts/turnlogic.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 
 let n = 0; const t = (name, f) => { f(); n++; };
@@ -433,5 +434,40 @@ t("afflictions: review fixes (test build 2)", () => {
   assert.equal(afflictWords({ kind: "exposed", name: "Ezren", source: "Giant Centipede Venom", stat: "Fortitude" }), "Ezren is hit by Giant Centipede Venom: a Fortitude save against it.");
   const f = saveFacts({ type: "saving-throw", dc: { value: 17 }, statistic: "fortitude", outcome: "failure", options: ["acm:expose:abc123"] });
   assert.deepEqual(f.expose, { card: "abc123" }); assert.equal(f.afflict, undefined);
+});
+t("turns: frightened at the end of a turn", () => {
+  assert.equal(frightenedDrop({ value: 2 }), 1); assert.equal(frightenedDrop({ value: 1 }), 0);
+  assert.equal(frightenedDrop({ value: 3, double: true }), 1, "Dwarven Doughtiness: 2 a turn");
+  assert.equal(frightenedDrop({ value: 1, double: true }), 0);
+  assert.equal(frightenedDrop({ value: 2, min: 1 }), 1); assert.equal(frightenedDrop({ value: 1, min: 1 }), null, "never below Minimum Frightened");
+  assert.equal(frightenedDrop({ value: 3, min: 2, double: true }), 2);
+  assert.equal(frightenedDrop({ value: 2, locked: true }), null, "granted by an effect: left alone");
+  assert.equal(frightenedDrop({ value: 0 }), null); assert.equal(frightenedDrop({}), null);
+});
+t("turns: stunned at the start of a turn", () => {
+  assert.deepEqual(stunPlan({ stunned: 1 }), { lose: 1, left: 0 }); assert.deepEqual(stunPlan({ stunned: 2 }), { lose: 2, left: 0 });
+  assert.deepEqual(stunPlan({ stunned: 5 }), { lose: 3, left: 2 }, "at most what it regains");
+  assert.deepEqual(stunPlan({ stunned: 5, quickened: true }), { lose: 4, left: 1 }); assert.deepEqual(stunPlan({ stunned: 3, minion: true }), { lose: 2, left: 1 });
+  assert.equal(stunPlan({ stunned: null }), null, "a stunned with a duration is left to it"); assert.equal(stunPlan({ stunned: 0 }), null);
+  const f = stunFlag("c1", 3, 2); assert.deepEqual(f, { combat: "c1", round: 3, reducedBy: 2 });
+  assert.equal(stunReduced(f, "c1", 3), 2); assert.equal(stunReduced(f, "c1", 4), 0); assert.equal(stunReduced(f, "c2", 3), 0); assert.equal(stunReduced(null, "c1", 3), 0);
+  assert.equal(stunWords("Goblin", { lose: 2, left: 0 }), "Goblin is stunned: loses 2 actions this turn, and is no longer stunned.");
+  assert.equal(stunWords("Goblin", { lose: 3, left: 2 }), "Goblin is stunned: loses 3 actions this turn (stunned 5 → 2).");
+  assert.equal(stunWords("Ezren", { lose: 1, left: 1 }), "Ezren is stunned: loses 1 action this turn (stunned 2 → 1).");
+});
+t("turns: persistent damage and healing cards", () => {
+  const pd = [{ instances: [{ persistent: true, options: { evaluatePersistent: true } }] }];
+  assert.equal(isPersistentDamage(pd, "Actor.a.Item.b"), true); assert.equal(isPersistentDamage(pd, "Scene.s.Token.t.Actor.a.Item.b"), true);
+  assert.equal(isPersistentDamage([{ instances: [{ persistent: true, options: {} }] }], "Actor.a.Item.b"), false, "a Strike's persistent part, not yet rolled to apply");
+  assert.equal(isPersistentDamage(pd, "Actor.a"), false); assert.equal(isPersistentDamage([], "Actor.a.Item.b"), false); assert.equal(isPersistentDamage(null, null), false);
+  const heal = [{ kinds: new Set(["healing"]) }];
+  assert.equal(isPersistentHealing(heal, "<p>Fast Healing: received 5</p>", ["Fast Healing: received"]), true);
+  assert.equal(isPersistentHealing(heal, "Heal", ["Fast Healing: received"]), false); assert.equal(isPersistentHealing([{ kinds: new Set(["damage"]) }], "Fast Healing: received", ["Fast Healing: received"]), false);
+});
+t("turns: the Workbench settings taken over", () => {
+  assert.deepEqual(WORKBENCH_PARTS.turns.world, ["autoReduceStunned", "applyPersistentDamage", "applyPersistentDamageRecoveryRoll", "applyPersistentHealing"]);
+  assert.deepEqual(WORKBENCH_PARTS.turns.client, ["decreaseFrightenedConditionEachTurn"]);
+  assert.equal(offValue(true), false); assert.equal(isOn(true), true); assert.equal(isOn(false), false);
+  assert.equal(isOn("no"), false); assert.equal(isOn("none"), false); assert.equal(isOn("noForCharacters"), false); assert.equal(isOn("addForCharacters"), true); assert.equal(isOn(undefined), false);
 });
 console.log(`unit: ${n} groups passed`);
