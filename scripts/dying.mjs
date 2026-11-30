@@ -458,7 +458,7 @@ export function renderDying(message, html) {
     if (d.undone) { const p = document.createElement("p"); p.style.margin = "2px 0"; p.textContent = d.rerolled ? "Replaced by a hero point's reroll." : "Undone by the GM."; box.append(p); }
     else if (game.user.isGM && (d.snap || d.items?.length)) {
       box.append(button("Undo", "Put back what this changed", () => askUndo(message)));
-      if (d.kind === "enemy") box.append(button("Knocked out instead", "A significant creature: it gets the dying rules (from now on) and is knocked out by them", () => askInstead(message)));
+      if (d.kind === "enemy" && d.words?.how !== "ko") box.append(button("Knocked out instead", "A significant creature: it gets the dying rules (from now on) and is knocked out by them", () => askInstead(message)));
     }
     else return;
   } else {
