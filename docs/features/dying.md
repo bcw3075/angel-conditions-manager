@@ -45,7 +45,9 @@ Dying, wounded and unconscious by the rules: knocked out at 0 HP, damage while d
 ## Traps
 - PF2e's `applyDamage` writes `damageTaken` into its update's options, but so does PF2e's own `preUpdate` for any HP change: `finePowder` is the key only `applyDamage` sets (read in 8.7.2's code, seen live).
 - At 0 HP more damage changes no HP, so no actor update and no `appliedDamage` record: the damage-taken card's words are all that says it hit.
-- PF2e's dying condition grants unconscious (locked), and unconscious grants blinded, off-guard and prone: taking dying off takes that unconscious with it, so a character left at 0 HP gets unconscious again by hand.
+- PF2e's dying condition grants unconscious (locked), and unconscious grants blinded, off-guard and prone: taking dying off takes that unconscious with it, so a character left at 0 HP gets unconscious again by hand. The prone stays after unconscious goes: the knock-out's Undo takes it off when it wasn't prone before.
+- PF2e's `playersCanSeeName` is false for an NPC token even when its name rule (`metagame_tokenSetsNameVisibility`) is off and every name shows: read the rule first (0.8.0 test build 1 named a visible goblin "the creature that dropped it").
+- With PF2e's `automation.actorsDeadAtZero` at "both" (PF2 Test), PF2e itself takes the defeated mark off when HP rises above 0: a dead character healed keeps dying at its limit (this module leaves it), but its defeated mark goes by PF2e's rule.
 
 ## Open items
 - A creature's own critical failure on a save, when Toolbelt's Target Helper applies the damage: whether `check:outcome:critical-failure` reaches the damage-taken card's options (unverified).
