@@ -18,7 +18,7 @@ Turn start and end: stunned lowers the actions a creature regains, frightened go
 
 ## How it works
 - `pf2e.startTurn` (active GM): `reduceStunned` for the combatant and its minions: `stunPlan`, `updateConditionValue` or remove, `flags.<id>.stunReduction` `{ combat, round, reducedBy }` (and Workbench's while active), a card with `flags.<id>.stunCard` and an Undo (`undoStun`: `increaseCondition` by the amount lost, the flags cleared).
-- `pf2e.endTurn` (active GM): `reduceFrightened`: `frightenedDrop`, `flags.<id>.frightAt` "combat:round".
+- `pf2e.endTurn` (active GM): `reduceFrightened`: `frightenedDrop`, `flags.<id>.frightAt` "combat:round", the round the ended turn belonged to (`combat.previous`: when the last turn of a round ends, the combat already counts the next round).
 - `createChatMessage` (active GM): `turnCardKind` (a damage roll with persistent instances to evaluate and a condition as origin; or a healing roll whose flavor is PF2e's fast healing or regeneration line) and `handleTurnCard`: `applyDamage` with the condition as item, then `rollRecovery`; healing as negative damage with IWR skipped. `flags.<id>.turnApplied` on the card.
 - `syncWorkbench()` (takeover.mjs) at `ready` and when `turns` or `replaceWorkbench` changes: for each part in `WORKBENCH_PARTS`, its world settings on the active GM's page and its client settings on every page, off (old value kept) or put back.
 - API: `stunReductionOf(actor, combat)`, `reduceStunned(combatant)`, `reduceFrightened(combatant)`, `handleTurnCard(id)`, `undoStun(id)`, `syncWorkbench()`.
@@ -35,3 +35,6 @@ Turn start and end: stunned lowers the actions a creature regains, frightened go
 - (tn-9) {unit} The pure logic: frightened, stunned, the stun flag, card words, which cards are persistent damage or healing, the Workbench settings list.
 
 ## Traps
+- When the last turn of a round ends, `pf2e.endTurn` fires after the combat has moved on, so `combat.round` is already the next round; the round the turn belonged to is `combat.previous.round` (seen live, 0.7.0).
+- A condition granted by an effect is locked (`isLocked`) only when the grant restricts deleting it (`onDeleteActions.grantee: "restrict"`); a plain grant is a normal condition and drops as usual.
+- A `run_script` on the bridge's page isn't the active GM while Angel is online: the api's turn jobs answer nothing there. Run them on the gm page.

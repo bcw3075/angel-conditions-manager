@@ -38,7 +38,10 @@ const hasFeat = (actor, slug) => (actor.itemTypes?.feat ?? []).some(f => f.slug 
 export async function reduceFrightened(combatant) {
   const done = [];
   if (!isActiveGM() || !takingOver("turns") || workbenchDoes("decreaseFrightenedConditionEachTurn")) return done;
-  const combat = combatant?.combat ?? combatant?.parent, key = `${combat?.id}:${combat?.round}`;
+  const combat = combatant?.combat ?? combatant?.parent;
+  /* the round the turn belonged to: when the last turn of a round ends, the combat already counts the next one (seen live) */
+  const round = combat?.previous?.combatantId === combatant?.id && combat.previous.round != null ? combat.previous.round : combat?.round;
+  const key = `${combat?.id}:${round}`;
   for (const actor of actorsOfTurn(combatant)) {
     const c = actor.getCondition?.("frightened"); if (!c) continue;
     if (actor.getFlag(ID, "frightAt") === key) continue;   /* once a creature a round, even with a second turn (Delay) */
