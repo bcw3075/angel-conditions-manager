@@ -121,6 +121,7 @@ export function afterWords(rows, { undone = false, gm = true } = {}) {
         }
         out.push(`${r.name} is now immune to ${what} for ${dur}.`); break;
       case "renewed": out.push(`${r.name}: ${r.bonus > 0 ? `+${r.bonus} circumstance bonus` : `${r.bonus} circumstance penalty`} to the next save against ${r.against} (replaces the earlier one).`); break;
+      case "wounded": out.push(`${r.name}'s wounded ${r.woundedFrom} ends: Treat Wounds restored HP.`); break;
       case "shield": out.push(`${r.name}'s Shield spell ends after the Shield Block; no Shield again for ${dur}.`); break;
       case "before": out.push(`${r.name} was already immune to ${what}${r.what === "demoralize" ? ": this Demoralize has no effect" : r.what === "treat-wounds" || r.what === "battle-medicine" ? ": the GM decides whether this one counts" : ""}.`); break;
       case "already": out.push(`${r.name} already had it from this ${r.what === "shield" ? "block" : "action"}.`); break;

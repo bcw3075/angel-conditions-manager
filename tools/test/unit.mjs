@@ -7,6 +7,7 @@ import { SAVE_CONDITIONS, NEVER_REDUCE, plainText, conditionsNamed, inflicted, n
 import { UNITS, NOT_TIMED, counted, cleanDuration, timeLeft, endsWords, durationText, timedName, timedEffectData, isTimer, sortTimers, rowWords } from "../../scripts/timerlogic.mjs";
 import { damageWords, parseDuration, secondsOf, stageConditions, stageDamage, parseAffliction, isAfflictionItem, initialStage, exposeAgain, stageAfterSave, stageWords, afflictWords, nextDue } from "../../scripts/afflictlogic.mjs";
 import { WORKBENCH_PARTS, offValue, isOn, frightenedDrop, stunPlan, stunFlag, stunReduced, stunWords, isPersistentDamage, isPersistentHealing } from "../../scripts/turnlogic.mjs";
+import * as D from "../../scripts/dyinglogic.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 
 let n = 0; const t = (name, f) => { f(); n++; };
@@ -469,5 +470,74 @@ t("turns: the Workbench settings taken over", () => {
   assert.deepEqual(WORKBENCH_PARTS.turns.client, ["decreaseFrightenedConditionEachTurn"]);
   assert.equal(offValue(true), false); assert.equal(isOn(true), true); assert.equal(isOn(false), false);
   assert.equal(isOn("no"), false); assert.equal(isOn("none"), false); assert.equal(isOn("noForCharacters"), false); assert.equal(isOn("addForCharacters"), true); assert.equal(isOn(undefined), false);
+});
+t("dying: who goes dying, and what a hit says", () => {
+  assert.equal(D.goesDying("character"), true); assert.equal(D.goesDying("familiar"), true); assert.equal(D.goesDying("npc"), false);
+  assert.deepEqual(D.hitFacts(["check:outcome:critical-success", "item:trait:agile"]), { crit: true, nonlethal: false });
+  assert.deepEqual(D.hitFacts(["check:outcome:critical-failure"]), { crit: true, nonlethal: false }, "its own critical failure");
+  assert.deepEqual(D.hitFacts(["item:trait:nonlethal"]), { crit: false, nonlethal: true }); assert.deepEqual(D.hitFacts(["nonlethal"]), { crit: false, nonlethal: true });
+  assert.deepEqual(D.hitFacts(null), { crit: false, nonlethal: false });
+  assert.equal(D.hpChange({ updates: [{ path: "system.attributes.hp.value", value: 7 }] }), 7);
+  assert.equal(D.hpChange({ updates: [{ path: "system.attributes.hp.temp", value: 3 }] }), null); assert.equal(D.hpChange(null), null);
+});
+t("dying: a damage card's words", () => {
+  const lines = { none: ["<actor>{actor}</actor> takes no damage.", "<actor>{actor}</actor> is unscathed, their shield completely absorbing {absorbedDamage} damage.", "<actor>{actor}</actor> starts taking {persistentDamages}."], instant: ["The death effect immediately kills them.", "The massive damage immediately kills them."] };
+  assert.equal(D.damageWords('<p><span class="target-name">Bo</span> takes 0 damage.</p>', lines), "hit");
+  assert.equal(D.damageWords('<p><span>Bo</span> takes no damage.</p>', lines), "none");
+  assert.equal(D.damageWords('<p>Bo is unscathed, their shield completely absorbing 5 damage.</p>', lines), "none");
+  assert.equal(D.damageWords('<p>Bo starts taking 1d6 persistent fire damage.</p>', lines), "none");
+  assert.equal(D.damageWords('<p>Bo takes 30 damage. The massive damage immediately kills them.</p>', lines), "instant");
+});
+t("dying: knocked out, hurt, recovery", () => {
+  assert.deepEqual(D.knockOut({}), { dying: 1, dead: false, unconscious: false });
+  assert.deepEqual(D.knockOut({ crit: true, wounded: 1 }), { dying: 3, dead: false, unconscious: false });
+  assert.deepEqual(D.knockOut({ crit: true, wounded: 2 }), { dying: 4, dead: true, unconscious: false });
+  assert.deepEqual(D.knockOut({ wounded: 1, max: 2 }), { dying: 2, dead: true, unconscious: false }, "doomed 2");
+  assert.deepEqual(D.knockOut({ nonlethal: true, crit: true, wounded: 3 }), { dying: 0, dead: false, unconscious: true });
+  assert.deepEqual(D.hurtWhileDying({ dying: 1 }), { dying: 2, dead: false }); assert.deepEqual(D.hurtWhileDying({ dying: 2, crit: true }), { dying: 4, dead: true });
+  assert.deepEqual(D.hurtWhileDying({ dying: 2, max: 3 }), { dying: 3, dead: true });
+  assert.equal(D.recoveryStep("criticalSuccess"), -2); assert.equal(D.recoveryStep("failure"), 1); assert.equal(D.recoveryStep("x"), 0);
+  assert.deepEqual(D.afterRecovery({ dying: 1, outcome: "success" }), { dying: 0, dead: false, stable: true });
+  assert.deepEqual(D.afterRecovery({ dying: 3, outcome: "criticalSuccess" }), { dying: 1, dead: false, stable: false });
+  assert.deepEqual(D.afterRecovery({ dying: 2, outcome: "criticalFailure" }), { dying: 4, dead: true, stable: false });
+  assert.deepEqual(D.afterRecovery({ dying: 2, outcome: "failure", max: 3 }), { dying: 3, dead: true, stable: false });
+});
+t("dying: recovery cards", () => {
+  assert.equal(D.isRecoveryCard({ pf2e: { modifierName: "dying-recovery", context: { type: "flat-check" } } }), true);
+  assert.equal(D.isRecoveryCard({ pf2e: { context: { type: "flat-check", domains: ["dying-recovery-check", "flat-check"] } } }), true);
+  assert.equal(D.isRecoveryCard({ pf2e: { modifierName: "persistent", context: { type: "flat-check", domains: ["flat-check"] } } }), false);
+  assert.equal(D.isRecoveryCard(null), false);
+  assert.equal(D.dyingAtRoll(["self:condition:dying", "self:condition:dying:2"]), 2); assert.equal(D.dyingAtRoll([]), null);
+});
+t("dying: feats", () => {
+  assert.equal(D.sparedWounded(["numb-to-death", "bounce-back"], []), "numb"); assert.equal(D.sparedWounded(["numb-to-death", "bounce-back"], ["numb-to-death-used"]), "bounce");
+  assert.equal(D.sparedWounded(["bounce-back"], ["bounce-back-used"]), null); assert.equal(D.sparedWounded([], []), null);
+  assert.deepEqual(D.ferocity(["orc-ferocity"], [], { level: 3 }), { hours: 24, temp: null, rampaging: false });
+  assert.deepEqual(D.ferocity(["orc-ferocity", "incredible-ferocity", "undying-ferocity"], [], { level: 5, temp: 2 }), { hours: 1, temp: 5, rampaging: false });
+  assert.equal(D.ferocity(["orc-ferocity"], ["orc-ferocity-used"]), null); assert.equal(D.ferocity([], []), null);
+  const e = D.usedEffect("x-used", "X (used)", "i.webp", 1); assert.equal(e.system.slug, "x-used"); assert.deepEqual(e.system.duration, { value: 1, unit: "hours", sustained: false, expiry: "turn-start" });
+});
+t("dying: initiative and held items", () => {
+  assert.equal(D.initiativeBefore(15, [20, 10, 3]), 17.5); assert.equal(D.initiativeBefore(15, [10]), 16); assert.equal(D.initiativeBefore(15, [15, 12]), 16, "a tie isn't higher");
+  assert.deepEqual(D.heldItems([{ id: "a", held: true, type: "weapon", traits: [] }, { id: "b", held: true, type: "shield", traits: [] }, { id: "c", held: true, type: "weapon", traits: ["free-hand"] }, { id: "d", held: false, type: "weapon" }]), { drop: ["a"], stow: ["b", "c"] });
+});
+t("dying: card words", () => {
+  assert.equal(D.dyingWords({ kind: "knockout", name: "Bo", dying: 2, crit: true }), "Bo is knocked out: dying 2 (a critical).");
+  assert.equal(D.dyingWords({ kind: "knockout", name: "Bo", dying: 2, woundedFrom: 1, moved: "Goblin" }), "Bo is knocked out: dying 2, with wounded 1. Bo's initiative moves to just before Goblin.");
+  assert.equal(D.dyingWords({ kind: "knockout", name: "Bo", nonlethal: true }), "Bo is knocked out by nonlethal damage: unconscious at 0 HP, not dying.");
+  assert.equal(D.dyingWords({ kind: "knockout", name: "Bo", dying: 4, dead: true }), "Bo is knocked out and dies: dying 4 is the limit.");
+  assert.equal(D.dyingWords({ kind: "hurt", name: "Bo", from: 1, dying: 2 }), "Bo takes damage while dying: dying 1 → 2.");
+  assert.equal(D.dyingWords({ kind: "recovery", name: "Bo", outcome: "success", from: 1, stable: true, wounded: 1, woundedFrom: 0 }), "Bo's recovery check: success. No longer dying, still unconscious at 0 HP. Wounded 1.");
+  assert.equal(D.dyingWords({ kind: "recovery", name: "Bo", outcome: "failure", from: 1, dying: 2 }), "Bo's recovery check: failure. Dying 1 → 2.");
+  assert.equal(D.dyingWords({ kind: "healed", name: "Bo", hp: 6, from: 2, wounded: 1, woundedFrom: 1, spared: "numb" }), "Bo is back up at 6 HP: no longer dying. Numb to Death: no wounded (once a day).");
+  assert.equal(D.dyingWords({ kind: "turn", name: "Bo", dying: 2, dc: 12 }), "Bo is dying 2: a recovery check (DC 12) at the start of the turn.");
+});
+t("dying: the Workbench settings taken over", () => {
+  assert.ok(WORKBENCH_PARTS.dying.world.includes("autoGainDyingAtZeroHP") && WORKBENCH_PARTS.dying.world.includes("enableAutomaticMove"));
+  assert.ok(!WORKBENCH_PARTS.dying.world.includes("autoGainDyingIgnoresTargeting"));
+  assert.deepEqual(WORKBENCH_PARTS.dying.client, ["handleDyingRecoveryRoll"]);
+  assert.equal(offValue("addWoundedLevelForCharacters", "autoGainDyingAtZeroHP"), "no"); assert.equal(offValue("reaching0HPCharactersOnly", "enableAutomaticMove"), "noAutomation");
+  assert.equal(offValue("all", "handleDyingRecoveryRollAllow"), "none"); assert.equal(offValue(true, "giveWoundedWhenDyingRemoved"), false);
+  for (const [k, v] of [["enableAutomaticMove", "reaching0HPCharactersOnly"], ["handleDyingRecoveryRollAllow", "all"], ["autoRemoveDyingAtGreaterThanZeroHP", "removeForCharacters"]]) { assert.equal(isOn(v), true); assert.equal(isOn(offValue(v, k)), false); }
 });
 console.log(`unit: ${n} groups passed`);

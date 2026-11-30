@@ -8,6 +8,7 @@ import { afflictHooks, useAfflictQueue, renderAfflict, afflict, afflictionsOf, a
 import { saveFacts } from "./dclogic.mjs";
 import { turnHooks, useTurnQueue, reduceStunned, reduceFrightened, handleTurnCard, undoStun, stunReductionOf } from "./turns.mjs";
 import { syncWorkbench } from "./takeover.mjs";
+import { dyingHooks, useDyingQueue, knockout, hurt, healedUp, recovery, recoveryTurn, damageTaken, undoDying, dyingOf } from "./dying.mjs";
 import { dcHooks, useDcQueue, renderDcs, dcsOf, setDC, rollReduce, handleReduce, undoReduce, recordOf } from "./dcs.mjs";
 
 const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
@@ -19,6 +20,7 @@ useQueue(later);
 useDcQueue(later);
 useAfflictQueue(later);
 useTurnQueue(later);
+useDyingQueue(later);
 
 Hooks.once("init", () => {
   game.settings.register(ID, "flatChecks", { name: "Roll flat checks by themselves", hint: "For the party's and the GM's own actions: targeting a concealed, hidden or undetected creature, attacking while blinded or dazzled, casting while stupefied, a manipulate action while grabbed, an auditory action while deafened, and confused's recovery check on taking damage from an attack or spell. The check goes on its own card, with a Void for the GM.", scope: "world", config: true, type: Boolean, default: true });
@@ -29,13 +31,15 @@ Hooks.once("init", () => {
   game.settings.register(ID, "afflictions", { name: "Run poisons and diseases by themselves", hint: "A failed save against a poison or disease (its text's Saving Throw, Onset, Maximum Duration and Stages) puts it on as an affliction: each stage's conditions go on and its damage is applied, and when a stage's time is up (the world clock, or the creature's own turns in an encounter) the creature saves again: a creature a player owns gets a Save button, any other is rolled for it. The cards have an Undo for the GM.", scope: "world", config: true, type: Boolean, default: true });
   const sync = () => { syncWorkbench().catch(e => console.error(`${ID} | Workbench`, e)); };
   game.settings.register(ID, "turns", { name: "Run frightened, stunned and persistent damage at turn start and end", hint: "Stunned lowers the actions a creature regains at the start of its turn (and a card says how many); frightened goes down at the end of each of its turns (by 2 with Dwarven Doughtiness or Calm and Centered, never below PF2e Workbench's Minimum Frightened); the persistent damage PF2e rolls at a turn's end is applied and its recovery flat check rolled, and fast healing and regeneration are applied. For every creature, the Encounter Runner's monsters included.", scope: "world", config: true, type: Boolean, default: true, onChange: sync });
-  game.settings.register(ID, "replaceWorkbench", { name: "Take over PF2e Workbench's condition automation", hint: "While on, PF2e Workbench's settings for what this module does (stunned, frightened, persistent damage and healing) are switched off each time the world loads, in every browser, so the two never both act; the rest of Workbench is untouched. Turning this off (or one of this module's parts) puts Workbench's settings back as they were: do that before switching this module off or removing it, or nobody does those jobs.", scope: "world", config: true, type: Boolean, default: true, onChange: sync });
+  game.settings.register(ID, "dying", { name: "Run dying, wounded and unconscious by the rules", hint: "A character reduced to 0 HP is knocked out: dying 1 (2 on a critical hit or its own critical failure) plus its wounded value, or unconscious when the damage was nonlethal; it drops what it holds and its initiative moves to just before whoever dropped it. Damage while dying raises it; a recovery check at the start of each of its turns (a button for the player, rolled for the GM's characters) moves it; dying 4 less doomed is death. Back up at 1 HP or more ends dying and unconscious, losing dying gives wounded, and Treat Wounds ends wounded. Orc Ferocity, Numb to Death and Bounce Back are used once a day. Each change gets a card with the GM's Undo.", scope: "world", config: true, type: Boolean, default: true, onChange: sync });
+  game.settings.register(ID, "replaceWorkbench", { name: "Take over PF2e Workbench's condition automation", hint: "While on, PF2e Workbench's settings for what this module does (stunned, frightened, persistent damage and healing, dying, wounded and unconscious) are switched off each time the world loads, in every browser, so the two never both act; the rest of Workbench is untouched. Turning this off (or one of this module's parts) puts Workbench's settings back as they were: do that before switching this module off or removing it, or nobody does those jobs.", scope: "world", config: true, type: Boolean, default: true, onChange: sync });
   game.settings.register(ID, "workbenchWas", { scope: "world", config: false, type: Object, default: {} });
   game.settings.register(ID, "workbenchWasClient", { scope: "client", config: false, type: Object, default: {} });
   dcHooks();
   timerHooks();
   afflictHooks();
   turnHooks();
+  dyingHooks();
 });
 
 Hooks.on("preCreateChatMessage", (message, data, options, userId) => {
@@ -71,6 +75,13 @@ Hooks.once("ready", () => {
     reduceStunned: async c => later(() => reduceStunned(c)), reduceFrightened: async c => later(() => reduceFrightened(c)),
     handleTurnCard: async id => { const m = game.messages.get(id); return m ? later(() => handleTurnCard(m)) : null; },
     undoStun: async id => undoStun(game.messages.get(id)), syncWorkbench,
+    /** Dying, wounded and unconscious (0.8.0): a creature's state, and each job by hand (for tests): knocked out, hurt while dying, back
+        up, a recovery card or a damage-taken card by id, the recovery prompt at a combatant's turn start, and the GM's Undo of a card. */
+    dyingOf,
+    knockout: async (actor, facts = {}) => later(() => knockout(actor, { dropped: true, ...facts })), hurt: async (actor, facts = {}) => later(() => hurt(actor, facts)),
+    healedUp: async actor => later(() => healedUp(actor)), recovery: async id => { const m = game.messages.get(id); return m ? later(() => recovery(m)) : null; },
+    damageTaken: async id => { const m = game.messages.get(id); return m ? later(() => damageTaken(m)) : null; }, recoveryTurn: async c => later(() => recoveryTurn(c)),
+    undoDying: async id => { const m = game.messages.get(id); return m ? later(() => undoDying(m)) : null; },
     applyEffect, effectsFrom, ownedElsewhere,
     /** Act on a cast card again by id (for tests): only on the active GM's page. */
     handleCast: async id => { const m = game.messages.get(id); if (!m || !isActiveGM()) return null; return later(() => handleCast(m)).then(() => m.flags?.[ID]?.buff ?? null); },

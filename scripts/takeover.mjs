@@ -43,7 +43,7 @@ async function syncNow() {
         const now = get(key);
         if (take && isOn(now)) {
           if (!(key in was)) was[key] = now;
-          await game.settings.set(WORKBENCH, key, offValue(now)); out.off.push(key);
+          await game.settings.set(WORKBENCH, key, offValue(now, key)); out.off.push(key);
           if (scope === "world") worldChanged = true; else clientChanged = true;
         } else if (!take && key in was) {
           if (!isOn(now)) { await game.settings.set(WORKBENCH, key, was[key]); out.back.push(key); }

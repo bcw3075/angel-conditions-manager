@@ -13,10 +13,20 @@ export const WORKBENCH_PARTS = {
     world: ["autoReduceStunned", "applyPersistentDamage", "applyPersistentDamageRecoveryRoll", "applyPersistentHealing"],
     client: ["decreaseFrightenedConditionEachTurn"],
   },
+  /* 0.8.0: dying, wounded and unconscious. Left on: autoGainDyingIgnoresTargeting (only how Workbench's own dying reads cards) */
+  dying: {
+    world: ["autoGainDyingAtZeroHP", "autoGainDyingAtZeroHPIfCriticallyHitOneMore", "autoGainDyingIfTakingDamageWhenAlreadyDying", "nonLethalIsNotLethal",
+      "autoRemoveDyingAtGreaterThanZeroHP", "autoRemoveUnconsciousAtGreaterThanZeroHP", "giveWoundedWhenDyingRemoved", "giveUnconsciousIfDyingRemovedAt0HP",
+      "dropHeldItemsOnBecomingUnconscious", "enableAutomaticMove", "handleDyingRecoveryRollAllow"],
+    client: ["handleDyingRecoveryRoll"],
+  },
 };
 
-/** The value a setting is switched to so its job stops (all of R6's are booleans). */
-export const offValue = current => typeof current === "boolean" ? false : current;
+/** The "off" choice of Workbench's string settings that don't use "no" (0.8.0). */
+const OFF_CHOICE = { enableAutomaticMove: "noAutomation", handleDyingRecoveryRollAllow: "none" };
+
+/** The value a setting is switched to so its job stops: false for a switch, the setting's own "off" choice for a list ("no" for most). */
+export const offValue = (current, key) => typeof current === "boolean" ? false : typeof current === "string" ? OFF_CHOICE[key] ?? "no" : current;
 /** Whether a Workbench setting's value means its job runs. */
 export const isOn = v => v === true || (typeof v === "string" && v !== "" && v !== "none" && !v.startsWith("no"));
 

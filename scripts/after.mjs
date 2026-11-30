@@ -4,6 +4,7 @@
    Treat Poison's and Treat Disease's bonus. Guidance's and Shield's own cooldowns on a cast are in buffs.mjs. */
 import { ID, restoreCopies } from "./effect.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
+import { treatWoundsEnds, putWoundedBack } from "./dying.mjs";
 import { FX, afterKind, shieldBlocked, medicineDuration, demoralizeFrightened, treatBonus, frightenedImmunity, degreeOf, afterWords } from "./afterlogic.mjs";
 
 const sourceOf = e => e?._stats?.compendiumSource ?? e?.flags?.core?.sourceId ?? e?.sourceId ?? null;
@@ -99,6 +100,11 @@ async function medicine(message, rows, { healer, healerToken, bm, patients, degr
       : { uuid: FX.treatWounds, name: "Treat Wounds", giver: healer, giverToken: healerToken, duration };
     let r; try { r = await putAfter(actor, spec, message.id); } catch (e) { console.error(`${ID} | after`, e); r = { state: "error" }; }
     rows.push(row(t, actor, { state: r.state, what: bm ? "battle-medicine" : "treat-wounds", by, duration, effect: r.effect?.id ?? null }));
+    /* 0.8.0: wounded ends when Treat Wounds restores HP (a success or better; not Battle Medicine) */
+    if (!bm && degree >= 2 && r.state !== "before") {
+      let w = null; try { w = await treatWoundsEnds(actor); } catch (e) { console.error(`${ID} | wounded`, e); }
+      if (w) rows.push(row(t, actor, { state: "wounded", what: "treat-wounds", woundedFrom: w }));
+    }
   }
 }
 
@@ -227,6 +233,7 @@ async function undoRows(rows) {
     if (made) await actor.deleteEmbeddedDocuments("Item", [r.effect]);
     if (made && r.old?.length) await restoreCopies(actor, r.old).catch(e => console.warn(`${ID} | undo`, e));
     if (r.removed?.length && !(actor.itemTypes?.effect ?? []).some(e => sourceOf(e) === FX.shieldSpell)) await restoreCopies(actor, r.removed).catch(e => console.warn(`${ID} | undo`, e));
+    if (r.state === "wounded" && r.woundedFrom) await putWoundedBack(actor, r.woundedFrom).catch(e => console.warn(`${ID} | undo`, e));
     if (r.frightened) {
       const cond = actor.getCondition?.("frightened"), now = Number(cond?.value ?? 0) || 0;
       if (now === r.frightened) {
