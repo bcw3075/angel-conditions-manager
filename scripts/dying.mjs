@@ -227,6 +227,8 @@ export async function healedUp(actor) {
   const dying = valueOf(actor, "dying"), unc = actor.getCondition?.("unconscious");
   if (!dying && !(unc && !unc.isLocked)) return null;
   const token = tokenOf(actor), combatant = combatantOf(actor, token), snap = snapshot(actor, combatant);
+  /* dead is dead (Player Core: healing doesn't bring back the dead): HP raised on a dead character is the GM's to settle (seen live in 0.8.0) */
+  if (snap.dead || dying >= maxOf(actor)) return null;
   /* review 20: its Undo takes back only the wounded it gave (dying stays off at positive HP) */
   snap.dying = 0; snap.unconscious = false;
   return hushed(actor, async () => {
