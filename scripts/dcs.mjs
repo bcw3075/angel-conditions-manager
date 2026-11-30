@@ -103,28 +103,30 @@ function recipients(actor, token) {
 }
 
 /** The module's small card about a condition. kind: remembered, nodc, remind, retry. */
-export async function postCard(kind, item) {
+export async function postCard(kind, item, { auto = false } = {}) {
   const actor = item.actor, token = tokenOfActor(actor);
-  if (!actor || runnerPlays(token)) return null;   /* the Runner plays it: its packet reads the DC instead (api.dcsOf) */
+  /* the Runner plays it: its packet reads the DC instead (api.dcsOf); a save the rules roll by themselves (auto) is still ours (0.9.0) */
+  if (!actor || (!auto && runnerPlays(token))) return null;
   const rec = recordOf(item) ?? {};
   const r = { name: token?.name ?? actor.name, slug: item.slug, value: item.value, dc: rec.dc, stat: rec.stat, source: rec.source, how: rec.how };
   return ChatMessage.implementation.create({
     speaker: ChatMessage.implementation.getSpeaker({ token: token?.document ?? token, actor }),
     content: `<p>${foundry.utils.escapeHTML?.(dcCardWords(kind, r, { showDC: false })) ?? dcCardWords(kind, r, { showDC: false })}</p>`,
-    whisper: rec.hidden ? game.users.filter(u => u.isGM).map(u => u.id) : recipients(actor, token),   /* the GM hid it from players (0.5.0 tool) */
-    flags: { [ID]: { handled: true, dcCard: { kind, actor: actor.uuid, item: item.id, slug: item.slug, at: Date.now() } } },
+    whisper: rec.hidden || auto ? game.users.filter(u => u.isGM).map(u => u.id) : recipients(actor, token),   /* the GM hid it from players (0.5.0 tool); a save rolled for the GM is hers (0.9.0) */
+    flags: { [ID]: { handled: true, dcCard: { kind, actor: actor.uuid, item: item.id, slug: item.slug, at: Date.now(), ...(auto ? { auto: true } : {}) } } },
   });
 }
 
 /** Roll a Retch (how "retch") or a new save ("end" / "reduce") against a condition's remembered DC, on the clicking page. The
     active GM's page reads the result card and changes the condition. */
-export async function rollReduce(actor, item, how = null, card = null) {
+export async function rollReduce(actor, item, how = null, card = null, { auto = false } = {}) {
   const rec = recordOf(item); if (!actor || !item || !rec?.dc) return null;
   how = how ?? rec.how ?? (item.slug === RETCH.slug ? "retch" : null); if (!how) return null;
   if (how !== "retch" && !card) return null;   /* review 1: a new save only from its turn-end card */
   const stat = how === "retch" ? RETCH.stat : rec.stat || "fortitude";
   const save = actor.saves?.[stat]; if (!save) { ui.notifications?.warn(`${actor.name} has no ${stat} save.`); return null; }
-  return save.roll({ dc: { value: rec.dc }, extraRollOptions: [`acm:reduce:${item.slug}:${item.id}:${how}${card ? `:${card}` : ""}`, ...(how === "retch" ? ["action:retch"] : [])] });
+  return save.roll({ dc: { value: rec.dc }, extraRollOptions: [`acm:reduce:${item.slug}:${item.id}:${how}${card ? `:${card}` : ""}`, ...(how === "retch" ? ["action:retch"] : [])],
+    ...(auto ? { skipDialog: true, messageMode: "gm" } : {}) });   /* 0.9.0: rolled for the GM, privately (traps: messageMode, not rollMode) */
 }
 
 /** Is this the latest turn-end card for that condition, and still unused (or used by the roll a reroll replaces)? */
@@ -281,7 +283,13 @@ export async function onTurn(combatant, when) {
   for (const c of actor.itemTypes?.condition ?? []) {
     const rec = recordOf(c); if (!rec?.dc) continue;
     if (when === "start" && rec.how === "retch") await postCard("remind", c);
-    if (when === "end" && ["end", "reduce", "duration"].includes(rec.how)) await postCard("retry", c);
+    if (when === "end" && ["end", "reduce", "duration"].includes(rec.how)) {
+      /* 0.9.0 (cm-7): the rules roll this save with no choice in it, so a creature no player owns (the GM's or the Runner's) gets it rolled
+         here; a player's creature keeps its Save button */
+      if (actor.hasPlayerOwner) await postCard("retry", c);
+      else if (actor.isDead || combatant.isDefeated || combatant.defeated) continue;   /* review 0.9.0: a dead monster rolls nothing */
+      else { const m = await postCard("retry", c, { auto: true }); if (m) await rollReduce(actor, c, rec.how, m.id, { auto: true }); }
+    }
   }
 }
 
@@ -370,11 +378,12 @@ export function renderDcs(message, html) {
     content.replaceChildren();
     const p = document.createElement("p"); p.style.margin = "0";
     p.textContent = !item ? `${r.name} is no longer ${conditionName(card.slug).toLowerCase()}.` : card.kind === "nodc" && rec.dc ? dcCardWords("remembered", r, { showDC: showDC() }) : dcCardWords(card.kind, r, { showDC: showDC() });
+    if (item && card.auto) p.textContent += " Rolled by itself for the GM.";   /* 0.9.0 */
     content.append(p);
     if (!item || !actor) return;
     const mine = game.user.isGM || actor.isOwner;
     if (mine && rec.dc && rec.how === "retch") content.append(button("Retch", `${dcWords(rec, showDC())} (1 action)`, () => rollReduce(actor, item, "retch")));
-    if (mine && rec.dc && card.kind === "retry" && ["end", "reduce", "duration"].includes(rec.how) && retryOpen(message.id, item)) content.append(button("Save", `A new ${dcWords(rec, showDC())}`, () => rollReduce(actor, item, rec.how, message.id)));
+    if (mine && rec.dc && card.kind === "retry" && !card.auto && ["end", "reduce", "duration"].includes(rec.how) && retryOpen(message.id, item)) content.append(button("Save", `A new ${dcWords(rec, showDC())}`, () => rollReduce(actor, item, rec.how, message.id)));
     if (game.user.isGM) content.append(button(rec.dc ? "Change DC" : "Set DC", "The GM sets the DC", () => askDC(item)));
     return;
   }

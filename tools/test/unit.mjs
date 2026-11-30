@@ -12,6 +12,10 @@ import { readFileSync, readdirSync } from "node:fs";
 
 let n = 0; const t = (name, f) => { f(); n++; };
 
+/* 0.9.0 review: every script must at least parse (the unit tests import only the pure logic; a quote slip in main.mjs once broke the whole module) */
+import { execFileSync } from "node:child_process";
+t("every script parses", () => { for (const f of readdirSync(new URL("../../scripts/", import.meta.url))) if (f.endsWith(".mjs")) execFileSync(process.execPath, ["--check", new URL(`../../scripts/${f}`, import.meta.url).pathname]); });
+
 const shieldText = '<p>... @UUID[Compendium.pf2e.spell-effects.Item.Jemq5UknGdMO7b73]{Spell Effect: Shield} ... @UUID[Compendium.pf2e.spell-effects.Item.QF6RDlCoTvkVHRo4]{Effect: Shield Immunity} @UUID[Compendium.pf2e.spell-effects.Item.Jemq5UknGdMO7b73]{Spell Effect: Shield}</p>';
 t("links: only Spell Effect labels, once each", () => {
   assert.deepEqual(spellEffectLinks(shieldText), [{ uuid: "Compendium.pf2e.spell-effects.Item.Jemq5UknGdMO7b73", name: "Spell Effect: Shield" }]);
@@ -473,6 +477,17 @@ t("turns: the Workbench settings taken over", () => {
 });
 t("dying: who goes dying, and what a hit says", () => {
   assert.equal(D.goesDying("character"), true); assert.equal(D.goesDying("familiar"), true); assert.equal(D.goesDying("npc"), false);
+  /* 0.9.0 (cm-7): a creature the GM marked gets the dying rules; any other dies, or is knocked out by nonlethal damage */
+  assert.equal(D.goesDying("npc", { marked: true }), true); assert.equal(D.goesDying("npc", { marked: false }), false);
+  assert.equal(D.enemyAtZero({}), "dies"); assert.equal(D.enemyAtZero({ undead: true }), "destroyed"); assert.equal(D.enemyAtZero({ construct: true }), "destroyed");
+  assert.equal(D.enemyAtZero({ nonlethal: true }), "ko"); assert.equal(D.enemyAtZero({ nonlethal: true, unconscious: true }), null);
+  assert.equal(D.enemyAtZero({ dead: true }), null); assert.equal(D.enemyAtZero({ unconscious: true }), "dies");   /* knocked out, then a lethal blow */
+  assert.equal(D.enemyAtZero({ nonlethal: true, undead: true }), "ko");
+  assert.equal(D.dyingWords({ kind: "enemy", name: "Goblin", how: "dies" }), "Goblin is reduced to 0 HP and dies.");
+  assert.equal(D.dyingWords({ kind: "enemy", name: "Zombie", how: "destroyed" }), "Zombie is reduced to 0 HP and is destroyed.");
+  assert.match(D.dyingWords({ kind: "enemy", name: "Goblin", how: "ko" }), /^Goblin is knocked out by nonlethal damage: unconscious at 0 HP, not dying\. Goblin comes to at 1 HP after 10 minutes or more/);
+  assert.equal(D.dyingWords({ kind: "woke", name: "Bo" }), "Bo takes damage and wakes up: no longer unconscious.");
+  assert.equal(D.dyingWords({ kind: "woke", name: "Bo", healed: true }), "Bo is healed and wakes up: no longer unconscious.");
   assert.deepEqual(D.hitFacts(["check:outcome:critical-success", "item:trait:agile"]), { crit: true, nonlethal: false });
   assert.deepEqual(D.hitFacts(["check:outcome:critical-failure"]), { crit: true, nonlethal: false }, "its own critical failure");
   assert.deepEqual(D.hitFacts(["item:trait:nonlethal"]), { crit: false, nonlethal: true }); assert.deepEqual(D.hitFacts(["nonlethal"]), { crit: false, nonlethal: true });

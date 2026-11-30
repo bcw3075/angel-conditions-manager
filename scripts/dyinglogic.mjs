@@ -8,7 +8,17 @@
 /** The creatures that go dying at 0 HP: player characters and their companions (as PF2e Workbench's "for characters" choice, which
     Rhea's worlds use). Any other creature (an NPC) dies at 0 unless the GM says otherwise: left to the GM, PF2e's "dead at zero" and the
     Encounter Runner. */
-export const goesDying = type => type === "character" || type === "familiar";
+export const goesDying = (type, { marked = false } = {}) => type === "character" || type === "familiar" || !!marked;
+
+/** Any other creature at 0 HP (0.9.0, cm-7; Player Core, Getting Knocked Out): it dies, or is destroyed when it is undead or a construct,
+    unless the damage was nonlethal: then it is knocked out, unconscious at 0 HP for 10 minutes or more (no dying). The GM can give a
+    significant creature the dying rules instead ("Knocked out instead" on the card). Answers "ko", "destroyed", "dies", or null when
+    nothing changes (already dead, or already knocked out and the damage was nonlethal). */
+export function enemyAtZero({ nonlethal = false, undead = false, construct = false, dead = false, unconscious = false } = {}) {
+  if (dead) return null;
+  if (nonlethal) return unconscious ? null : "ko";
+  return undead || construct ? "destroyed" : "dies";
+}
 
 /** What a damage-taken card's roll options say about the hit: crit (an attacker's critical hit, or the creature's own critical failure),
     nonlethal (the attack or effect was nonlethal). */
@@ -155,6 +165,11 @@ export function dyingWords(e) {
       return `${n} uses Orc Ferocity: stays at 1 HP instead of dropping${e.temp ? `, with ${e.temp} temporary HP` : ""}.${w}${e.rampaging ? ` Rampaging Ferocity: ${n} can Strike as part of it.` : ""}`;
     case "dropped":
       return e.items ? `${n} falls unconscious and drops ${e.items}.${e.kept ? ` ${e.kept} stays strapped on.` : ""}` : `${n} falls unconscious.${e.kept ? ` ${e.kept} stays strapped on.` : ""}`;
+    case "enemy":
+      if (e.how === "ko") return `${n} is knocked out by nonlethal damage: unconscious at 0 HP, not dying. ${n} comes to at 1 HP after 10 minutes or more (the GM says when), or when healed.`;
+      return `${n} is reduced to 0 HP and ${e.how === "destroyed" ? "is destroyed" : "dies"}${e.instant ? ` (${e.instant})` : ""}.`;
+    case "woke":
+      return e.healed ? `${n} is healed and wakes up: no longer unconscious.` : `${n} takes damage and wakes up: no longer unconscious.`;
     case "treat":
       return `${n}'s wounded ${e.woundedFrom} ends: Treat Wounds restored HP.`;
     case "turn":

@@ -7,13 +7,36 @@
 import { ID } from "./effect.mjs";
 import { takingOver, workbenchDoes } from "./takeover.mjs";
 import { goesDying, hitFacts, hpChange, damageWords, knockOut, hurtWhileDying, afterRecovery, isRecoveryCard, dyingAtRoll, FEATS, USED, usedEffect,
-  sparedWounded, ferocity, initiativeBefore, heldItems, dyingWords } from "./dyinglogic.mjs";
+  sparedWounded, ferocity, initiativeBefore, heldItems, dyingWords, enemyAtZero } from "./dyinglogic.mjs";
 
 const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 let later = job => job();
 export const useDyingQueue = q => { later = q; };
 const REROLL_WITHIN = 300000;   /* a hero point's reroll replaces the creature's latest recovery result within 5 minutes */
 const on = () => takingOver("dying");
+
+/* ---------- who gets the dying rules (0.9.0, cm-7) ---------- */
+/** The flag the GM's "Knocked out instead" sets on a creature: it gets the dying rules from then on (a significant creature). */
+const MARK = "dyingRules";
+/** Characters and familiars, and any creature the GM gave the dying rules. */
+export const usesDying = actor => !!actor && goesDying(actor.type, { marked: actor.flags?.[ID]?.[MARK] === true });
+const isUndead = actor => actor?.modeOfBeing === "undead" || !!actor?.traits?.has?.("undead");
+const isConstruct = actor => !!actor?.traits?.has?.("construct");
+const EB = "lythara-encounter-builder";
+/** The Encounter Runner wakes its own sleeping monsters on harm (its wakeOnHarm: an NPC no player owns, in a started fight, while Encounter
+    Builder is on): those are left to it, so the two never both wake one (the Runner keeps its own record of who woke). */
+function runnerWakes(actor) {
+  if (!game.modules.get(EB)?.active || !actor?.isOfType?.("npc") || actor.hasPlayerOwner) return false;
+  /* review 0.9.0: the Runner's page must be online (its wakeOnHarm runs only there) */
+  let name = null; try { name = game.settings.get(EB, "runner"); } catch { return false; }
+  if (!game.users?.getName?.(name)?.active) return false;
+  return (game.combats ?? []).some(c => c.started && c.combatants.some(x => x.token?.actor === actor));
+}
+/** Asleep or knocked out with HP left (an unconscious that dying didn't give), and nobody else wakes it. */
+function canWake(actor) {
+  const unc = actor?.getCondition?.("unconscious");
+  return !!unc && !unc.isLocked && hpOf(actor) > 0 && !valueOf(actor, "dying") && !runnerWakes(actor);
+}
 
 /* ---------- our own changes ---------- */
 /* The creatures this page is changing right now: our own hooks (HP, dying removed, unconscious made) leave them alone, so taking dying off
@@ -54,6 +77,9 @@ async function setUnconscious(actor, wanted) {
 /** Dead: dying at its limit, and the defeated mark (in a fight) or the dead status (outside one). */
 async function die(actor, combatant) {
   await setValue(actor, "dying", maxOf(actor));
+  await markDead(actor, combatant);
+}
+async function markDead(actor, combatant) {
   if (combatant) { if (!combatant.isDefeated && !combatant.defeated) await combatant.toggleDefeated({ to: true }); }
   else if (!actor.statuses?.has?.("dead")) await actor.toggleStatusEffect?.("dead", { active: true, overlay: true });
 }
@@ -68,7 +94,7 @@ function snapshot(actor, combatant = combatantOf(actor)) {
 async function restore(actor, s, { keepHp = false } = {}) {
   if (!s) return;
   await hushed(actor, async () => {
-    if (!keepHp && hpOf(actor) !== s.hp || Number(actor.system?.attributes?.hp?.temp ?? 0) !== s.temp) await actor.update({ "system.attributes.hp.value": s.hp, "system.attributes.hp.temp": s.temp });
+    if (!keepHp && (hpOf(actor) !== s.hp || Number(actor.system?.attributes?.hp?.temp ?? 0) !== s.temp)) await actor.update({ "system.attributes.hp.value": s.hp, "system.attributes.hp.temp": s.temp });
     await setValue(actor, "dying", s.dying);
     await setValue(actor, "wounded", s.wounded);
     if (!s.dying) await setUnconscious(actor, s.unconscious);
@@ -211,6 +237,42 @@ export async function knockout(actor, facts = {}) {
   });
 }
 
+/** Any other creature at 0 HP (0.9.0, cm-7): it dies (destroyed, for undead and constructs), or a nonlethal blow knocks it out unconscious
+    at 0 HP. The card has the GM's Undo and "Knocked out instead" (the dying rules for a significant creature). */
+export async function enemyDown(actor, facts = {}) {
+  if (!actor?.isOfType?.("creature") || usesDying(actor) || hpOf(actor) > 0) return null;
+  const token = tokenOf(actor), combatant = combatantOf(actor, token), snap = snapshot(actor, combatant);
+  const how = enemyAtZero({ nonlethal: !!facts.nonlethal && !facts.instant, undead: isUndead(actor), construct: isConstruct(actor), dead: snap.dead || snap.defeated, unconscious: snap.unconscious });
+  if (!how) return null;
+  return hushed(actor, async () => {
+    if (how === "ko") await setUnconscious(actor, true);
+    else await markDead(actor, combatant);
+    return card(actor, token, { kind: "enemy", how, instant: facts.instant ?? null }, { snap, facts, combatant });
+  });
+}
+
+/** The GM's "Knocked out instead" on an enemy's card: what the card did is put back, the creature gets the dying rules from now on, and
+    it is knocked out by them (dying 1, 2 on a critical, and the initiative move). */
+export async function knockedOutInstead(message) {
+  const d = message?.flags?.[ID]?.dyingCard; if (!d || d.kind !== "enemy" || d.undone || !game.user.isGM) return false;
+  if (!await undoDying(message)) return false;
+  const doc = await fromUuid(d.actor).catch(() => null), actor = doc?.actor ?? doc; if (!actor) return false;
+  await hushed(actor, () => actor.setFlag(ID, MARK, true));
+  await knockout(actor, { ...(d.facts ?? {}), dropped: d.facts?.dropped !== false });
+  return true;
+}
+
+/** Waking (Player Core, Unconscious): damage that leaves it above 0 HP, or healing, wakes a creature that is asleep or knocked out with HP
+    left. A card with the GM's Undo. */
+async function wake(actor, { healed = false } = {}) {
+  if (!canWake(actor)) return null;
+  const token = tokenOf(actor), combatant = combatantOf(actor, token), snap = snapshot(actor, combatant);
+  return hushed(actor, async () => {
+    await setUnconscious(actor, false);
+    return card(actor, token, { kind: "woke", healed }, { snap, combatant });
+  });
+}
+
 /** Damage while dying: +1, +2 on a critical; the limit is death. */
 export async function hurt(actor, facts = {}) {
   const from = valueOf(actor, "dying"); if (!from) return null;
@@ -292,7 +354,7 @@ export async function recovery(message) {
 export async function recoveryTurn(combatant) {
   if (!isActiveGM() || !on() || workbenchDoes("handleDyingRecoveryRollAllow")) return null;
   const actor = combatant?.actor, dying = valueOf(actor, "dying");
-  if (!actor || !dying || !goesDying(actor.type) || dying >= maxOf(actor) || combatant.isDefeated || combatant.defeated) return null;
+  if (!actor || !dying || !usesDying(actor) || dying >= maxOf(actor) || combatant.isDefeated || combatant.defeated) return null;
   const token = combatant.token ?? tokenOf(actor), dc = (Number(actor.system?.attributes?.dying?.recoveryDC) || 10) + dying;
   if (!actor.hasPlayerOwner) { await actor.rollRecovery?.(); return { rolled: true }; }
   const text = dyingWords({ kind: "turn", name: token?.name ?? actor.name, dying, dc });
@@ -313,16 +375,29 @@ export async function damageTaken(message, hpAt = null) {
   const now = Number.isFinite(hpAt) ? hpAt : hpOf(actor);
   if (healing) {
     const was = change != null ? now + change : null;
+    /* 0.9.0: healing wakes a creature asleep or knocked out with HP left */
+    if (was != null && was > 0 && now > was && canWake(actor)) { await message.update({ [`flags.${ID}.dyingApplied`]: "woke" }); return wake(actor, { healed: true }); }
     if (was == null || was > 0 || now <= 0 || workbenchDoes("autoRemoveDyingAtGreaterThanZeroHP")) return null;
     await message.update({ [`flags.${ID}.dyingApplied`]: "healed" });
     return healedUp(actor);
   }
-  if (!goesDying(actor.type) || now > 0 || hpOf(actor) > 0) return null;
   const flat = foundry.utils.flattenObject(game.i18n.translations?.PF2E?.Actor?.ApplyDamage ?? {});
   const kind = damageWords(message.content, { none: [flat.TakesNoDamage, flat.ShieldAbsorbsAll, flat.StartsTakingDamage], instant: Object.entries(flat).filter(([k]) => k.startsWith("InstantDeath.")).map(([, v]) => v) });
   if (kind === "none") return null;
+  /* 0.9.0: damage that leaves it above 0 HP wakes a creature asleep or knocked out with HP left */
+  if (now > 0 || hpOf(actor) > 0) {
+    if (now > 0 && canWake(actor)) { await message.update({ [`flags.${ID}.dyingApplied`]: "woke" }); return wake(actor); }
+    return null;
+  }
   const was = change != null ? now + change : now;
   const facts = { ...hitFacts(ctx.options), instant: kind === "instant" ? "PF2e's instant death" : null, origin: message.flags?.pf2e?.origin?.actor ?? null };
+  /* 0.9.0 (cm-7): any other creature dies at 0 HP, or is knocked out by a nonlethal blow */
+  if (!usesDying(actor)) {
+    if (!actor.isOfType?.("creature")) return null;
+    facts.dropped = was > 0;   /* review 0.9.0: "Knocked out instead" moves the initiative only for a creature dropped from above 0 */
+    await message.update({ [`flags.${ID}.dyingApplied`]: "enemy" });
+    return enemyDown(actor, facts);
+  }
   if (was > 0 || !valueOf(actor, "dying")) {
     if (workbenchDoes("autoGainDyingAtZeroHP")) return null;
     if (was <= 0 && facts.nonlethal && actor.hasCondition?.("unconscious")) return null;   /* already out cold at 0 HP: nonlethal damage changes nothing */
@@ -338,7 +413,8 @@ export async function damageTaken(message, hpAt = null) {
 /** An HP change that wasn't PF2e's applyDamage (the sheet, a module's update): dropping to 0 knocks out, rising above 0 brings back up. */
 async function hpChanged(actor, was) {
   const now = hpOf(actor);
-  if (was > 0 && now <= 0 && goesDying(actor.type) && !valueOf(actor, "dying") && !workbenchDoes("autoGainDyingAtZeroHP")) return knockout(actor, { dropped: true });
+  if (was > 0 && now <= 0 && usesDying(actor) && !valueOf(actor, "dying") && !workbenchDoes("autoGainDyingAtZeroHP")) return knockout(actor, { dropped: true });
+  if (was > 0 && now <= 0 && !usesDying(actor) && actor.isOfType?.("creature")) return enemyDown(actor, { dropped: true });   /* 0.9.0: an HP edit to 0 on a monster */
   if (was <= 0 && now > 0 && !workbenchDoes("autoRemoveDyingAtGreaterThanZeroHP")) return healedUp(actor);
   return null;
 }
@@ -356,7 +432,7 @@ export async function undoDying(message, { keepHp = false } = {}) {
   await message.update({ [`flags.${ID}.dyingCard.undone`]: true });
   const doc = await fromUuid(d.actor).catch(() => null), actor = doc?.actor ?? doc; if (!actor) return false;
   if (d.items?.length) await hushed(actor, () => putHeldBack(actor, d.items));
-  if (d.snap) await restore(actor, d.snap, { keepHp });
+  if (d.snap) await restore(actor, d.snap, { keepHp: keepHp || d.kind === "woke" });   /* waking changed no HP: later damage stays */
   for (const id of d.made ?? []) if (actor.items.get(id)) await hushed(actor, () => actor.deleteEmbeddedDocuments("Item", [id])).catch(() => {});
   if (actor.flags?.[ID]?.lastRecovery?.result === message.id) await actor.update({ [`flags.${ID}.lastRecovery.replaced`]: true }).catch(() => {});
   if (d.kind === "ferocity") await knockout(actor, { ...(d.facts ?? {}), noFerocity: true }).catch(e => console.error(`${ID} | ferocity undo`, e));
@@ -378,7 +454,10 @@ export function renderDying(message, html) {
   };
   if (d) {
     if (d.undone) { const p = document.createElement("p"); p.style.margin = "2px 0"; p.textContent = d.rerolled ? "Replaced by a hero point's reroll." : "Undone by the GM."; box.append(p); }
-    else if (game.user.isGM && (d.snap || d.items?.length)) box.append(button("Undo", "Put back what this changed", () => askUndo(message)));
+    else if (game.user.isGM && (d.snap || d.items?.length)) {
+      box.append(button("Undo", "Put back what this changed", () => askUndo(message)));
+      if (d.kind === "enemy") box.append(button("Knocked out instead", "A significant creature: it gets the dying rules (from now on) and is knocked out by them", () => askInstead(message)));
+    }
     else return;
   } else {
     if (t.rolled) return;
@@ -392,6 +471,11 @@ export function renderDying(message, html) {
 async function askUndo(message) {
   if (isActiveGM()) return later(() => undoDying(message));
   return message.update({ [`flags.${ID}.dyingCard.ask`]: game.user.id });
+}
+
+async function askInstead(message) {
+  if (isActiveGM()) return later(() => knockedOutInstead(message));
+  return message.update({ [`flags.${ID}.dyingCard.insteadAsk`]: game.user.id });
 }
 
 /* ---------- hooks ---------- */
@@ -417,6 +501,7 @@ export function dyingHooks() {
     if (isRecoveryCard(message.flags) && !message.flags?.[ID]?.handled && !workbenchDoes("handleDyingRecoveryRollAllow")) later(() => recovery(message));
   });
   Hooks.on("updateChatMessage", (message, changes) => {
+    if (isActiveGM() && foundry.utils.hasProperty(changes, `flags.${ID}.dyingCard.insteadAsk`) && message.flags?.[ID]?.dyingCard?.insteadAsk && !message.flags[ID].dyingCard.undone) { later(() => knockedOutInstead(message)); return; }
     if (!isActiveGM() || !foundry.utils.hasProperty(changes, `flags.${ID}.dyingCard.ask`)) return;
     if (message.flags?.[ID]?.dyingCard?.ask && !message.flags[ID].dyingCard.undone) later(() => undoDying(message));
   });
