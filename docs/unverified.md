@@ -12,3 +12,4 @@ The gate counts the open ones; above the limit in `.modtools.json` a release mus
 - (u-5) [0.4.0] open: The new-save rule is read from the whole source text: Paralyze's turn-end save is offered after a failure too, though only its critical failure allows it
 - (u-6) [0.6.1] open: A hero point's reroll of Treat Wounds, Treat Poison or Treat Disease (0.6.1): only Demoralize's reroll was seen live; the others share the path
 - (u-7) [0.7.0] verified 2026-11-30 in 0.7.0: whether a scripted game.settings.set of PF2e Workbench's requiresReload settings asks each page for a reload: no reload question on Angel's or Test Player's page; Workbench's handlers read the setting live
+- (u-8) [0.8.0] open: A creature's own critical failure on a basic save, when Toolbelt's Target Helper applies the damage: whether check:outcome:critical-failure reaches the damage-taken card's options (dying 2 by the rules); not tested in 0.8.0
