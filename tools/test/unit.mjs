@@ -8,6 +8,7 @@ import { UNITS, NOT_TIMED, counted, cleanDuration, timeLeft, endsWords, duration
 import { damageWords, parseDuration, secondsOf, stageConditions, stageDamage, parseAffliction, isAfflictionItem, initialStage, exposeAgain, stageAfterSave, stageWords, afflictWords, nextDue } from "../../scripts/afflictlogic.mjs";
 import { WORKBENCH_PARTS, offValue, isOn, frightenedDrop, stunPlan, stunFlag, stunReduced, stunWords, isPersistentDamage, isPersistentHealing } from "../../scripts/turnlogic.mjs";
 import * as D from "../../scripts/dyinglogic.mjs";
+import * as M from "../../scripts/maneuverlogic.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 
 let n = 0; const t = (name, f) => { f(); n++; };
@@ -558,4 +559,58 @@ t("dying: the Workbench settings taken over", () => {
   assert.equal(offValue("all", "handleDyingRecoveryRollAllow"), "none"); assert.equal(offValue(true, "giveWoundedWhenDyingRemoved"), false);
   for (const [k, v] of [["enableAutomaticMove", "reaching0HPCharactersOnly"], ["handleDyingRecoveryRollAllow", "all"], ["autoRemoveDyingAtGreaterThanZeroHP", "removeForCharacters"]]) { assert.equal(isOn(v), true); assert.equal(isOn(offValue(v, k)), false); }
 });
+/* 0.10.0: basic actions and fascinated */
+t("maneuver: which action a card is", () => {
+  const card = (type, options) => ({ flags: { pf2e: { context: { type, options } } } });
+  assert.equal(M.maneuverKind(card("skill-check", ["action:grapple", "target:signature:x"])), "grapple");
+  assert.equal(M.maneuverKind(card("skill-check", ["action:escape", "action:escape:acrobatics"])), "escape");
+  assert.equal(M.maneuverKind(card("skill-check", ["action:demoralize"])), null);
+  assert.equal(M.maneuverKind(card("damage-roll", ["action:trip"])), null);
+  assert.equal(M.maneuverKind({ flags: {} }), null); assert.equal(M.maneuverKind(null), null);
+});
+t("maneuver: results by the rules", () => {
+  const R = M.maneuverResult;
+  assert.deepEqual(R("grapple", 3), { grip: "restrained" }); assert.deepEqual(R("grapple", 2), { grip: "grabbed" });
+  assert.deepEqual(R("grapple", 1), {}); assert.deepEqual(R("grapple", 1, { held: true }), { release: true });
+  assert.deepEqual(R("grapple", 0), { release: false, gmChoice: true }); assert.deepEqual(R("grapple", 0, { held: true }), { release: true, gmChoice: true });
+  assert.deepEqual(R("trip", 3), { targetProne: true, damage: "1d6[bludgeoning]" }); assert.deepEqual(R("trip", 2), { targetProne: true });
+  assert.deepEqual(R("trip", 1), {}); assert.deepEqual(R("trip", 0), { selfProne: true });
+  assert.deepEqual(R("shove", 3), {}); assert.deepEqual(R("shove", 0), { selfProne: true });
+  assert.deepEqual(R("disarm", 3), { drop: true }); assert.deepEqual(R("disarm", 2), { weakened: true }); assert.deepEqual(R("disarm", 1), {}); assert.deepEqual(R("disarm", 0), { selfOffGuard: true });
+  assert.deepEqual(R("feint", 3), { feint: "crit" }); assert.deepEqual(R("feint", 2), { feint: "next" }); assert.deepEqual(R("feint", 1), {}); assert.deepEqual(R("feint", 0), { feint: "self" });
+  assert.deepEqual(R("escape", 3), { free: true }); assert.deepEqual(R("escape", 2), { free: true }); assert.deepEqual(R("escape", 1), {}); assert.deepEqual(R("escape", 0), { noEscape: true });
+  assert.deepEqual(R("grapple", null), {}); assert.deepEqual(R("nothing", 3), {});
+});
+t("maneuver: which turn ends a held-over effect", () => {
+  assert.deepEqual(M.endsOn("A", "end", { now: "A" }), { by: "A", when: "end", skip: 1 });   /* the end of your NEXT turn, made on your turn */
+  assert.deepEqual(M.endsOn("A", "end", { now: "A", current: true }), { by: "A", when: "end", skip: 0 });   /* your current turn */
+  assert.deepEqual(M.endsOn("A", "end", { now: "B" }), { by: "A", when: "end", skip: 0 });
+  assert.deepEqual(M.endsOn("A", "start", { now: "A" }), { by: "A", when: "start", skip: 0 });
+  const e = { by: "A", when: "end", skip: 1, combat: "c" };
+  assert.equal(M.turnEdgeEnds(e, { tokenId: "A", when: "end", combat: "c" }), "count");
+  assert.equal(M.turnEdgeEnds({ ...e, skip: 0 }, { tokenId: "A", when: "end", combat: "c" }), "end");
+  assert.equal(M.turnEdgeEnds(e, { tokenId: "B", when: "end", combat: "c" }), null);
+  assert.equal(M.turnEdgeEnds(e, { tokenId: "A", when: "start", combat: "c" }), null);
+  assert.equal(M.turnEdgeEnds(e, { tokenId: "A", when: "end", combat: "d" }), null);
+  assert.equal(M.turnEdgeEnds(null, { tokenId: "A", when: "end" }), null);
+});
+t("fascinated ends on a hostile action against you or an ally", () => {
+  const cs = [{ id: "p1", alliance: "party", fascinated: true }, { id: "p2", alliance: "party", fascinated: true }, { id: "m1", alliance: "opposition", fascinated: true }, { id: "n1", alliance: null, fascinated: true }, { id: "p3", alliance: "party", fascinated: false }];
+  assert.deepEqual(M.fascinationEnds({ by: "m1", against: [{ id: "p3", alliance: "party" }] }, cs), ["p1", "p2"]);
+  assert.deepEqual(M.fascinationEnds({ by: "p1", against: [{ id: "m1", alliance: "opposition" }] }, cs), ["m1"]);
+  assert.deepEqual(M.fascinationEnds({ by: "p1", against: [{ id: "n1", alliance: null }] }, cs), ["n1"]);   /* a neutral: only itself */
+  assert.deepEqual(M.fascinationEnds({ by: "p1", against: [{ id: "p1", alliance: "party" }] }, cs), []);   /* never its own doing */
+  assert.deepEqual(M.fascinationEnds({ by: null, against: [] }, cs), []);
+  assert.equal(M.hostileCheck(["action:trip"]), true); assert.equal(M.hostileCheck(["action:demoralize"]), true);
+  assert.equal(M.hostileCheck(["action:treat-wounds"]), false); assert.equal(M.hostileCheck(["action:escape"]), false);
+});
+t("maneuver words", () => {
+  const w = M.maneuverWords([{ state: "grip", name: "Goblin", by: "Hero", what: "grabbed" }, { state: "prone", name: "Orc", hidden: true }, { state: "choice", name: "Goblin", by: "Hero" }]);
+  assert.equal(w[0], "Goblin is grabbed by Hero until the end of Hero's next turn, unless Hero moves or Goblin Escapes.");
+  assert.equal(w.length, 3);
+  assert.equal(M.maneuverWords([{ state: "prone", name: "Orc", hidden: true }], { gm: false }).length, 0);
+  assert.deepEqual(M.maneuverWords([], { undone: true }), ["Basic action results: undone by the GM."]);
+  assert.match(M.maneuverWords([{ state: "feint-self", name: "Goblin", by: "Hero" }])[0], /^Hero is off-guard to Goblin's melee attacks/);
+});
+
 console.log(`unit: ${n} groups passed`);

@@ -9,6 +9,8 @@ import { saveFacts } from "./dclogic.mjs";
 import { turnHooks, useTurnQueue, reduceStunned, reduceFrightened, handleTurnCard, undoStun, stunReductionOf } from "./turns.mjs";
 import { syncWorkbench } from "./takeover.mjs";
 import { dyingHooks, useDyingQueue, knockout, hurt, healedUp, recovery, recoveryTurn, damageTaken, undoDying, dyingOf, enemyDown, knockedOutInstead, usesDying } from "./dying.mjs";
+import { maneuverKind } from "./maneuverlogic.mjs";
+import { maneuverHooks, useManeuverQueue, maneuverCardKind, handleManeuver, renderManeuver, undoManeuver, gmChoice, grip, turnEdge } from "./maneuvers.mjs";
 import { dcHooks, useDcQueue, renderDcs, dcsOf, setDC, rollReduce, handleReduce, undoReduce, recordOf } from "./dcs.mjs";
 
 const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
@@ -21,6 +23,7 @@ useDcQueue(later);
 useAfflictQueue(later);
 useTurnQueue(later);
 useDyingQueue(later);
+useManeuverQueue(later);
 
 Hooks.once("init", () => {
   game.settings.register(ID, "flatChecks", { name: "Roll flat checks by themselves", hint: "For the party's and the GM's own actions: targeting a concealed, hidden or undetected creature, attacking while blinded or dazzled, casting while stupefied, a manipulate action while grabbed, an auditory action while deafened, and confused's recovery check on taking damage from an attack or spell. The check goes on its own card, with a Void for the GM.", scope: "world", config: true, type: Boolean, default: true });
@@ -35,7 +38,9 @@ Hooks.once("init", () => {
   game.settings.register(ID, "replaceWorkbench", { name: "Take over PF2e Workbench's condition automation", hint: "While on, PF2e Workbench's settings for what this module does (stunned, frightened, persistent damage and healing, dying, wounded and unconscious) are switched off each time the world loads, in every browser, so the two never both act; the rest of Workbench is untouched. Turning this off (or one of this module's parts) puts Workbench's settings back as they were: do that before switching this module off or removing it, or nobody does those jobs.", scope: "world", config: true, type: Boolean, default: true, onChange: sync });
   game.settings.register(ID, "workbenchWas", { scope: "world", config: false, type: Object, default: {} });
   game.settings.register(ID, "workbenchWasClient", { scope: "client", config: false, type: Object, default: {} });
+  game.settings.register(ID, "maneuvers", { name: "Run basic actions' results and fascinated", hint: "For the party's and the GM's own checks: Grapple grabs or restrains the target until the end of the grappler's next turn (or until it moves, or the target Escapes), and a failed one lets go; Trip knocks prone (a critical success also deals 1d6 bludgeoning, a critical failure knocks the tripper prone); a Shove's critical failure knocks the shover prone; Disarm weakens the grasp on the target's weapon or drops it, and a critical failure leaves the disarmer off-guard; Feint makes the target off-guard to the feinter's melee attacks (or the feinter to the target's); a successful Escape ends the grip. Fascinated ends on a hostile action against the creature or its allies, for every creature. Each card says what happened, with the GM's Undo; a critically failed Grapple gives the GM the target's choice.", scope: "world", config: true, type: Boolean, default: true });
   dcHooks();
+  maneuverHooks();
   timerHooks();
   afflictHooks();
   turnHooks();
@@ -50,17 +55,19 @@ Hooks.on("preCreateChatMessage", (message, data, options, userId) => {
 Hooks.on("createChatMessage", (message) => {
   if (!isActiveGM()) return;
   const flats = game.settings.get(ID, "flatChecks") ? flatCardKind(message) : null, buffs = game.settings.get(ID, "buffs") && isCastCard(message);
-  const after = game.settings.get(ID, "afterEffects") ? afterCardKind(message) : null;
-  if (!flats && !buffs && !after) return;
+  const after = game.settings.get(ID, "afterEffects") ? afterCardKind(message) : null, move = maneuverCardKind(message);
+  if (!flats && !buffs && !after && !move) return;
+  const at = move ? (game.combats?.find(c => c.started && c.combatants.some(x => x.tokenId === message.speaker?.token))?.combatant?.tokenId ?? null) : null;   /* the turn as the card posted (0.10.0 review 9) */
   /* the flat checks first: a lost spell or action, or a target whose check failed, gets no buff and leaves nothing behind */
   later(async () => {
     let f = null;
     if (flats) try { f = await handleFlat(message, flats); } catch (e) { console.error(`${ID} | flat checks`, e); }   /* review 4: the buff still goes on */
     if (buffs) await handleCast(message, { blocked: f?.blocked ?? [], secret: f?.secret ?? [], lost: !!f?.lost });
     if (after) await handleAfter(message, after, { lost: !!f?.lost });
+    if (move && !f?.lost && !message.flags?.[ID]?.flat?.lost) await handleManeuver(message, move, { at, blocked: message.flags?.[ID]?.flat?.blocked ?? f?.blocked ?? [] });
   });
 });
-Hooks.on("renderChatMessageHTML", (message, html) => { renderLine(message, html); renderFlat(message, html); renderAfter(message, html); renderDcs(message, html); renderAfflict(message, html); });
+Hooks.on("renderChatMessageHTML", (message, html) => { renderLine(message, html); renderFlat(message, html); renderAfter(message, html); renderDcs(message, html); renderAfflict(message, html); renderManeuver(message, html); });
 
 Hooks.once("ready", () => {
   if (isActiveGM() && game.settings.get(ID, "replaceToolbelt")) switchOffToolbelt().catch(e => console.error(`${ID} | Toolbelt`, e));
@@ -85,6 +92,14 @@ Hooks.once("ready", () => {
     /** Any other creature at 0 HP (0.9.0): dies or is knocked out, by hand (for tests); "Knocked out instead" on its card by id; whether a
         creature gets the dying rules (characters, familiars, and creatures the GM marked). */
     enemyDown: async (actor, facts = {}) => later(() => enemyDown(actor, facts)), knockedOutInstead: async id => { const m = game.messages.get(id); return m ? later(() => knockedOutInstead(m)) : null; }, usesDying,
+    /** Basic actions (0.10.0): act on a Grapple, Trip, Shove, Disarm, Feint or Escape card by id (force: even one another module owns,
+        e.g. the Encounter Runner handing over its monster's Escape), the GM's Undo and the target's choice after a critically failed
+        Grapple ("grab" or "prone"), a grip put on by another module (grip(grapplerToken, targetToken, "grabbed"|"restrained"): it then
+        ends at the end of the grappler's next turn or when it moves), and a turn edge by hand (for tests). */
+    handleManeuver: async (id, { force = false } = {}) => { const m = game.messages.get(id); if (!m || !isActiveGM() || !game.settings.get(ID, "maneuvers")) return null; return later(() => handleManeuver(m, force ? maneuverKind(m) : maneuverCardKind(m), { force })); },
+    undoManeuver: async id => undoManeuver(game.messages.get(id)), maneuverChoice: async (id, pick) => gmChoice(game.messages.get(id), pick),
+    grip: async (grapplerToken, targetToken, what = "grabbed") => isActiveGM() ? later(() => grip(grapplerToken?.document ?? grapplerToken, targetToken?.document ?? targetToken, what)) : null,
+    turnEdge: async (combatant, when) => later(() => turnEdge(combatant, when)),
     applyEffect, effectsFrom, ownedElsewhere,
     /** Act on a cast card again by id (for tests): only on the active GM's page. */
     handleCast: async id => { const m = game.messages.get(id); if (!m || !isActiveGM()) return null; return later(() => handleCast(m)).then(() => m.flags?.[ID]?.buff ?? null); },
