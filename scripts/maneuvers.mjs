@@ -2,7 +2,7 @@
    party's and the GM's own checks, put on by the active GM's page the moment the card posts, with a line on the card and the GM's
    Undo. A grip, a Feint's off-guard and Disarm's weakened grasp end on the right creature's turn (and a grip when its grappler moves);
    fascinated ends on a hostile action against the creature or its allies, for every creature. */
-import { ID, restoreCopies } from "./effect.mjs";
+import { ID, restoreCopies, handedOver } from "./effect.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { degreeOf } from "./afterlogic.mjs";
 import { maneuverKind, maneuverResult, endsOn, turnEdgeEnds, fascinationEnds, hostileCheck, maneuverWords } from "./maneuverlogic.mjs";
@@ -30,6 +30,8 @@ const heldOver = actor => (actor?.itemTypes?.effect ?? []).filter(e => e.flags?.
 export function maneuverCardKind(message) {
   if (!on()) return null;
   const kind = maneuverKind(message); if (!kind) return null;
+  /* 0.11.0: the Encounter Runner hands over its monster's Escape (stamped handled, with handOver "escape") */
+  if (message.flags?.[ID]?.handOver === "escape" && message.flags[ID].handled) return kind === "escape" ? kind : null;
   if (message.flags?.[ID]?.handled || ownedElsewhere(message)) return null;
   return kind;
 }
@@ -61,6 +63,8 @@ const grant = slug => ({ key: "GrantItem", uuid: condUuid(slug), onDeleteActions
 const offGuardVs = sig => ({ key: "EphemeralEffect", affects: "target", selectors: ["attack-roll"], uuid: condUuid("off-guard"), predicate: ["item:melee", `target:signature:${sig}`] });
 
 /** The grips on a creature, by grappler token uuid (or all). */
+/** The token ids of the creatures whose grips hold this creature (0.11.0 review: the Runner aims its monster's Escape at one of them). */
+export const holdersOf = actor => [...new Set(heldOver(actor).filter(isGrip).map(e => String(e.flags[ID].maneuver.by ?? "").split(".").pop()).filter(Boolean))];
 const gripsOn = (actor, byUuid = null) => heldOver(actor).filter(e => isGrip(e) && (!byUuid || e.flags[ID].maneuver.by === byUuid));
 
 /** Put a grip on: grappler holds target, grabbed or restrained, until the end of the grappler's next turn or until it moves. Answers a row. */

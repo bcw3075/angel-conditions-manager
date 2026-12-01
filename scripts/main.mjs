@@ -10,7 +10,7 @@ import { turnHooks, useTurnQueue, reduceStunned, reduceFrightened, handleTurnCar
 import { syncWorkbench } from "./takeover.mjs";
 import { dyingHooks, useDyingQueue, knockout, hurt, healedUp, recovery, recoveryTurn, damageTaken, undoDying, dyingOf, enemyDown, knockedOutInstead, usesDying } from "./dying.mjs";
 import { maneuverKind } from "./maneuverlogic.mjs";
-import { maneuverHooks, useManeuverQueue, maneuverCardKind, handleManeuver, renderManeuver, undoManeuver, gmChoice, grip, turnEdge } from "./maneuvers.mjs";
+import { maneuverHooks, useManeuverQueue, maneuverCardKind, handleManeuver, renderManeuver, undoManeuver, gmChoice, grip, turnEdge, holdersOf } from "./maneuvers.mjs";
 import { dcHooks, useDcQueue, renderDcs, dcsOf, setDC, rollReduce, handleReduce, undoReduce, recordOf } from "./dcs.mjs";
 
 const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
@@ -93,12 +93,12 @@ Hooks.once("ready", () => {
         creature gets the dying rules (characters, familiars, and creatures the GM marked). */
     enemyDown: async (actor, facts = {}) => later(() => enemyDown(actor, facts)), knockedOutInstead: async id => { const m = game.messages.get(id); return m ? later(() => knockedOutInstead(m)) : null; }, usesDying,
     /** Basic actions (0.10.0): act on a Grapple, Trip, Shove, Disarm, Feint or Escape card by id (force: even one another module owns,
-        e.g. the Encounter Runner handing over its monster's Escape), the GM's Undo and the target's choice after a critically failed
-        Grapple ("grab" or "prone"), a grip put on by another module (grip(grapplerToken, targetToken, "grabbed"|"restrained"): it then
+        for tests; since 0.11.0 the Runner's Escape is handed over by the card's `handOver` flag instead), the GM's Undo and the target's choice after a critically failed
+        Grapple ("grab" or "prone"), a grip put on by another module (grip(grapplerToken, targetToken, "grabbed"|"restrained"): on any GM's page since 0.11.0; it then
         ends at the end of the grappler's next turn or when it moves), and a turn edge by hand (for tests). */
     handleManeuver: async (id, { force = false } = {}) => { const m = game.messages.get(id); if (!m || !isActiveGM() || !game.settings.get(ID, "maneuvers")) return null; return later(() => handleManeuver(m, force ? maneuverKind(m) : maneuverCardKind(m), { force })); },
     undoManeuver: async id => undoManeuver(game.messages.get(id)), maneuverChoice: async (id, pick) => gmChoice(game.messages.get(id), pick),
-    grip: async (grapplerToken, targetToken, what = "grabbed") => isActiveGM() ? later(() => grip(grapplerToken?.document ?? grapplerToken, targetToken?.document ?? targetToken, what)) : null,
+    grip: async (grapplerToken, targetToken, what = "grabbed") => game.user.isGM ? later(() => grip(grapplerToken?.document ?? grapplerToken, targetToken?.document ?? targetToken, what)) : null,
     turnEdge: async (combatant, when) => later(() => turnEdge(combatant, when)),
     applyEffect, effectsFrom, ownedElsewhere,
     /** Act on a cast card again by id (for tests): only on the active GM's page. */
@@ -116,7 +116,11 @@ Hooks.once("ready", () => {
     /** The GM sets a condition's DC: setDC(actor, slug, dc, stat). */
     setDC: async (actor, slug, dc, stat) => setDC((actor?.itemTypes?.condition ?? []).find(c => c.slug === slug), dc, stat),
     /** Roll a Retch (sickened) or a new save against a condition's remembered DC, on this page: retch(actor, slug = "sickened"). */
-    retch: async (actor, slug = "sickened") => { const c = (actor?.itemTypes?.condition ?? []).find(x => x.slug === slug); return c ? rollReduce(actor, c, recordOf(c)?.how) : null; },
+    retch: async (actor, slug = "sickened", { skipDialog = false } = {}) => { const c = (actor?.itemTypes?.condition ?? []).find(x => x.slug === slug); return c ? rollReduce(actor, c, recordOf(c)?.how, null, { skipDialog }) : null; },
+    /** The jobs a card stamped `handled` may hand over now (0.11.0, cm-7), by this world's settings: "retch" (dcs), "escape" (maneuvers), "poison" (afflictions). */
+    handOvers: () => [game.settings.get(ID, "dcs") && "retch", game.settings.get(ID, "maneuvers") && "escape", game.settings.get(ID, "afflictions") && "poison"].filter(Boolean),
+    /** The token ids of the creatures whose grips (this module's) hold a creature (0.11.0). */
+    holdersOf: actor => holdersOf(actor?.actor ?? actor),
     /** Act on a Retch or new-save card again by id (for tests), and the GM's Undo of it. */
     handleReduce: async id => { const m = game.messages.get(id); if (!m || !isActiveGM()) return null; return later(() => handleReduce(m)); },
     undoReduce: async id => undoReduce(game.messages.get(id)),

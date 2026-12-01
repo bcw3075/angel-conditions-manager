@@ -1,7 +1,7 @@
 /* Remembered DCs and the save buttons (0.4.0): a condition put on after a save keeps that save's DC; sickened gets a Retch button
    (a Fortitude save against it, success −1, critical success −2) and a condition whose source lets the creature try a new save at the
    end of its turns gets a Save button there; the GM can set a DC when none is known. All automatic work on the active GM's page. */
-import { ID } from "./effect.mjs";
+import { handedOver, ID } from "./effect.mjs";
 import { afflictOn, afflictFromSave, handleStageSave, handleExposeSave, afflictedBy, afflictionOf } from "./afflict.mjs";
 import { SAVE_CONDITIONS, RETCH, NEVER_REDUCE, plainText, conditionsNamed, inflicted, newSaveRule, saveFacts, degreeOf, retchDrop, newSaveResult,
   pickSave, keepSaves, dcCardWords, resultWords, conditionName, dcWords } from "./dclogic.mjs";
@@ -119,14 +119,14 @@ export async function postCard(kind, item, { auto = false } = {}) {
 
 /** Roll a Retch (how "retch") or a new save ("end" / "reduce") against a condition's remembered DC, on the clicking page. The
     active GM's page reads the result card and changes the condition. */
-export async function rollReduce(actor, item, how = null, card = null, { auto = false } = {}) {
+export async function rollReduce(actor, item, how = null, card = null, { auto = false, skipDialog = false } = {}) {
   const rec = recordOf(item); if (!actor || !item || !rec?.dc) return null;
   how = how ?? rec.how ?? (item.slug === RETCH.slug ? "retch" : null); if (!how) return null;
   if (how !== "retch" && !card) return null;   /* review 1: a new save only from its turn-end card */
   const stat = how === "retch" ? RETCH.stat : rec.stat || "fortitude";
   const save = actor.saves?.[stat]; if (!save) { ui.notifications?.warn(`${actor.name} has no ${stat} save.`); return null; }
   return save.roll({ dc: { value: rec.dc }, extraRollOptions: [`acm:reduce:${item.slug}:${item.id}:${how}${card ? `:${card}` : ""}`, ...(how === "retch" ? ["action:retch"] : [])],
-    ...(auto ? { skipDialog: true, messageMode: "gm" } : {}) });   /* 0.9.0: rolled for the GM, privately (traps: messageMode, not rollMode) */
+    ...(auto ? { skipDialog: true, messageMode: "gm" } : skipDialog ? { skipDialog: true } : {}) });   /* 0.11.0: the Runner's Retch skips the dialog, its card public like its other rolls */   /* 0.9.0: rolled for the GM, privately (traps: messageMode, not rollMode) */
 }
 
 /** Is this the latest turn-end card for that condition, and still unused (or used by the roll a reroll replaces)? */
@@ -178,7 +178,7 @@ async function setLast(actor, value) {
 
 /** The active GM's page: a Retch or new-save card from this module's button lowers or ends the condition, with the GM's Undo. */
 export async function handleReduce(message, facts = saveFacts(message?.flags?.pf2e?.context)) {
-  if (!facts?.reduce || message.flags?.[ID]?.reduce || message.flags?.[ID]?.handled) return null;   /* review 5 */
+  if (!facts?.reduce || message.flags?.[ID]?.reduce || !handedOver(message, "retch")) return null;   /* review 5; 0.11.0: the Runner's Retch is handed over */
   const actor = message.actor; if (!actor) return null;
   const { slug, item: itemId, how, card } = facts.reduce, name = message.token?.name ?? actor.name;
   let item = actor.items.get(itemId);

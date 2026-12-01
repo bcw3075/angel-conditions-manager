@@ -8,6 +8,7 @@ since: 0.6.0
 Poisons and diseases run by themselves: a failed save against one puts it on as an affliction, each stage's conditions go on and its damage is applied, and when a stage's time is up the creature saves again and the stage goes up or down by the rules, until it ends.
 
 ## Decisions
+- **A Runner monster's poisonous Strike** (0.11.0, cm-7: bookkeeping is this module's for every creature): the Encounter Runner stamps its Strike's attack card `handled` and hands it over with `handOver: "poison"` (Encounter Builder 0.49.0); the hit then asks for the target's first save exactly as a player's or the GM's Strike does. Nothing else on that card is touched.
 - **What it is for** (Rhea's wish 1, 2026-11-14: "A way to track things that last awhile and trigger on their own when time gated things happen"; the design's R5: "things due 'every hour / every day' (affliction saves, a disease's daily save) roll or prompt when the clock passes them, in combat or out"). R5 part 2 (the split is Angel's call, `timers.md`). No feel round (Rhea, 2026-11-28, 6:01 PM: "it's just, does it work").
 - **Its own effect, not PF2e's affliction item** (Angel's call, forced): the design planned PF2e's `affliction` item type, but PF2e 8.7.0 throws "Affliction items are not available in production builds" from its constructor (probed live 2026-11-29), so none can be made. The module keeps an affliction on a plain effect (unlimited duration, so PF2e never ends it; its name says the stage: "Arsenic (stage 2)") with the affliction in the module's flag `affliction`.
 - **Read from the text** (Angel's call): PF2e 8.7.0 keeps poisons and diseases as text (consumables and creature abilities): `Saving Throw` (DC and save), `Onset`, `Maximum Duration`, and `Stage N <effects> (<length>)`. A stage's conditions with their values and its damage are read from the words; a length in dice ("1d4 hours") is rolled when the stage begins; a stage that says "dead" is left to the GM (the card says it).
@@ -44,6 +45,7 @@ Poisons and diseases run by themselves: a failed save against one puts it on as 
 - (af-8) {live} A Runner monster turn with a poisonous Strike (the giant centipede) doubles nothing (the Runner's cards are left alone); the GM's own Strike with it that hits Test Hero posts the exposure card, Test Player's Save (a real click, a failure) afflicts it once; on an NPC the save is rolled by itself, privately.
 - (af-9) {live} With `afflictions` off, a failed save against a poison does nothing.
 - (af-10) {unit} The pure logic: reading the texts (PF2e 8.7.0's Arsenic, Giant Centipede Venom, Putrid Plague), the stage rules (virulent too), the words and the clock.
+- (af-11) {live} A Runner monster's poisonous Strike hits a creature: its stamped attack card, handed over ("poison"), asks for the first save (rolled for a monster, a Save button for a player's creature); with no hand-over nothing happens.
 
 ## Traps
 - PF2e 8.7.0's affliction item can't be made in a release build (its constructor throws): don't plan on it.
@@ -51,4 +53,3 @@ Poisons and diseases run by themselves: a failed save against one puts it on as 
 - A hero point's reroll is a new card with a new id: match it to what it rerolls by its source, not the card.
 
 ## Open items
-- 1. A monster the Runner plays doesn't ask for its poisonous Strike's save (the Runner owns its cards; Encounter Builder could roll it, or hand the hit to this module). For the Runner's next release.
