@@ -155,8 +155,9 @@ async function fallDamage(message, tok, targetTok, formula) {
     const DamageRoll = CONFIG.Dice.rolls.find(r => r.name === "DamageRoll");
     const roll = await new DamageRoll(formula).evaluate();
     /* review 3: the GMs' only (the damage is applied here, so no one should press its apply buttons; PF2e's damage-taken card is public) */
-    await roll.toMessage({ speaker: ChatMessage.implementation.getSpeaker({ token: tok }), flavor: `Trip: critical success, ${shownName(targetTok)} falls (1d6 bludgeoning, applied by the Conditions Manager)`,
-      whisper: ChatMessage.implementation.getWhisperRecipients("GM").map(u => u.id), flags: { [ID]: { handled: true } } });
+    /* roll.toMessage drops a whisper (found live): the card is made here */
+    await ChatMessage.implementation.create({ speaker: ChatMessage.implementation.getSpeaker({ token: tok }), flavor: `Trip: critical success, ${shownName(targetTok)} falls (1d6 bludgeoning, applied by the Conditions Manager)`,
+      rolls: [roll], whisper: ChatMessage.implementation.getWhisperRecipients("GM").map(u => u.id), flags: { [ID]: { handled: true } } });
     await target.applyDamage({ damage: roll, token: targetTok, item: null, shieldBlockRequest: false });
     return { state: "damage", name, what: roll.total, actor: target.uuid, hp: [was, target.hitPoints?.value ?? null], temp: [wasTemp, target.hitPoints?.temp ?? 0], hidden: hiddenTok(targetTok) || hiddenTok(tok) };
   } catch (e) { console.error(`${ID} | trip damage`, e); return { state: "error", name }; }
