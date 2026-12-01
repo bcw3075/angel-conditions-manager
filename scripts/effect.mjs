@@ -1,5 +1,9 @@
 /* Putting a spell effect on a creature, once: the module's shared helper (offered to other modules as api.applyEffect). */
 export const ID = "angel-conditions-manager";
+/** A card another module stamped `handled` but hands over for one job (0.11.0, cm-7): `flags.angel-conditions-manager.handOver` is "retch"
+    (its Retch roll, made through api.retch), "escape" (its Escape check) or "poison" (a Strike's attack card: a poison it carries asks for the
+    target's save). Nothing else on such a card is touched. */
+export const handedOver = (message, job) => !message?.flags?.[ID]?.handled || message.flags[ID].handOver === job;
 
 /** Where an effect came from: its compendium source. */
 const sourceOf = e => e?._stats?.compendiumSource ?? e?.flags?.core?.sourceId ?? e?.sourceId ?? null;

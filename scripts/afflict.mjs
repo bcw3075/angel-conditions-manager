@@ -3,7 +3,7 @@
    the creature saves again and the stage goes up or down. A creature a player owns gets a Save button; any other is rolled on the
    active GM's page. A Strike that hits with a poison (its attack effects) asks for the first save the same way. All automatic work
    on the active GM's page. (PF2e 8.7.0's own affliction item throws in a release build.) */
-import { ID, restoreCopies } from "./effect.mjs";
+import { ID, restoreCopies, handedOver } from "./effect.mjs";
 import { parseAffliction, isAfflictionItem, initialStage, exposeAgain, stageAfterSave, afflictWords, nextDue, secondsOf, stageWords } from "./afflictlogic.mjs";
 
 let queued = job => job();
@@ -413,7 +413,7 @@ export function afflictHooks() {
   Hooks.on("pf2e.startTurn", (combatant) => { go(() => onTurn(combatant, "start")); });
   Hooks.on("pf2e.endTurn", (combatant) => { go(() => onTurn(combatant, "end")); });
   /* a hit with a poison: a card someone else owns (the Runner's) is left alone (the card-ownership contract) */
-  Hooks.on("createChatMessage", (message) => { if (!message.flags?.[ID]?.handled && message.flags?.pf2e?.context?.type === "attack-roll") go(() => onStrikeHit(message)); });
+  Hooks.on("createChatMessage", (message) => { if (handedOver(message, "poison") && message.flags?.pf2e?.context?.type === "attack-roll") go(() => onStrikeHit(message)); });   /* 0.11.0: a Runner monster's Strike is handed over for its poison */
   /* the GM ended it by hand (the sheet, the Timers list): its conditions go with it */
   Hooks.on("deleteItem", (item) => {
     if (!afflictionOf(item) || !isActiveGM()) return;

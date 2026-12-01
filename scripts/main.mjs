@@ -98,7 +98,7 @@ Hooks.once("ready", () => {
         ends at the end of the grappler's next turn or when it moves), and a turn edge by hand (for tests). */
     handleManeuver: async (id, { force = false } = {}) => { const m = game.messages.get(id); if (!m || !isActiveGM() || !game.settings.get(ID, "maneuvers")) return null; return later(() => handleManeuver(m, force ? maneuverKind(m) : maneuverCardKind(m), { force })); },
     undoManeuver: async id => undoManeuver(game.messages.get(id)), maneuverChoice: async (id, pick) => gmChoice(game.messages.get(id), pick),
-    grip: async (grapplerToken, targetToken, what = "grabbed") => isActiveGM() ? later(() => grip(grapplerToken?.document ?? grapplerToken, targetToken?.document ?? targetToken, what)) : null,
+    grip: async (grapplerToken, targetToken, what = "grabbed") => game.user.isGM ? later(() => grip(grapplerToken?.document ?? grapplerToken, targetToken?.document ?? targetToken, what)) : null,
     turnEdge: async (combatant, when) => later(() => turnEdge(combatant, when)),
     applyEffect, effectsFrom, ownedElsewhere,
     /** Act on a cast card again by id (for tests): only on the active GM's page. */
