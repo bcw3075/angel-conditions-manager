@@ -12,6 +12,7 @@ import { dyingHooks, useDyingQueue, knockout, hurt, healedUp, recovery, recovery
 import { maneuverKind } from "./maneuverlogic.mjs";
 import { maneuverHooks, useManeuverQueue, maneuverCardKind, handleManeuver, renderManeuver, undoManeuver, gmChoice, grip, turnEdge, holdersOf } from "./maneuvers.mjs";
 import { dcHooks, useDcQueue, renderDcs, dcsOf, setDC, rollReduce, handleReduce, undoReduce, recordOf } from "./dcs.mjs";
+import { triggerHooks, useTriggerQueue, wrapApplyDamage, stampDealt, renderTrigger, abilitiesOf, fireAbility, onDamageTaken, onTriggerSave, undoTrigger, rollTriggerSave } from "./triggers.mjs";
 
 const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 
@@ -24,6 +25,7 @@ useAfflictQueue(later);
 useTurnQueue(later);
 useDyingQueue(later);
 useManeuverQueue(later);
+useTriggerQueue(later);
 
 Hooks.once("init", () => {
   game.settings.register(ID, "flatChecks", { name: "Roll flat checks by themselves", hint: "For the party's and the GM's own actions: targeting a concealed, hidden or undetected creature, attacking while blinded or dazzled, casting while stupefied, a manipulate action while grabbed, an auditory action while deafened, and confused's recovery check on taking damage from an attack or spell. The check goes on its own card, with a Void for the GM.", scope: "world", config: true, type: Boolean, default: true });
@@ -39,8 +41,10 @@ Hooks.once("init", () => {
   game.settings.register(ID, "workbenchWas", { scope: "world", config: false, type: Object, default: {} });
   game.settings.register(ID, "workbenchWasClient", { scope: "client", config: false, type: Object, default: {} });
   game.settings.register(ID, "maneuvers", { name: "Run basic actions' results and fascinated", hint: "For the party's and the GM's own checks: Grapple grabs or restrains the target until the end of the grappler's next turn (or until it moves, or the target Escapes), and a failed one lets go; Trip knocks prone (a critical success also deals 1d6 bludgeoning, a critical failure knocks the tripper prone); a Shove's critical failure knocks the shover prone; Disarm weakens the grasp on the target's weapon or drops it, and a critical failure leaves the disarmer off-guard; Feint makes the target off-guard to the feinter's melee attacks (or the feinter to the target's); a successful Escape ends the grip. Fascinated ends on a hostile action against the creature or its allies, for every creature. Each card says what happened, with the GM's Undo; a critically failed Grapple gives the GM the target's choice.", scope: "world", config: true, type: Boolean, default: true });
+  game.settings.register(ID, "damageAbilities", { name: "Run abilities that fire when a creature takes damage", hint: "A creature's passive ability that fires when it takes damage (a festrog's Diseased Pustules, a penanggalan's Spewing Bile, a krooth's Pain Frenzy, a shriezyx's Pyrophobia): a splash on every creature in reach (one damage roll, then a basic save each: a Save button for a creature a player owns, rolled at once for any other, and the damage by degree), or the effect, condition or persistent damage it gives itself. An ability it can't run (a split, an aimed cone, a save that isn't basic) goes to the GMs as a reminder with its text. Every card has the GM's Undo. For every creature, the Encounter Runner's included.", scope: "world", config: true, type: Boolean, default: true });
   dcHooks();
   maneuverHooks();
+  triggerHooks();
   timerHooks();
   afflictHooks();
   turnHooks();
@@ -49,6 +53,7 @@ Hooks.once("init", () => {
 
 Hooks.on("preCreateChatMessage", (message, data, options, userId) => {
   stampTargets(message, data, userId);
+  stampDealt(message, data);   /* 0.12.0: a damage-taken card gets what its blow dealt, on the page that applied it */
   /* a Treat Wounds, Treat Poison or Treat Disease check names no patient: keep the roller's targets (0.3.0) */
   if (userId === game.user.id && wantsTargets(data)) message.updateSource({ [`flags.${ID}.targets`]: [...(game.user.targets ?? [])].map(t => t.document?.uuid).filter(Boolean) });
 });
@@ -67,9 +72,10 @@ Hooks.on("createChatMessage", (message) => {
     if (move && !f?.lost && !message.flags?.[ID]?.flat?.lost) await handleManeuver(message, move, { at, blocked: message.flags?.[ID]?.flat?.blocked ?? f?.blocked ?? [] });
   });
 });
-Hooks.on("renderChatMessageHTML", (message, html) => { renderLine(message, html); renderFlat(message, html); renderAfter(message, html); renderDcs(message, html); renderAfflict(message, html); renderManeuver(message, html); });
+Hooks.on("renderChatMessageHTML", (message, html) => { renderLine(message, html); renderFlat(message, html); renderAfter(message, html); renderDcs(message, html); renderAfflict(message, html); renderManeuver(message, html); renderTrigger(message, html); });
 
 Hooks.once("ready", () => {
+  wrapApplyDamage();   /* 0.12.0: every page, since damage is applied where it is clicked */
   if (isActiveGM() && game.settings.get(ID, "replaceToolbelt")) switchOffToolbelt().catch(e => console.error(`${ID} | Toolbelt`, e));
   syncWorkbench().catch(e => console.error(`${ID} | Workbench`, e));
   game.modules.get(ID).api = {
@@ -139,5 +145,14 @@ Hooks.once("ready", () => {
     handleStageSave: async id => { const m = game.messages.get(id); if (!m || !isActiveGM()) return null; return later(() => handleStageSave(m, saveFacts(m.flags?.pf2e?.context))); },
     undoAfflict: async id => undoAfflict(game.messages.get(id)),
     sweep: async () => later(sweep),
+    /** Abilities that fire when a creature takes damage (0.12.0, cm-8): a creature's readings [{ item, trigger, auto, gm }], fire one by
+        hand (for tests; its card id), act on a damage-taken or save card again by id (for tests), roll a row's save on this page, and the
+        GM's Undo of a card. */
+    damageAbilitiesOf: actor => abilitiesOf(actor?.actor ?? actor).map(({ item, reading }) => ({ item: item.id, name: item.name, ...reading })),
+    fireAbility: async (actor, itemId, dealt = {}) => { const a = actor?.actor ?? actor, it = a?.items?.get(itemId), r = it && abilitiesOf(a).find(x => x.item.id === itemId)?.reading; if (!r || !isActiveGM()) return null; return later(() => fireAbility(a, it, r, { dealt })); },
+    handleDamageTaken: async id => { const m = game.messages.get(id); if (!m || !isActiveGM()) return null; return later(() => onDamageTaken(m)); },
+    handleTriggerSave: async id => { const m = game.messages.get(id); if (!m || !isActiveGM()) return null; return later(() => onTriggerSave(m)); },
+    rollTriggerSave: async (id, row) => rollTriggerSave(game.messages.get(id), row),
+    undoTrigger: async id => undoTrigger(game.messages.get(id)),
   };
 });

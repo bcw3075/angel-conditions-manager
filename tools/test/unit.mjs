@@ -9,6 +9,7 @@ import { damageWords, parseDuration, secondsOf, stageConditions, stageDamage, pa
 import { WORKBENCH_PARTS, offValue, isOn, frightenedDrop, stunPlan, stunFlag, stunReduced, stunWords, isPersistentDamage, isPersistentHealing } from "../../scripts/turnlogic.mjs";
 import * as D from "../../scripts/dyinglogic.mjs";
 import * as M from "../../scripts/maneuverlogic.mjs";
+import * as T from "../../scripts/triggerlogic.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 
 let n = 0; const t = (name, f) => { f(); n++; };
@@ -611,6 +612,98 @@ t("maneuver words", () => {
   assert.equal(M.maneuverWords([{ state: "prone", name: "Orc", hidden: true }], { gm: false }).length, 0);
   assert.deepEqual(M.maneuverWords([], { undone: true }), ["Basic action results: undone by the GM."]);
   assert.match(M.maneuverWords([{ state: "feint-self", name: "Goblin", by: "Hero" }])[0], /^Hero is off-guard to Goblin's melee attacks/);
+});
+
+
+/* 0.12.0 (cm-8): abilities that fire when their creature takes damage, read from the compendium's own texts (tools/test/fixtures/
+   damage-triggers.json: 18 abilities exactly as PF2e 8.7.2 holds them, sha256 5b9b5431... checked against the live compendium) */
+const TFX = JSON.parse(readFileSync(new URL("./fixtures/damage-triggers.json", import.meta.url), "utf8"));
+const ab = (actor, item) => { const f = TFX.find(x => x.actor === actor && x.item === item); return T.readAbility({ html: f.html, actionType: f.actionType, names: [actor] }); };
+t("trigger fixtures: the live texts, untouched", () => { assert.equal(TFX.length, 18); });
+t("Diseased Pustules: piercing or slashing, a basic Reflex splash on adjacent creatures, nothing left to the GM", () => {
+  const r = ab("Festrog", "Diseased Pustules");
+  assert.deepEqual(r.trigger.types, ["piercing", "slashing"]); assert.equal(r.trigger.crit, false); assert.equal(r.gm, false);
+  assert.deepEqual(r.auto, [{ kind: "splash", reach: 5, damage: [{ formula: "1d4", type: "poison" }], save: { stat: "reflex", dc: 14 }, options: [] }]);
+  /* a renamed token still reads as itself; another creature's subject never does */
+  assert.ok(T.readAbility({ html: TFX[0].html, actionType: "passive", names: ["Festrog 2"] }));
+  assert.equal(T.readAbility({ html: TFX[0].html, actionType: "passive", names: ["Ghoul"] }), null);
+  assert.equal(T.readAbility({ html: TFX[0].html, actionType: "action", names: ["Festrog"] }), null);
+});
+t("Spewing Bile: the splash runs and the lost abilities are the GM's", () => {
+  const r = ab("Penanggalan", "Spewing Bile");
+  assert.deepEqual(r.trigger.types, ["slashing"]); assert.equal(r.auto[0].save.stat, "fortitude"); assert.equal(r.auto[0].save.dc, 19); assert.equal(r.gm, true);
+  assert.deepEqual(r.auto[0].damage, [{ formula: "2d10", type: "poison" }]);
+});
+t("on itself: a condition, a creature effect, persistent damage", () => {
+  assert.deepEqual(ab("Shriezyx", "Pyrophobia").auto, [{ kind: "condition", slug: "frightened", value: 1, duration: null }]);
+  assert.equal(ab("Shriezyx", "Pyrophobia").gm, false);
+  const k = ab("Krooth", "Pain Frenzy"); assert.equal(k.trigger.crit, true); assert.equal(k.trigger.types, null);
+  assert.deepEqual(k.auto, [{ kind: "effect", uuid: "Compendium.pf2e.bestiary-effects.Item.tJx9B2e3AET6PbJD", name: "Pain Frenzy" }]); assert.equal(k.gm, false);
+  const z = ab("Zyss Serpentfolk", "Thin of Blood"); assert.deepEqual(z.trigger.types, ["bludgeoning", "piercing", "slashing"]); assert.equal(z.trigger.crit, true);
+  assert.deepEqual(z.auto, [{ kind: "persistent", formula: "1d4", type: "bleed" }]); assert.equal(z.gm, true);   /* its -2 to flat checks is the GM's */
+  const c = ab("Coarti", "Blood Contract"); assert.equal(c.trigger.trait, "holy"); assert.deepEqual(c.auto.map(x => x.kind), ["persistent"]); assert.equal(c.gm, true);   /* dazzled "as long as" */
+  const w = ab("Combusted", "Water Vulnerability"); assert.equal(w.trigger.trait, "water"); assert.deepEqual(w.auto, [{ kind: "condition", slug: "stunned", value: 1, duration: null }]);
+});
+t("left to the GM: a split, an aimed cone, a save that isn't basic, a flat check first, an aura that grows, a cloud", () => {
+  for (const [a, i] of [["Carnivorous Blob", "Split"], ["Ouroboros", "Sanguine Spray"], ["Star Archon", "Blinding Soul"], ["Rocketeer", "Fuel Tank Vulnerability"], ["Remorhaz", "Heat"], ["Drakauthix", "Obscuring Spores"]]) {
+    const r = ab(a, i); assert.ok(r, `${a}'s ${i} is read`); assert.equal(r.auto.length, 0, `${a}: nothing automatic`); assert.equal(r.gm, true);
+  }
+  assert.equal(ab("Drakauthix", "Obscuring Spores").trigger.min, 10);
+  assert.equal(ab("Remorhaz", "Heat").trigger.enemy, true);
+  assert.equal(ab("Carnivorous Blob", "Split").trigger.attack, true);
+  assert.deepEqual(ab("Rocketeer", "Fuel Tank Vulnerability").trigger.types, ["piercing", "fire"]);
+  const s = ab("Shambler", "Electric Surge"); assert.equal(s.trigger.would, true); assert.equal(s.gm, true); assert.equal(s.auto[0].kind, "effect");
+});
+t("not a trigger on the creature itself: another creature takes it, an action, an affliction's victim", () => {
+  assert.equal(ab("Carnivorous Blob", "Carnivorous Blob Acid"), null);
+  assert.equal(ab("Living Graffiti (Blood)", "Absorb Blood"), null);
+  assert.equal(ab("Augnagar", "Rotting Curse"), null);
+  assert.equal(ab("Hell Hound", "Hellfire Breath"), null);
+});
+t("a blow sets it off or not", () => {
+  const pus = ab("Festrog", "Diseased Pustules").trigger;
+  assert.equal(T.setsOff(pus, { types: ["slashing"], total: 7 }), true);
+  assert.equal(T.setsOff(pus, { types: ["fire", "piercing"], total: 9 }), true);
+  assert.equal(T.setsOff(pus, { types: ["fire"], total: 9 }), false);
+  assert.equal(T.setsOff(pus, { types: ["slashing"], total: 0, none: true }), false);   /* resisted to nothing */
+  const k = ab("Krooth", "Pain Frenzy").trigger;
+  assert.equal(T.setsOff(k, { types: ["slashing"], crit: false }), false); assert.equal(T.setsOff(k, { types: ["fire"], crit: true }), true);
+  const d = ab("Drakauthix", "Obscuring Spores").trigger;
+  assert.equal(T.setsOff(d, { types: ["slashing", "fire"], perType: { slashing: 9, fire: 20 } }), false);
+  assert.equal(T.setsOff(d, { types: ["slashing"], perType: { slashing: 10 } }), true);
+  const sh = ab("Shambler", "Electric Surge").trigger;
+  assert.equal(T.setsOff(sh, { types: ["electricity"], none: true }), true);   /* "would take": even when its immunity stops it */
+  const rem = ab("Remorhaz", "Heat").trigger;
+  assert.equal(T.setsOff(rem, { types: ["fire"], enemy: true }), true); assert.equal(T.setsOff(rem, { types: ["fire"], enemy: null }), false);
+  const co = ab("Coarti", "Blood Contract").trigger;
+  assert.equal(T.setsOff(co, { types: ["slashing"], traits: ["holy"] }), true); assert.equal(T.setsOff(co, { types: ["slashing"], traits: [] }), false);
+  assert.equal(T.setsOff(ab("Carnivorous Blob", "Split").trigger, { types: ["piercing"], attack: false }), false);
+  assert.equal(T.setsOff(null, { types: ["fire"] }), false);
+});
+t("the fallback reading from a card's roll options", () => {
+  const d = T.dealtFromOptions(["item:damage:type:slashing", "check:outcome:critical-success", "item:trait:holy", "action:strike"]);
+  assert.deepEqual(d.types, ["slashing"]); assert.equal(d.crit, true); assert.deepEqual(d.traits, ["holy"]); assert.equal(d.attack, true);
+  assert.deepEqual(T.dealtFromOptions([]).types, []);
+});
+t("links read with their brackets balanced", () => {
+  assert.deepEqual(T.damageParts("(2d12+13)[slashing]"), [{ formula: "2d12+13", type: "slashing", persistent: false }]);
+  assert.deepEqual(T.damageParts("17[piercing],5[poison]"), [{ formula: "17", type: "piercing", persistent: false }, { formula: "5", type: "poison", persistent: false }]);
+  assert.deepEqual(T.damageParts("1d4[persistent,bleed]"), [{ formula: "1d4", type: "bleed", persistent: true }]);
+  assert.deepEqual(T.checkOf("fortitude|dc:19|basic|options:area-effect"), { stat: "fortitude", dc: 19, basic: true, options: ["area-effect"] });
+  assert.equal(T.wordsOf(TFX[0].html), "Whenever the festrog takes piercing or slashing damage, creatures adjacent to the festrog take 1d4 poison damage (DC 14 basic Reflex save).");
+  assert.equal(T.reachOf("@Template[type:emanation|distance:20]", ""), 20); assert.equal(T.reachOf("@Template[cone|distance:15]", ""), "aimed"); assert.equal(T.reachOf("", "creatures within 30 feet"), 30);
+});
+t("basic save shares and the card's words", () => {
+  assert.deepEqual([0, 1, 2, 3].map(T.basicMultiplier), [2, 1, 0.5, 0]);
+  const c = { name: "Festrog", ability: "Diseased Pustules", took: "slashing", parts: [{ kind: "splash", reach: 5, damage: [{ formula: "1d4", type: "poison" }], total: 3, save: { stat: "reflex", dc: 14 } }],
+    rows: [{ name: "Hero", state: "waiting" }, { name: "Goblin", state: "saved", degree: 2, amount: 1, hidden: true }, { name: "Orc", state: "saved", degree: 3, amount: 0 }], done: [], gm: false };
+  assert.deepEqual(T.triggerWords(c), ["Festrog's Diseased Pustules: it took slashing damage.", "3 poison damage (1d4) to each creature adjacent, basic DC 14 Reflex save.", "Hero: to roll the save.", "Goblin: success, 1 damage.", "Orc: critical success, no damage."]);
+  const pl = T.triggerWords(c, { gm: false, showDC: false });
+  assert.equal(pl[1], "3 poison damage (1d4) to each creature adjacent, basic Reflex save."); assert.ok(!pl.some(w => w.startsWith("Goblin")));
+  assert.match(T.triggerWords({ ...c, rows: [] }).join(" "), /Nobody else is in reach/);
+  assert.match(T.triggerWords({ name: "Blob", ability: "Split", parts: [], rows: [], gm: true }).at(-1), /^For the GM to apply/);
+  assert.equal(T.triggerWords({ name: "Blob", ability: "Split", parts: [], rows: [], gm: true }, { gm: false }).length, 1);
+  assert.match(T.triggerWords({ ...c, undone: true }).at(-1), /Undone by the GM/);
 });
 
 console.log(`unit: ${n} groups passed`);

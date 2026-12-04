@@ -24,6 +24,7 @@ The build protocol of `bcw3075/foundry-mod-tools`: `guide start`, guide --diff, 
 | afflictions | `docs/features/afflictions.md` | scripts/afflict.mjs, scripts/afflictlogic.mjs | 11 |
 | after-effects | `docs/features/after-effects.md` | scripts/after.mjs, scripts/afterlogic.mjs | 11 |
 | buffs | `docs/features/buffs.md` | scripts/buffs.mjs, scripts/logic.mjs | 13 |
+| damage-abilities | `docs/features/damage-abilities.md` | scripts/triggers.mjs, scripts/triggerlogic.mjs, tools/test/fixtures/damage-triggers.json | 9 |
 | dcs | `docs/features/dcs.md` | scripts/dcs.mjs, scripts/dclogic.mjs | 11 |
 | dying | `docs/features/dying.md` | scripts/dying.mjs, scripts/dyinglogic.mjs | 15 |
 | effects | `docs/features/effects.md` | scripts/effect.mjs | 5 |
