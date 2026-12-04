@@ -241,10 +241,13 @@ export async function onTriggerSave(message) {
     try {
       const before = new Set(game.messages.contents.slice(-20).map(m => m.id));
       if (r.hidden) hideFor.add(target.uuid);
+      /* live test 0.12.0: an immune festrog's row said "2 damage" when it took none; the row says what it really lost */
+      const hpNow = () => (target.hitPoints?.value ?? 0) + (target.hitPoints?.temp ?? 0), hp0 = hpNow();
       try { await target.applyDamage({ damage: dmg, token: doc, rollOptions: new Set(["area-damage", ...c.traits, ...c.traits.map(t => `item:trait:${t}`), `acm:trigger-depth:${(c.depth ?? 0) + 1}`, `acm:trigger-item:${c.item}`]) }); }
       finally { hideFor.delete(target.uuid); }
       const made = game.messages.contents.slice(-6).reverse().find(m => !before.has(m.id) && m.flags?.pf2e?.context?.type === "damage-taken" && m.flags?.pf2e?.appliedDamage?.uuid === target.uuid);
       r.card = made?.id ?? null;
+      const lost = Math.max(0, hp0 - hpNow()); r.amount = lost && hpNow() <= 0 ? Math.max(lost, dmg.total) : lost;   /* HP stops at 0 */
     } catch (e) { console.error(`${ID} | splash damage`, e); r.state = "error"; }
   }
   await card.update({ [`flags.${ID}.trigger.rows`]: rows });
