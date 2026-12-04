@@ -122,7 +122,7 @@ export function triggerOf(html, names = []) {
         if (verb === "is damaged by" && (m = /^(?:an? )?(attacker's )?critical hit\b/i.exec(rest))) t = { types: null, crit: true };
         else if ((verb === "is struck by" || verb === "is hit by") && (m = /^a critical hit that deals (.+?) damage\b/i.exec(rest))) { const ty = typesNamed(m[1]); if (ty) t = { types: ty, crit: true }; }
         else if (verb === "is hit by" && (m = /^an attack that would deal (.+?) damage\b/i.exec(rest))) { const ty = typesNamed(m[1]); if (ty) t = { types: ty, attack: true }; }
-        else if (/^takes?$|^is dealt$/.test(verb) && (m = /^(?:(?:at least|more than) (\d+) |(\d+) or more )?(?:([a-z ,]+?) )?damage(?: (?:from|by) ([^,;]+?))?(?=,|;| or | and |\.|$)/i.exec(rest))) {
+        else if (/^takes?$|^is dealt$/.test(verb) && (m = /^(?:(?:at least|more than) (\d+) |(\d+) or more )?(?:([a-z ,]+?) )?damage(?: (?:from|by) ([^,;]+?))?(?: beyond (?:its|their) resistance)?(?=,|;| or | and |\.|$)/i.exec(rest))) {
           const ty = m[3] ? typesNamed(m[3]) : [], q = qualifier(m[4]), n = m[1] ?? m[2];
           if (ty && q) t = { types: ty.length ? ty : null, ...q, ...(n ? { min: Number(n) + (/^more than/i.test(rest) ? 1 : 0) } : {}) };
         }
@@ -177,6 +177,9 @@ export function effectOf(html, trig) {
   for (const l of fx) auto.push({ kind: "effect", uuid: l.inner.trim(), name: (l.label ?? "").replace(/^Effect:\s*/i, "") || "its effect" });
   if (!fx.length) {
     for (const l of links.filter(x => x.kind === "UUID" && /conditionitems\.Item\./.test(x.inner))) {
+      /* only a condition the creature itself becomes ("it becomes Frightened 1", "becoming Stunned 1"); not "any creature Grabbed", "they fall Unconscious", "all creatures are Concealed" */
+      const before = wordsOf(s.slice(Math.max(0, l.at - 60), l.at)).toLowerCase();
+      if (!/\b(?:becomes?|becoming|is|are)\s*$/.test(before) || /\b(?:creatures?|targets?|enemies|enem(?:y)|allies|ally|attacker)\b/.test(before.split(/[.;]/).pop())) { gm = true; continue; }
       const m = /^([A-Za-z-]+)(?:\s+(\d+))?$/.exec((l.label ?? "").trim()); if (!m) { gm = true; continue; }
       const slug = m[1].toLowerCase(); if (!CONDITIONS.includes(slug)) { gm = true; continue; }
       const tail = wordsOf(s.slice(l.end, l.end + 80)).toLowerCase();
