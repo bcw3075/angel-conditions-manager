@@ -140,7 +140,10 @@ export function triggerOf(html, names = [], { aura = false } = {}) {
           if (ty && q) t = { types: ty.length ? ty : null, ...q, ...(n ? { min: Number(n) + (/^more than/i.test(rest) ? 1 : 0) } : {}) };
         }
         if (t) return { subject: subject.trim(), would: would || !!t.would, types: t.types ?? null, crit: !!t.crit, min: t.min ?? null, enemy: !!t.enemy, trait: t.trait ?? null,
-          attack: !!t.attack, extra: /\bthat\b/i.test(subject), sentence: s, at };
+          attack: !!t.attack, sentence: s, at,
+          /* a condition a blow can't judge: "a creature that...", "a Large ooze" (its split halves share the block), "...and it has 10 or more HP"
+             (live sweep 0.12.0: Pyronite Ooze's explosion) */
+          extra: /\bthat\b/i.test(subject) || /\b(?:tiny|small|medium|large|huge|gargantuan)\b/i.test(subject) || /\band (?:it |they )?(?:has|have|is|are)\b/i.test(rest.split(/[,;]/)[0]) };
       }
     }
     at += s.length + 1;

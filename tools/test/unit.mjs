@@ -748,6 +748,11 @@ t("live test 0.12.0: two triggers in one text, and two conditions sharing a dura
   const d = T.readAbility({ html: drake, actionType: "passive", names: ["Mutant Desert Drake", "desert drake"] });
   assert.deepEqual(d.auto, []);
   assert.equal(d.gm, true);
+  /* the sweep: an explosion only while it is Large and has 10 or more HP is the GM's */
+  const pyro = "<p>When a Large pyronite ooze is hit by an attack that would deal bludgeoning or fire damage and it has 10 or more HP, it explodes, dealing @Damage[6d6[fire]|options:area-damage] damage to creatures in a @Template[emanation|distance:10]{10-foot radius} (@Check[reflex|dc:29|basic|options:area-effect]).</p>";
+  const po = T.readAbility({ html: pyro, actionType: "passive", names: ["Pyronite Ooze"] });
+  assert.equal(po.trigger.extra, true);
+  assert.deepEqual(po.auto, []);
 });
 
 console.log(`unit: ${n} groups passed`);
