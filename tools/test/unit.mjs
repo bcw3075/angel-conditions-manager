@@ -706,4 +706,33 @@ t("basic save shares and the card's words", () => {
   assert.match(T.triggerWords({ ...c, undone: true }).at(-1), /Undone by the GM/);
 });
 
+t("review 0.12.0: guards against false triggers (constructed texts; the live run over the bestiaries is da-9)", () => {
+  const P = h => T.readAbility({ html: h, actionType: "passive", names: ["Festrog"] });
+  /* 1: a subject it can't judge runs nothing */
+  assert.deepEqual(P("<p>When a festrog that is submerged takes fire damage, creatures adjacent take @Damage[1d4[fire]] damage (@Check[reflex|dc:14|basic] save).</p>").auto, []);
+  /* 2: an aura's own damage and DC before the trigger aren't the ability's; a bare "it" in an aura isn't the creature */
+  const a = T.readAbility({ html: "<p>30 feet. A creature in the aura takes @Damage[2d6[fire]] damage (@Check[fortitude|dc:30|basic] save). Whenever the festrog takes slashing damage, creatures adjacent to it take @Damage[1d4[poison]] damage (@Check[reflex|dc:14|basic] save).</p>", actionType: "passive", names: ["Festrog"], traits: ["aura"] });
+  assert.deepEqual(a.auto[0].damage, [{ formula: "1d4", type: "poison" }]); assert.equal(a.auto[0].save.dc, 14); assert.equal(a.auto[0].reach, 5);
+  assert.equal(T.readAbility({ html: "<p>10 feet. If it takes damage, it is Frightened 1.</p>", actionType: "passive", names: ["Festrog"], traits: ["aura"] }), null);
+  /* 4: persistent damage in a splash is the GM's */
+  assert.equal(P("<p>Whenever the festrog takes slashing damage, creatures adjacent take @Damage[1d4[poison],1d4[persistent,bleed]] damage (@Check[reflex|dc:14|basic] save).</p>").gm, true);
+  /* 9: a negation, or a condition on someone else, isn't put on */
+  assert.deepEqual(P("<p>Whenever the festrog takes fire damage, it can't become @UUID[Compendium.pf2e.conditionitems.Item.x]{Fatigued}.</p>").auto, []);
+  assert.deepEqual(P("<p>Whenever the festrog takes fire damage, the attacking foe is @UUID[Compendium.pf2e.conditionitems.Item.x]{Dazzled}.</p>").auto, []);
+  assert.deepEqual(P("<p>Whenever the festrog takes fire damage, it becomes @UUID[Compendium.pf2e.conditionitems.Item.x]{Slowed 1} for 1 round.</p>").auto, [{ kind: "condition", slug: "slowed", value: 1, duration: { value: 1, unit: "rounds", expiry: "turn-start" } }]);
+  /* 10: a token renamed "Strange Creature" doesn't make another creature its own subject */
+  assert.equal(T.readAbility({ html: "<p>Whenever another creature within 30 feet takes damage, it is @UUID[Compendium.pf2e.conditionitems.Item.x]{Frightened 1}.</p>", actionType: "passive", names: ["Strange Creature"] }), null);
+});
+t("review 0.12.0: the types really taken, after immunities and resistances", () => {
+  const d = { types: ["slashing", "fire"], perType: { slashing: 8, fire: 3 }, total: 11 };
+  assert.deepEqual(T.takenTypes(d, { resistances: [{ type: "fire", value: 5 }] }).types, ["slashing"]);
+  assert.deepEqual(T.takenTypes(d, { immunities: ["fire"] }).types, ["slashing"]);
+  assert.deepEqual(T.takenTypes(d, { resistances: [{ type: "all-damage", value: 3 }] }).types, ["slashing"]);
+  assert.deepEqual(T.takenTypes(d, { resistances: [{ type: "physical", value: 10 }] }).types, ["fire"]);
+  assert.deepEqual(T.takenTypes(d, {}).rawTypes, ["slashing", "fire"]);
+  const pyro = T.readAbility({ html: "<p>If the festrog takes fire damage, it becomes @UUID[Compendium.pf2e.conditionitems.Item.x]{Frightened 1}.</p>", actionType: "passive", names: ["Festrog"] }).trigger;
+  assert.equal(T.setsOff(pyro, T.takenTypes(d, { resistances: [{ type: "fire", value: 5 }] })), false);
+  assert.equal(T.setsOff({ ...pyro, would: true }, T.takenTypes(d, { immunities: ["fire"] })), true);
+});
+
 console.log(`unit: ${n} groups passed`);

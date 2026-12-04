@@ -52,20 +52,30 @@ export function checkOf(inner) {
 }
 
 /** The words of the text with every link turned into plain words ("@Damage[1d4[poison]]" into "1d4 poison", a link into its label). */
-export function wordsOf(html) {
-  const s = String(html ?? ""); let out = "", at = 0;
+export const wordsOf = html => wordsAndLinks(html).text;
+
+/** The words, and each link with `wat`: where its words start in them (review 0.12.0, 2: only the links from the trigger on count). */
+export function wordsAndLinks(html) {
+  const s = String(html ?? ""), links = [];
+  const plainPart = x => x.replace(/\[\[[^\]]*\]\]\{([^}]*)\}/g, "$1").replace(/\[\[[^\]]*\]\]/g, "").replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&rsquo;/g, "'").replace(/\s+/g, " ");
+  let out = "", at = 0;
+  const add = piece => { if (out.endsWith(" ") && piece.startsWith(" ")) piece = piece.slice(1); if (!out && piece.startsWith(" ")) piece = piece.slice(1); out += piece; };
   for (const l of inlineLinks(s)) {
-    out += s.slice(at, l.at);
-    if (l.label) out += l.label;
-    else if (l.kind === "Damage") out += damageParts(l.inner).map(d => `${d.formula} ${d.persistent ? "persistent " : ""}${d.type}`).join(" plus ");
-    else if (l.kind === "Check") { const c = checkOf(l.inner); out += `${c.dc ? `DC ${c.dc} ` : ""}${c.basic ? "basic " : ""}${c.stat.charAt(0).toUpperCase()}${c.stat.slice(1)}`; }
-    else if (l.kind === "Template") out += l.inner.replace(/type:/, "").split("|").join(" ");
-    else out += l.inner.split(".").pop();
+    add(plainPart(s.slice(at, l.at)));
+    let w;
+    if (l.label) w = l.label;
+    else if (l.kind === "Damage") w = damageParts(l.inner).map(d => `${d.formula} ${d.persistent ? "persistent " : ""}${d.type}`).join(" plus ");
+    else if (l.kind === "Check") { const c = checkOf(l.inner); w = `${c.dc ? `DC ${c.dc} ` : ""}${c.basic ? "basic " : ""}${c.stat.charAt(0).toUpperCase()}${c.stat.slice(1)}`; }
+    else if (l.kind === "Template") w = l.inner.replace(/type:/, "").split("|").join(" ");
+    else w = l.inner.split(".").pop();
+    w = plainPart(w);
+    links.push({ ...l, wat: out.length });
+    add(w);
     at = l.end;
   }
-  out += s.slice(at);
-  out = out.replace(/\[\[[^\]]*\]\]\{([^}]*)\}/g, "$1").replace(/\[\[[^\]]*\]\]/g, "");
-  return out.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&rsquo;/g, "'").replace(/\s+/g, " ").trim();
+  add(plainPart(s.slice(at)));
+  return { text: out.replace(/\s+$/, ""), links };
 }
 
 const singular = w => w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w;
@@ -74,8 +84,9 @@ export function isSelf(subject, names = []) {
   const words = String(subject ?? "").toLowerCase().replace(/[^a-z\s'-]/g, " ").split(/\s+/).filter(Boolean).filter(w => !["the", "a", "an"].includes(w));
   if (!words.length) return false;
   if (PRONOUNS.has(words[0]) && words.length === 1) return true;
-  if (OTHERS.has(singular(words[0]))) return false;
-  const own = new Set(names.flatMap(n => String(n ?? "").toLowerCase().replace(/\([^)]*\)/g, " ").replace(/[^a-z\s'-]/g, " ").split(/\s+/)).filter(w => w.length >= 3).map(singular));
+  if (words.slice(0, 3).some(w => OTHERS.has(singular(w)) || w === "another" || w === "each")) return false;
+  /* review 0.12.0, 10: a token renamed "Strange Creature" doesn't make "creature" its own word */
+  const own = new Set(names.flatMap(n => String(n ?? "").toLowerCase().replace(/\([^)]*\)/g, " ").replace(/[^a-z\s'-]/g, " ").split(/\s+/)).filter(w => w.length >= 3).map(singular).filter(w => !OTHERS.has(w) && !["strange", "unknown", "mysterious", "the"].includes(w)));
   return words.slice(0, 3).some(w => own.has(singular(w)));
 }
 
@@ -106,7 +117,7 @@ function qualifier(q) {
 
 /** The trigger in an ability's text: { subject, would, types (null: any), crit, min, enemy, trait, attack, extra, sentence, at } or null
     when the text has no damage trigger on the creature itself that a blow can decide. */
-export function triggerOf(html, names = []) {
+export function triggerOf(html, names = [], { aura = false } = {}) {
   const text = wordsOf(html);
   const sentences = text.split(/(?<=[.!?])\s+/);
   let at = 0;
@@ -115,7 +126,9 @@ export function triggerOf(html, names = []) {
     const head = /\b(whenever|when|each time|every time|if)\s+(.{1,80}?)\s+(would\s+)?(takes?|is dealt|is damaged by|is struck by|is hit by)\s+(.*)$/i.exec(s);
     if (head) {
       const subject = head[2], would = !!head[3], verb = head[4].toLowerCase(), rest = head[5];
-      const self = isSelf(subject.replace(/\bthat\b.*$/i, ""), names);
+      const subj = subject.replace(/\bthat\b.*$/i, "");
+      /* review 0.12.0, 2: in an aura's text a bare "it" can be the creature in the aura */
+      const self = isSelf(subj, names) && !(aura && PRONOUNS.has(subj.trim().toLowerCase()));
       if (self) {
         let t = null;
         let m;
@@ -153,16 +166,21 @@ export function reachOf(html, words) {
     { kind: "effect", uuid, name } (a creature effect on itself), { kind: "condition", slug, value, duration } (on itself),
     { kind: "persistent", formula, type } (on itself). Anything else (an aimed area, a save that isn't basic, a flat check first, a split,
     words this can't act on) leaves the ability to the GM, who gets the card's reminder. */
-export function effectOf(html, trig) {
-  const s = String(html ?? ""), links = inlineLinks(s), words = wordsOf(s), auto = [];
-  let gm = !!trig?.extra || !!trig?.would;
+export function effectOf(html, trig, names = []) {
+  const s = String(html ?? ""), wl = wordsAndLinks(s), words = wl.text, auto = [];
+  /* review 0.12.0, 2: only what comes from the trigger sentence on (an aura's own damage and DC before it are not the ability's) */
+  const links = wl.links.filter(l => l.wat >= (trig?.at ?? 0));
+  /* review 0.12.0, 1: a subject this can't judge ("a blob that has 10 or more HP") leaves it all to the GM */
+  if (trig?.extra) return { auto: [], gm: true };
+  let gm = !!trig?.would;
   const checks = links.filter(l => l.kind === "Check").map(l => checkOf(l.inner));
   const damage = links.filter(l => l.kind === "Damage").flatMap(l => damageParts(l.inner));
   if (checks.some(c => c.stat === "flat")) return { auto: [], gm: true };
   const saves = checks.filter(c => ["fortitude", "reflex", "will"].includes(c.stat));
-  const after = words.slice(Math.max(0, words.indexOf(trig?.sentence ?? "")));
+  const after = words.slice(trig?.at ?? 0);
   if (saves.length) {
-    const reach = reachOf(s, after), save = saves[0], hits = damage.filter(d => !d.persistent);
+    const reach = reachOf(links.filter(l => l.kind === "Template").map(l => `@Template[${l.inner}]`).join(" "), after), save = saves[0], hits = damage.filter(d => !d.persistent);
+    if (damage.some(d => d.persistent)) gm = true;   /* review 0.12.0, 4: persistent damage in a splash is the GM's */
     const toOthers = /\b(?:creatures?|each creature|all creatures)\b/i.test(after) && !/\battack(?:ing|er)\b/i.test(after);
     if (saves.length === 1 && save.basic && save.dc && typeof reach === "number" && hits.length && toOthers && !/\bnon-\w+/i.test(after)) {
       auto.push({ kind: "splash", reach, damage: hits.map(d => ({ formula: d.formula, type: d.type })), save: { stat: save.stat, dc: save.dc }, options: save.options });
@@ -178,8 +196,11 @@ export function effectOf(html, trig) {
   if (!fx.length) {
     for (const l of links.filter(x => x.kind === "UUID" && /conditionitems\.Item\./.test(x.inner))) {
       /* only a condition the creature itself becomes ("it becomes Frightened 1", "becoming Stunned 1"); not "any creature Grabbed", "they fall Unconscious", "all creatures are Concealed" */
-      const before = wordsOf(s.slice(Math.max(0, l.at - 60), l.at)).toLowerCase();
-      if (!/\b(?:becomes?|becoming|is|are)\s*$/.test(before) || /\b(?:creatures?|targets?|enemies|enem(?:y)|allies|ally|attacker)\b/.test(before.split(/[.;]/).pop())) { gm = true; continue; }
+      const before = words.slice(Math.max(trig?.at ?? 0, l.wat - 80), l.wat).toLowerCase().split(/[.;,]/).pop().trim();
+      const vm = /^(.*?)\b(?:becomes?|becoming|is|are)$/.exec(before);
+      /* review 0.12.0, 9: never a negation ("can't become"), and the one becoming it must be the creature itself */
+      const who = vm ? vm[1].replace(/\b(?:and|then|also)\b/g, " ").trim() : null;
+      if (!vm || /\b(?:can't|cannot|can not|doesn't|does not|don't|isn't|aren't|not|no longer|never)\b/.test(vm[1]) || (who && !isSelf(who, names))) { gm = true; continue; }
       const m = /^([A-Za-z-]+)(?:\s+(\d+))?$/.exec((l.label ?? "").trim()); if (!m) { gm = true; continue; }
       const slug = m[1].toLowerCase(); if (!CONDITIONS.includes(slug)) { gm = true; continue; }
       const tail = wordsOf(s.slice(l.end, l.end + 80)).toLowerCase();
@@ -200,10 +221,10 @@ export function effectOf(html, trig) {
 }
 
 /** An ability's whole reading: { trigger, auto, gm } or null (not a passive ability with a damage trigger on its creature). */
-export function readAbility({ html, actionType, names = [] } = {}) {
+export function readAbility({ html, actionType, names = [], traits = [] } = {}) {
   if (actionType !== "passive") return null;
-  const trigger = triggerOf(html, names); if (!trigger) return null;
-  const { auto, gm } = effectOf(html, trigger);
+  const trigger = triggerOf(html, names, { aura: (traits ?? []).includes("aura") }); if (!trigger) return null;
+  const { auto, gm } = effectOf(html, trigger, names);
   return { trigger, auto, gm };
 }
 
@@ -212,7 +233,8 @@ export function readAbility({ html, actionType, names = [] } = {}) {
 export function setsOff(trigger, dealt) {
   if (!trigger || !dealt) return false;
   if (dealt.none && !trigger.would) return false;
-  const types = trigger.types, got = dealt.types ?? [];
+  /* review 0.12.0, 3: "takes fire damage" counts the types left after immunities and resistances; "would take" counts the blow's own */
+  const types = trigger.types, got = (trigger.would ? dealt.rawTypes ?? dealt.types : dealt.types) ?? [];
   if (types && !types.some(t => got.includes(t))) return false;
   if (trigger.crit && !dealt.crit) return false;
   if (trigger.enemy && dealt.enemy !== true) return false;
@@ -223,6 +245,16 @@ export function setsOff(trigger, dealt) {
     if (amt < trigger.min) return false;
   }
   return true;
+}
+
+/** The types a creature really takes from a blow: a type it is immune to, or resists by at least the amount (its own resistance or
+    one to all damage), is gone. iwr: { immunities: [types], resistances: [{ type, value }] }. Exceptions and doubled resistances are
+    not read: a best guess, which "would take" abilities don't need. */
+export function takenTypes(dealt, iwr = {}) {
+  const imm = new Set(iwr.immunities ?? []), res = iwr.resistances ?? [];
+  const resOf = t => Math.max(0, ...res.filter(r => r.type === t || r.type === "all-damage" || (r.type === "physical" && PHYSICAL.includes(t)) || (r.type === "energy" && ENERGY.includes(t))).map(r => Number(r.value) || 0));
+  const kept = (dealt?.types ?? []).filter(t => !imm.has(t) && !(imm.has("physical") && PHYSICAL.includes(t)) && !(imm.has("energy") && ENERGY.includes(t)) && (Number(dealt.perType?.[t]) || 0) > resOf(t));
+  return { ...dealt, rawTypes: dealt?.types ?? [], types: kept };
 }
 
 /** The blow as the damage-taken card's roll options say it, when no page wrote what it dealt (the fallback): the item's damage type,
@@ -261,7 +293,7 @@ export function triggerWords(c, { gm = true, showDC = gm } = {}) {
     else if (r.state === "saved") out.push(`${r.name}: ${degreeWords[r.degree] ?? "rolled"}, ${r.amount ? `${r.amount} damage` : "no damage"}.`);
     else if (r.state === "error") out.push(`${r.name}: couldn't be applied; the GM applies it.`);
   }
-  for (const d of c.done ?? []) out.push(d);
+  for (const d of c.done ?? []) { if (/^\(GM\) /.test(d)) { if (gm) out.push(d.slice(5)); } else out.push(d); }
   if (gm && c.gm) out.push(c.parts?.length ? "The rest of the ability is for the GM (its text below)." : "For the GM to apply (its text below).");
   if (c.undone) out.push("Undone by the GM.");
   return out;

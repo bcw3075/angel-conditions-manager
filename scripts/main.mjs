@@ -12,7 +12,7 @@ import { dyingHooks, useDyingQueue, knockout, hurt, healedUp, recovery, recovery
 import { maneuverKind } from "./maneuverlogic.mjs";
 import { maneuverHooks, useManeuverQueue, maneuverCardKind, handleManeuver, renderManeuver, undoManeuver, gmChoice, grip, turnEdge, holdersOf } from "./maneuvers.mjs";
 import { dcHooks, useDcQueue, renderDcs, dcsOf, setDC, rollReduce, handleReduce, undoReduce, recordOf } from "./dcs.mjs";
-import { triggerHooks, useTriggerQueue, wrapApplyDamage, stampDealt, renderTrigger, abilitiesOf, fireAbility, onDamageTaken, onTriggerSave, undoTrigger, rollTriggerSave } from "./triggers.mjs";
+import { triggerHooks, useTriggerQueue, wrapApplyDamage, stampDealt, renderTrigger, abilitiesOf, fireAbility, onDamageTaken, onTriggerSave, askUndo, rollTriggerSave } from "./triggers.mjs";
 
 const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 
@@ -153,6 +153,6 @@ Hooks.once("ready", () => {
     handleDamageTaken: async id => { const m = game.messages.get(id); if (!m || !isActiveGM()) return null; return later(() => onDamageTaken(m)); },
     handleTriggerSave: async id => { const m = game.messages.get(id); if (!m || !isActiveGM()) return null; return later(() => onTriggerSave(m)); },
     rollTriggerSave: async (id, row) => rollTriggerSave(game.messages.get(id), row),
-    undoTrigger: async id => undoTrigger(game.messages.get(id)),
+    undoTrigger: async id => { const m = game.messages.get(id); return m && game.user.isGM ? askUndo(m) : false; },   /* review 0.12.0, 11: through the active GM's queue */
   };
 });
