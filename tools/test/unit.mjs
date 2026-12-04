@@ -678,6 +678,9 @@ t("a blow sets it off or not", () => {
   const co = ab("Coarti", "Blood Contract").trigger;
   assert.equal(T.setsOff(co, { types: ["slashing"], traits: ["holy"] }), true); assert.equal(T.setsOff(co, { types: ["slashing"], traits: [] }), false);
   assert.equal(T.setsOff(ab("Carnivorous Blob", "Split").trigger, { types: ["piercing"], attack: false }), false);
+  /* live test 0.12.0: an attack that "would deal" slashing sets Split off even though the ooze is immune and took none */
+  assert.equal(ab("Carnivorous Blob", "Split").trigger.would, true);
+  assert.equal(T.setsOff(ab("Carnivorous Blob", "Split").trigger, { types: [], rawTypes: ["slashing"], perType: { slashing: 6 }, total: 6, attack: true }), true);
   assert.equal(T.setsOff(null, { types: ["fire"] }), false);
 });
 t("the fallback reading from a card's roll options", () => {

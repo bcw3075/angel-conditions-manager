@@ -18,6 +18,9 @@ const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.
 export const triggersOn = () => { try { return game.settings.get(ID, "damageAbilities"); } catch { return false; } };
 const tokenOf = actor => actor?.token ?? actor?.getActiveTokens?.(false, true)?.[0]?.document ?? null;
 const isDead = actor => !!actor?.isDead || (actor?.hitPoints?.value === 0 && actor?.hasCondition?.("dead"));
+/* PF2e's playersCanSeeName is false for every NPC token unless its name rule is on (traps; dying.mjs 0.9.0): found live in 0.12.0's test build */
+const nameRule = () => { try { return !!game.settings.get("pf2e", "metagame_tokenSetsNameVisibility"); } catch { return false; } };
+const secretName = t => nameRule() && t?.playersCanSeeName === false;
 const gms = () => game.users.filter(u => u.isGM).map(u => u.id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const DamageRollClass = () => CONFIG.Dice.rolls.find(r => r.name === "DamageRoll");
@@ -144,14 +147,14 @@ export async function fireAbility(actor, item, reading, { from = null, dealt = n
     for (const t of scene.tokens.contents) {
       if (t.id === token.id || !t.actor?.isOfType?.("creature") || isDead(t.actor)) continue;
       if (feetBetween(here, spaceOf(t, grid), feet) > p.reach || (p.reach > 5 && !lineOfEffect(scene, token, t))) continue;
-      rows.push({ token: t.uuid, actor: t.actor.uuid, name: t.name, secret: t.playersCanSeeName === false, hidden: !!t.hidden, part: parts.length - 1, state: "waiting", degree: null, amount: null, card: null,
+      rows.push({ token: t.uuid, actor: t.actor.uuid, name: t.name, secret: secretName(t), hidden: !!t.hidden, part: parts.length - 1, state: "waiting", degree: null, amount: null, card: null,
         /* a hidden creature's splash is rolled for everyone (a player's button would show it) */
         player: !!t.actor.hasPlayerOwner && !hidden && !t.hidden });
     }
   }
   if (!walls) done.push("(GM) Walls weren't checked: the scene isn't open on the GM's page.");
   const gmOnly = hidden || !reading.auto.length;
-  const c = { actor: actor.uuid, token: token?.uuid ?? null, item: item.uuid, ability: item.name, name, secret: token?.playersCanSeeName === false, hidden, took: tookWords(dealt), from: from?.id ?? null, depth,
+  const c = { actor: actor.uuid, token: token?.uuid ?? null, item: item.uuid, ability: item.name, name, secret: secretName(token), hidden, took: tookWords(dealt), from: from?.id ?? null, depth,
     traits: item.system?.traits?.value ?? [], parts, rows, done, gm: gmLeft, text: gmLeft ? wordsOf(item.system?.description?.value) : "", undo, undone: false, at: Date.now() };
   const card = await ChatMessage.implementation.create({
     speaker: ChatMessage.implementation.getSpeaker({ actor, token }),

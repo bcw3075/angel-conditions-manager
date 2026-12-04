@@ -134,12 +134,12 @@ export function triggerOf(html, names = [], { aura = false } = {}) {
         let m;
         if (verb === "is damaged by" && (m = /^(?:an? )?(attacker's )?critical hit\b/i.exec(rest))) t = { types: null, crit: true };
         else if ((verb === "is struck by" || verb === "is hit by") && (m = /^a critical hit that deals (.+?) damage\b/i.exec(rest))) { const ty = typesNamed(m[1]); if (ty) t = { types: ty, crit: true }; }
-        else if (verb === "is hit by" && (m = /^an attack that would deal (.+?) damage\b/i.exec(rest))) { const ty = typesNamed(m[1]); if (ty) t = { types: ty, attack: true }; }
+        else if (verb === "is hit by" && (m = /^an attack that would deal (.+?) damage\b/i.exec(rest))) { const ty = typesNamed(m[1]); if (ty) t = { types: ty, attack: true, would: true }; }   /* "would deal": sets it off even when immune (live test 0.12.0: black pudding) */
         else if (/^takes?$|^is dealt$/.test(verb) && (m = /^(?:(?:at least|more than) (\d+) |(\d+) or more )?(?:([a-z ,]+?) )?damage(?: (?:from|by) ([^,;]+?))?(?: beyond (?:its|their) resistance)?(?=,|;| or | and |\.|$)/i.exec(rest))) {
           const ty = m[3] ? typesNamed(m[3]) : [], q = qualifier(m[4]), n = m[1] ?? m[2];
           if (ty && q) t = { types: ty.length ? ty : null, ...q, ...(n ? { min: Number(n) + (/^more than/i.test(rest) ? 1 : 0) } : {}) };
         }
-        if (t) return { subject: subject.trim(), would, types: t.types ?? null, crit: !!t.crit, min: t.min ?? null, enemy: !!t.enemy, trait: t.trait ?? null,
+        if (t) return { subject: subject.trim(), would: would || !!t.would, types: t.types ?? null, crit: !!t.crit, min: t.min ?? null, enemy: !!t.enemy, trait: t.trait ?? null,
           attack: !!t.attack, extra: /\bthat\b/i.test(subject), sentence: s, at };
       }
     }
