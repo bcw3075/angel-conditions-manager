@@ -738,4 +738,16 @@ t("review 0.12.0: the types really taken, after immunities and resistances", () 
   assert.equal(T.setsOff({ ...pyro, would: true }, T.takenTypes(d, { immunities: ["fire"] })), true);
 });
 
+t("live test 0.12.0: two triggers in one text, and two conditions sharing a duration", () => {
+  const C = (id, l) => `@UUID[Compendium.pf2e.conditionitems.Item.${id}]{${l}}`;
+  const tallow = `<p>Whenever the tallow ooze takes fire damage, it becomes ${C("nlCjDvLMf2EkV2dl", "Quickened")} for 1 round (it can only Stride or Strike with the extra action). Whenever the tallow ooze is dealt cold damage (even if that damage is prevented by its resistance), it becomes ${C("xYTAsEpcJE1Ccni3", "Slowed 1")} for 1 round.</p>`;
+  const t = T.readAbility({ html: tallow, actionType: "passive", names: ["Tallow Ooze"] });
+  assert.deepEqual(t.auto.map(a => a.slug), ["quickened"]);
+  assert.equal(t.gm, true);
+  const drake = `<p>When a desert drake takes damage from a critical hit, it becomes ${C("TkIyaNPgTZFBCCuh", "Dazzled")} and ${C("nlCjDvLMf2EkV2dl", "Quickened")} for 1 round.</p>`;
+  const d = T.readAbility({ html: drake, actionType: "passive", names: ["Mutant Desert Drake", "desert drake"] });
+  assert.deepEqual(d.auto, []);
+  assert.equal(d.gm, true);
+});
+
 console.log(`unit: ${n} groups passed`);

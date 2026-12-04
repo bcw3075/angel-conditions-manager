@@ -169,15 +169,20 @@ export function reachOf(html, words) {
 export function effectOf(html, trig, names = []) {
   const s = String(html ?? ""), wl = wordsAndLinks(s), words = wl.text, auto = [];
   /* review 0.12.0, 2: only what comes from the trigger sentence on (an aura's own damage and DC before it are not the ability's) */
-  const links = wl.links.filter(l => l.wat >= (trig?.at ?? 0));
+  /* live test 0.12.0 (Tallow Ooze): a second trigger later in the text ("whenever it is dealt cold damage...") has its own parts; only this
+     trigger's part is read, and the GM gets the rest */
+  const from = trig?.at ?? 0, past = from + (trig?.sentence?.length ?? 0);
+  const nx = /\b(?:whenever|when|each time|every time)\b[^.]*?\b(?:takes?|is dealt|is damaged|is struck|is hit)\b/i.exec(words.slice(past));
+  const cut = nx ? past + nx.index : Infinity;
+  const links = wl.links.filter(l => l.wat >= from && l.wat < cut);
   /* review 0.12.0, 1: a subject this can't judge ("a blob that has 10 or more HP") leaves it all to the GM */
   if (trig?.extra) return { auto: [], gm: true };
-  let gm = !!trig?.would;
+  let gm = !!trig?.would || cut < Infinity;
   const checks = links.filter(l => l.kind === "Check").map(l => checkOf(l.inner));
   const damage = links.filter(l => l.kind === "Damage").flatMap(l => damageParts(l.inner));
   if (checks.some(c => c.stat === "flat")) return { auto: [], gm: true };
   const saves = checks.filter(c => ["fortitude", "reflex", "will"].includes(c.stat));
-  const after = words.slice(trig?.at ?? 0);
+  const after = words.slice(from, cut === Infinity ? undefined : cut);
   if (saves.length) {
     const reach = reachOf(links.filter(l => l.kind === "Template").map(l => `@Template[${l.inner}]`).join(" "), after), save = saves[0], hits = damage.filter(d => !d.persistent);
     if (damage.some(d => d.persistent)) gm = true;   /* review 0.12.0, 4: persistent damage in a splash is the GM's */
@@ -205,6 +210,8 @@ export function effectOf(html, trig, names = []) {
       const slug = m[1].toLowerCase(); if (!CONDITIONS.includes(slug)) { gm = true; continue; }
       const tail = wordsOf(s.slice(l.end, l.end + 80)).toLowerCase();
       let duration = null;
+      /* live test 0.12.0 (Mutant Desert Drake): "becomes Dazzled and Quickened for 1 round" shares one duration between two; left to the GM */
+      if (/^\s*(?:and|or|,)/.test(tail)) { gm = true; continue; }
       const r = /^\s*for (\d+) (round|minute)s?\b/.exec(tail);
       if (r) duration = { value: Number(r[1]), unit: `${r[2]}s`, expiry: "turn-start" };
       else if (/^\s*until the end of (?:its|their|his|her) next turn\b/.test(tail)) duration = { value: 1, unit: "rounds", expiry: "turn-end" };
