@@ -208,7 +208,7 @@ export async function handleReduce(message, facts = saveFacts(message?.flags?.pf
       if (first) await first.update({ [`flags.${ID}.reduce.undone`]: true, [`flags.${ID}.reduce.rerolled`]: true }).catch(() => null);
       if (lastOk) await setLast(actor, { ...last, undone: true });
     }
-    item = actor.items.get(itemId);
+    item = actor.items.get(itemId) ?? (r0?.changes?.length ? actor.getCondition?.(slug) ?? null : null);   /* review B1: a timed copy comes back with a new id */
   }
   const res = { name, slug, how, item: itemId, from: item?.value ?? null, to: item?.value ?? null, degree: facts.degree, at: Date.now() };
   if (card && game.messages.get(card)) await game.messages.get(card).update({ [`flags.${ID}.dcCard.used`]: message.id });
@@ -400,7 +400,7 @@ export function renderDcs(message, html) {
   const box = document.createElement("div"); box.className = "acm-reduce";
   box.style.cssText = "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
   const p = document.createElement("p"); p.style.margin = "0";
-  p.textContent = `${res.how === "retch" ? "Retch" : "New save"}: ${resultWords(res)}`; box.append(p);
+  p.textContent = `${res.how === "retch" ? "Retch" : "New save"}: ${resultWords(res, { gm: game.user.isGM })}`; box.append(p);
   if (res.rerolled) p.textContent += " (replaced by a reroll)";
   if (game.user.isGM && !res.undone && (res.kept || res.changes?.length)) box.append(button("Undo", null, () => undoReduce(message)));
   const content = html.querySelector(".message-content");

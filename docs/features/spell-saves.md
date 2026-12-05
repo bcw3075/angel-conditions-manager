@@ -30,7 +30,7 @@ Spell save results: when a creature saves against a spell the party or the GM ca
 - (ss-5) {live} A Runner monster casts a save spell at a player: nothing from this module (no line, nothing doubled).
 - (ss-6) {unit} The pure logic: degree texts, body sentences, durations, each condition's own duration, the spell's duration, "As failure, but", the GM cases, the card's words.
 - (ss-7) {live} A save spell at a concealed enemy, the targeting flat check failed, then its save rolled from Toolbelt's row and failed: no condition goes on and no line is added; a creature immune to two conditions of one result for the same reason is named once.
-- (ss-12) {live} A spell whose failure text gives a condition that can't be reduced below 1 while in the area (or for its duration): the hold is on the Timers list and the card has a hold row; Undo takes both off.
+- (ss-8) {live} A spell whose failure text gives a condition that can't be reduced below 1 while in the area (or for its duration): the hold is on the Timers list and the card has a hold row; Undo takes both off.
 
 ## Traps
 - PF2e writes "the spell's" as `&#39;` in descriptions: normalise before matching words.

@@ -37,6 +37,7 @@ Abilities that fire when their creature takes damage: a monster's passive abilit
 - (da-9) {live} The reader over every creature of the main bestiaries in PF2 Test (Monster Core 1 and 2, Bestiary 1 to 3, Rage of Elements, NPC Core): no error, and each ability it reads is one with a damage trigger on itself.
 
 ## Traps
+- `tokenOf` read `getActiveTokens(false, true)[0].document`, which is undefined (the call already answers documents): a linked creature (a PC, a linked NPC) had no token, so its splash had no center and its name came from the actor. Fixed in 0.13.0's review; not re-run live (u-15).
 - The trigger types come from the page that applied the damage (the wrapper); PF2e's damage-taken card names only the item's first damage type in its options, so a flaming longsword's fire would be missed without the stamp.
 - A minimum ("at least 10 slashing damage") is measured before resistances, from the roll.
 - PF2e's `playersCanSeeName` is false for every NPC token unless the name rule is on: read it only with that setting on (found again in 0.12.0's live test).

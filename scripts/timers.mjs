@@ -4,7 +4,7 @@
 import { ID } from "./effect.mjs";
 import { afflictionOf, afflictOn } from "./afflict.mjs";
 import { parseAffliction, isAfflictionItem } from "./afflictlogic.mjs";
-import { holdFromTool, holdLines } from "./sources.mjs";
+import { holdFromTool, holdLines, holdsSettingOn } from "./sources.mjs";
 import { UNITS, EXPIRIES, NOT_TIMED, counted, cleanDuration, timedEffectData, isTimer, sortTimers, rowWords } from "./timerlogic.mjs";
 
 const TOOLBELT = "pf2e-toolbelt", TB_KEY = "pf2e-toolbelt.conditionManager.enabled";
@@ -61,7 +61,7 @@ export async function openTool({ tokens = null, slug = null, value = 1 } = {}) {
     <div class="form-group"><label>Source</label><input type="text" name="source" placeholder="What caused it (optional)"></div>
     <div class="form-group"><label>DC</label><input type="number" name="dc" min="1" max="60" placeholder="optional" style="flex:0 0 5em"><select name="stat"><option value="fortitude">Fortitude</option><option value="reflex">Reflex</option><option value="will">Will</option></select><p class="hint">Sickened's Retch is always Fortitude.</p></div>
     <div class="form-group"><label>Label</label><input type="text" name="label" placeholder="Effect: (condition)"></div>
-    ${game.user.isGM ? `<div class="form-group"><label>Can't go below</label><input type="number" name="floor" min="0" max="20" placeholder="no floor" style="flex:0 0 5em"><p class="hint">A floor while this lasts (Dirge of Doom's "can't reduce its frightened value below 1").</p></div>
+    ${game.user.isGM && holdsSettingOn() ? `<div class="form-group"><label>Can't go below</label><input type="number" name="floor" min="0" max="20" placeholder="no floor" style="flex:0 0 5em"><p class="hint">A floor while this lasts (Dirge of Doom's "can't reduce its frightened value below 1").</p></div>
     <div class="form-group"><label>Can't be lowered</label><input type="checkbox" name="lock"><p class="hint">Nothing lowers or removes it while this lasts (Raise Dead's week).</p></div>
     <div class="form-group"><label>Doesn't drop by itself</label><input type="checkbox" name="steady"><p class="hint">Frightened doesn't go down at the end of its turns while this lasts.</p></div>` : ""}
     ${game.user.isGM ? `<div class="form-group"><label>Hide from players</label><input type="checkbox" name="hidden"><p class="hint">Hides the effect's name and the DC card; the condition itself still shows.</p></div>` : ""}`;

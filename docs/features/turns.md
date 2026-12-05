@@ -34,7 +34,7 @@ Turn start and end: stunned lowers the actions a creature regains, frightened go
 - (tn-7) {live} {player} As Test Player: the stunned card shows on their creature without an Undo; a hidden monster's stunned card doesn't reach them.
 - (tn-8) {live} A Runner monster turn with stunned and persistent damage on the monster: the Runner gives it the right number of actions (reads the stun count), the damage is applied once, nothing doubles.
 - (tn-9) {unit} The pure logic: frightened, stunned, the stun flag, card words, which cards are persistent damage or healing, the Workbench settings list.
-- (tu-20) {live} Frightened 2 with a floor of 1 from the timed-condition tool: the turn end stops at 1 and the card names the hold.
+- (tn-10) {live} Frightened 2 with a floor of 1 from the timed-condition tool: the turn end stops at 1 and the card names the hold.
 
 ## Traps
 - When the last turn of a round ends, `pf2e.endTurn` fires after the combat has moved on, so `combat.round` is already the next round; the round the turn belonged to is `combat.previous.round` (seen live, 0.7.0).

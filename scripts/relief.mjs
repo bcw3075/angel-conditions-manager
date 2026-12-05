@@ -58,7 +58,7 @@ export async function handleRelief(message, slug = reliefCardKind(message)) {
   if (!isActiveGM() || !slug || message.flags?.[ID]?.relief) return null;
   const def = RELIEF[slug], rank = rankOf(message), spell = message.item?.name ?? slug;
   const set = rec => message.update({ [`flags.${ID}.relief`]: rec }).then(() => rec);
-  const self = message.token ?? message.actor?.getActiveTokens?.(false, true)?.[0]?.document ?? null;
+  const self = message.token ?? message.actor?.getActiveTokens?.(false, true)?.[0] ?? null;
   const toks = def.self ? (self ? [self] : []) : await targetOf(message);
   if (toks.length !== 1) return set({ spell, slug, name: message.actor?.name, state: "gm", why: toks.length ? "more than one creature targeted" : def.self ? "the caster has no token on a scene" : "no creature targeted" });
   /* 0.12.1 live test: a target the spell's targeting flat check failed against gets nothing (the flat check's line says so); nothing is
@@ -90,6 +90,7 @@ export async function pick(message, key) {
     const c = conds[r.slug]; if (!c) continue;
     /* 0.13.0 (cm-9): through the source record: every copy, its floors and locks; a spell is magic (it opens "except by magic") */
     const low = await lowerCondition(actor, r.slug, r.by, { magic: true });
+    if (low.blocked === "none") continue;   /* review B4: gone meanwhile */
     if (low.blocked) { changes.push({ what: r.slug, slug: r.slug, from: low.from, to: low.from, held: low.blocked, why: low.why ?? null }); continue; }
     changes.push({ what: r.slug, slug: r.slug, from: low.from, to: low.to, lowered: low.changes });
   }

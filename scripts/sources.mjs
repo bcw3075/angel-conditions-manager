@@ -44,14 +44,15 @@ export async function recordRunning(message) {
 /** A creature's holds: [{ id, slug, kind, min, except, ties, words, source: { name, item, actor, token, effect, running, center, feet }, at, turn }]. */
 export const holdsOf = actor => actor?.flags?.[ID]?.holds ?? [];
 
-const tokenOf = actor => actor?.token ?? actor?.getActiveTokens?.(false, true)?.[0]?.document ?? null;
+const tokenOf = actor => actor?.token ?? actor?.getActiveTokens?.(false, true)?.[0] ?? null;
 const docOf = t => t?.document ?? t ?? null;
 
 /** Has the turn a "turn" tie waits for come? turn: { combat, round, at (turn index when made), who (combatant id), edge }. */
 function turnPassed(t) {
   const combat = game.combats?.get(t?.combat); if (!combat) return true;   /* the fight is over */
   const idx = combat.turns.findIndex(c => c.id === t.who); if (idx < 0) return true;
-  const round = idx > t.at ? t.round : t.round + 1;   /* its next turn: later this round, else next round */
+  const cur = t.cur ? combat.turns.findIndex(c => c.id === t.cur) : -1, at = cur >= 0 ? cur : t.at;   /* review A10: by id, so a re-sort doesn't shift it */
+  const round = idx > at ? t.round : t.round + 1;   /* its next turn: later this round, else next round */
   if (combat.round > round) return true;
   if (combat.round < round) return false;
   return t.edge === "end" ? combat.turn > idx : combat.turn >= idx;
@@ -68,6 +69,7 @@ function stateFor(actor, h) {
   if (s.affliction) st.afflictionAlive = actor.items.has(s.affliction);
   if (s.item) { const it = actor.items.get(s.item); st.itemKept = !!it && (it.isInvested ?? it.isEquipped ?? true) !== false; }
   if (h.turn) st.turnPassed = turnPassed(h.turn);
+  else if ((h.ties ?? []).some(t => t.k === "turn")) st.turnPassed = true;   /* review A-C: a turn tie with no fight to count it in ends */
   if ((h.ties ?? []).some(t => t.k === "area")) {
     const center = s.center ? fromUuidSync(s.center) : null, me = tokenOf(actor);
     const feet = (h.ties.find(t => t.k === "area")?.feet) ?? s.feet;
@@ -112,7 +114,7 @@ export async function addHolds(actor, holds, source = {}, { turnOf = null } = {}
     if (!testable) { left.push(h); continue; }
     const combat = turnOf?.parent ?? turnOf?.combat ?? null;
     added.push({ id: foundry.utils.randomID(), slug: h.slug, kind: h.kind, min: h.min ?? null, except: h.except ?? null, ties, words: h.words ?? "",
-      source, at: now(), made: Date.now(), turn: ties.some(t => t.k === "turn") && combat ? { combat: combat.id, round: combat.round, at: combat.turn, who: turnOf.id, edge: ties.find(t => t.k === "turn").edge } : null });
+      source, at: now(), made: Date.now(), turn: ties.some(t => t.k === "turn") && combat ? { combat: combat.id, round: combat.round, at: combat.turn, cur: combat.combatant?.id ?? null, who: turnOf.id, edge: ties.find(t => t.k === "turn").edge } : null });
   }
   if (added.length) await actor.update({ [`flags.${ID}.holds`]: [...holdsOf(actor).filter(h => holdStands(actor, h)), ...added] });
   return { added, left };
@@ -167,13 +169,15 @@ export async function lowerCondition(actor, slug, by = 1, { magic = false, turnE
   if (!actor) return { ...out, blocked: "none" };
   const copies = copiesOf(actor, slug).filter(c => !only || only.includes(c.id));   /* only: one source's copy (a new save ends that source's) */
   if (!copies.length) return { ...out, blocked: "none" };
-  out.from = Math.max(...copies.map(c => Number(c.value ?? 1) || 1));
+  out.from = Math.max(...copiesOf(actor, slug).map(c => Number(c.value ?? 1) || 1));   /* review A4: from and to both over every copy */
   const holds = holdsOn(actor, slug), hold = holdOn(holds, { magic });
   if (slug === "frightened") hold.floor = Math.max(hold.floor, Number(actor.flags?.[WORKBENCH]?.condition?.frightened?.min) || 0);
   hold.floor = Math.max(hold.floor, Number(floor) || 0);
   const standing = hold.by;
   if (turnEnd && hold.steady) return { ...out, to: out.from, blocked: "steady", why: standing.filter(h => h.kind === "steady").map(h => h.source?.name).filter(Boolean).join(", ") || null };
-  const free = copies.filter(c => !c.locked);
+  /* a frightened an effect grants and won't let go (another module's or PF2e's) is the effect's to end: its own decline leaves it
+     alone, as Workbench did (turns feature); this module's own timed copies do decline (review B10) */
+  const free = copies.filter(c => !c.locked && !(turnEnd && c.kind === "granted" && c.item.isLocked));
   if (!free.length) return { ...out, to: out.from, blocked: "lock", why: copies[0].giver?.name ?? null };
   const plan = lowerPlan(free, by, hold);
   if (plan.blocked) return { ...out, to: out.from, blocked: plan.blocked, why: standing.filter(h => h.kind === (plan.blocked === "lock" ? "lock" : "floor")).map(h => h.source?.name).filter(Boolean).join(", ") || why };
@@ -204,23 +208,24 @@ export const endCondition = (actor, slug, opts = {}) => lowerCondition(actor, sl
 /** Put back what a lowering did (the GM's Undo), only where nothing has moved it since. Answers how many changes were put back. */
 export async function restoreLowered(actor, changes = []) {
   if (!actor) return 0;
+  const RAW = { [ID]: { raw: true } };   /* review A2: every page's on-gain hooks (lowering) leave an Undo's writes alone */
   let n = 0;
   for (const c of [...changes].reverse()) {
     if (c.kind === "value") {
       const it = actor.items.get(c.id); if (!it || Number(it.value) !== Number(c.to)) continue;
-      await it.update({ "system.value.value": c.from });
+      await it.update({ "system.value.value": c.from }, RAW);
       if (c.effect && actor.items.has(c.effect)) await actor.items.get(c.effect).update({ [`flags.${ID}.timed.value`]: c.from });
       n++;
     } else if (c.kind === "effect") {
       if (actor.items.has(c.kept._id)) continue;
-      const [eff] = await restoreCopies(actor, [c.kept]);
+      const [eff] = await restoreCopies(actor, [c.kept], RAW);
       /* the grant makes a new condition at the effect's badge value: give it the value it had */
       const cond = eff ? actor.items.find(i => i.type === "condition" && i.flags?.pf2e?.grantedBy?.id === eff.id) : null;
-      if (cond && c.from && Number(cond.value) !== Number(c.from)) await cond.update({ "system.value.value": c.from });
+      if (cond && c.from && Number(cond.value) !== Number(c.from)) await cond.update({ "system.value.value": c.from }, RAW);
       n++;
     } else if (c.kind === "item") {
       if (actor.items.has(c.kept._id)) continue;
-      await actor.createEmbeddedDocuments("Item", [c.kept], { keepId: true }); n++;
+      await actor.createEmbeddedDocuments("Item", [c.kept], { ...RAW, keepId: true }); n++;
     }
   }
   return n;

@@ -36,7 +36,7 @@ The Timers list (every timed effect and affliction on the party and the scene's 
 - (tm-7) {live} PF2e Toolbelt's Condition Manager is switched off for every user that had it on, after a reload; with the setting off it is left alone.
 - (tm-8) {live} A Runner monster turn with a timed condition on its target doubles nothing, and R4's turn-start and turn-end cards still come.
 - (tm-9) {unit} The pure logic: durations, time left in words, the tool's effect data, which effects are timers, their order and words.
-- (ti-20) {live} The tool as GM shows the three hold fields, as Test Player none; a hold given there shows on the Timers list and goes with the effect.
+- (tm-10) {live} The tool as GM shows the three hold fields, as Test Player none; a hold given there shows on the Timers list and goes with the effect.
 
 ## Traps
 - A recreated effect gets a new start from PF2e: an Undo that makes the tool's effect again puts its old `system.start` back (test build 3 restarted 10 minutes).

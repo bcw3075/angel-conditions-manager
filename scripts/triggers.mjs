@@ -16,7 +16,7 @@ export const useTriggerQueue = q => { later = q; };
 
 const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 export const triggersOn = () => { try { return game.settings.get(ID, "damageAbilities"); } catch { return false; } };
-const tokenOf = actor => actor?.token ?? actor?.getActiveTokens?.(false, true)?.[0]?.document ?? null;
+const tokenOf = actor => actor?.token ?? actor?.getActiveTokens?.(false, true)?.[0] ?? null;
 const isDead = actor => !!actor?.isDead || (actor?.hitPoints?.value === 0 && actor?.hasCondition?.("dead"));
 /* PF2e's playersCanSeeName is false for every NPC token unless its name rule is on (traps; dying.mjs 0.9.0): found live in 0.12.0's test build */
 const nameRule = () => { try { return !!game.settings.get("pf2e", "metagame_tokenSetsNameVisibility"); } catch { return false; } };

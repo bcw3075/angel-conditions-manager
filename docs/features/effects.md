@@ -29,6 +29,7 @@ Putting a spell effect on a creature once: rank as level, the caster as origin, 
 - (ef-5) {live} The GM's Undo of a recast (Courageous Anthem cast again) puts the older copies back with their own start, not the recast's.
 
 ## Traps
+- `restoreCopies(actor, docs, options)` (0.13.0) passes write options through, so an Undo can mark its writes (`{ [ID]: { raw: true } }`) for hooks on every page.
 - Testing a recast out of an encounter: a 1-round effect is ended by PF2e once the clock passes 6 s, so a recast after that is a fresh "on", not "renewed" (0.6.1 test).
 
 ## Open items

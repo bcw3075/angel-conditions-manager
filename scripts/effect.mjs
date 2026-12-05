@@ -34,9 +34,9 @@ export async function spreadsItself(uuid) {
 
 /** Put kept copies of effects back (an Undo, a reroll) with their own clocks: PF2e starts a new effect's clock when it is made, so the
     copy's start is written back after (0.6.1: an Undone recast left the older Courageous Anthem running a round longer). */
-export async function restoreCopies(actor, docs) {
+export async function restoreCopies(actor, docs, options = {}) {
   if (!actor || !docs?.length) return [];
-  const made = await actor.createEmbeddedDocuments("Item", docs, { keepId: true });
+  const made = await actor.createEmbeddedDocuments("Item", docs, { ...options, keepId: true });
   const fix = (made ?? []).map(m => { const start = docs.find(d => d._id === m.id)?.system?.start;
     return start && JSON.stringify(m.system?.start ?? null) !== JSON.stringify(start) ? { _id: m.id, "system.start": start } : null; }).filter(Boolean);
   if (fix.length) await actor.updateEmbeddedDocuments("Item", fix);

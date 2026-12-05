@@ -29,6 +29,7 @@ Feats, actions and items that lower conditions: a creature's own abilities as a 
 - (lw-7) {live} With the setting off nothing happens on any path.
 
 ## Traps
+- An Undo's restore must pass `{ [ID]: { raw: true } }` on its writes: the would-gain check is queued, so a page-local `asRaw` guard is gone by the time it runs (review 0.13.0, A2).
 - A preCreateItem handler that returns false cancels the item: B5 returns false only when the condition arrives at 0.
 
 ## Open items

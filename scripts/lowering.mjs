@@ -17,7 +17,7 @@ export const loweringOn = () => { try { return game.settings.get(ID, "lowering")
 let later = job => job();
 export const useLoweringQueue = q => { later = q; };
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const tokenOf = actor => actor?.token ?? actor?.getActiveTokens?.(false, true)?.[0]?.document ?? null;
+const tokenOf = actor => actor?.token ?? actor?.getActiveTokens?.(false, true)?.[0] ?? null;
 const isDead = actor => !!actor?.isDead || (actor?.hitPoints?.value === 0 && actor?.hasCondition?.("dead"));
 const enemyOf = (a, b) => typeof a?.isEnemyOf === "function" ? a.isEnemyOf(b) : !a?.isAllyOf?.(b) && a !== b;
 const MAGIC = new Set(["magical", "arcane", "divine", "occult", "primal"]);
@@ -112,7 +112,7 @@ function preUpdate(item, changes, options, userId) {
 /** A condition was made on a creature with an ability that rolls a flat check against gaining it (active GM). */
 export async function wouldGain(item) {
   if (!isActiveGM() || !loweringOn() || item?.type !== "condition") return null;
-  const actor = item.actor; if (!actor || raw.has(actor.uuid)) return null;
+  const actor = item.actor; if (!actor || raw.has(actor.uuid) || !actor.items.has(item.id)) return null;   /* review A5: gone meanwhile */
   const rule = ownRules(actor).woulds.find(w => w.slugs.includes(item.slug)); if (!rule) return null;
   if (copiesOf(actor, item.slug).some(c => c.id !== item.id)) return null;   /* it had it already: not "gaining" it */
   const roll = await new Roll("1d20").evaluate(), ok = roll.total >= rule.dc;
@@ -213,16 +213,20 @@ export async function pickLowering(message, p, key) {
 }
 
 /** The GM's Undo of a lowering card (a use, a would-gain check, a turn-end aura, an area spell's foes). */
+const undoing = new Set();
 export async function undoLowering(message) {
-  const rec = message?.flags?.[ID]?.lowering; if (!game.user.isGM || !rec || rec.undone) return false;
-  await message.update({ [`flags.${ID}.lowering.undone`]: true });
+  const rec = message?.flags?.[ID]?.lowering; if (!game.user.isGM || !rec || rec.undone || undoing.has(message.id)) return false;
+  undoing.add(message.id);
+  try {
   for (const c of rec.changes ?? []) { const a = await fromUuid(c.actor).catch(() => null); if (a) await asRaw(a, () => restoreLowered(a, c.changes)); }
   for (const m of rec.made ?? []) {   /* an area spell's conditions and holds */
     const a = await fromUuid(m.actor).catch(() => null); if (!a) continue;
     if (m.holds?.length) await dropHolds(a, m.holds);
-    if (m.item && a.items.has(m.item)) await a.deleteEmbeddedDocuments("Item", [m.item]);
-    else if (m.raised && a.items.has(m.raised) && Number(a.items.get(m.raised).value) === m.to) await a.items.get(m.raised).update({ "system.value.value": m.from });
+    if (m.item && a.items.has(m.item) && (m.to == null || Number(a.items.get(m.item).value ?? m.to) === Number(m.to))) await a.deleteEmbeddedDocuments("Item", [m.item]);
+    else if (m.raised && a.items.has(m.raised) && Number(a.items.get(m.raised).value) === m.to) await a.items.get(m.raised).update({ "system.value.value": m.from }, { [ID]: { raw: true } });
   }
+  await message.update({ [`flags.${ID}.lowering.undone`]: true });   /* review A3: marked once the restores are done, so a failed one can be tried again */
+  } finally { undoing.delete(message.id); }
   return true;
 }
 
@@ -264,6 +268,7 @@ export async function auraTurnEnd(combatant) {
   if (!rows.length) return null;
   const source = [...new Set(rows.map(r => r.src))].join(", ");
   return ChatMessage.implementation.create({ speaker: ChatMessage.implementation.getSpeaker({ actor, token: tok }), content: `<p>${esc(source)}</p>`,
+    whisper: tok?.hidden ? game.users.filter(u => u.isGM).map(u => u.id) : [],   /* review A8: a hidden bearer's aura is the GM's */
     flags: { [ID]: { handled: true, lowering: { source, kind: "aura", actor: actor.uuid, rows: rows.map(({ changes, src, ...x }) => x), changes: rows.filter(r => r.changes?.length).map(r => ({ actor: r.actor, changes: r.changes })), undone: false } } } });
 }
 
@@ -283,14 +288,14 @@ export function areaFoesOf(spell) {
 
 /** A real cast of such a spell (active GM, queued): the condition on each enemy in the emanation, the spell's holds on them. */
 export async function handleAreaFoes(message) {
-  if (!isActiveGM() || !holdsSettingOn() || !isCastCard(message) || ownedElsewhere(message) || message.flags?.[ID]?.lowering) return null;
+  if (!isActiveGM() || !loweringOn() || !isCastCard(message) || ownedElsewhere(message) || message.flags?.[ID]?.lowering) return null;   /* review A11: the condition is lowering's; its floor needs holds too */
   const spell = message.item, caster = message.actor, tok = message.token ?? tokenOf(caster);
   const give = areaFoesOf(spell); if (!give || !tok) return null;
   const run = runningOf(caster).find(r => r.key === message.id) ?? await recordRunning(message);
   const feet = Number(spell.system.area.value), traits = new Set(spell.system?.traits?.value ?? []);
   const holds = readHolds(spell.system?.description?.value ?? "", { given: give.map(g => g.slug) })
-    .map(h => ({ ...h, ties: [...h.ties.filter(t => t.k !== "running"), ...(run ? [{ k: "running" }] : [])] }));
-  const rows = [], made = [];
+    .map(h => ({ ...h, ties: [...h.ties.filter(t => t.k !== "running" && t.k !== "gm"), { k: "running" }] }));   /* review A-B: with no running record the hold is the GM's, never for ever */
+  const rows = [], made = [], left = new Set();
   for (const t of near(tok, feet, a => enemyOf(a, caster))) {
     const a = t.actor, name = t.name;
     const imm = (a.attributes?.immunities ?? []).map(x => x.type);
@@ -299,14 +304,19 @@ export async function handleAreaFoes(message) {
     for (const g of give) {
       const had = a.getCondition?.(g.slug), before = had ? Number(had.value ?? 1) : 0;
       if (had && (!g.value || before >= g.value)) rows.push({ name, slug: g.slug, from: before, to: before, already: true, hidden: !!t.hidden });
-      else if (had) { await had.update({ "system.value.value": g.value }); Object.assign(m, { raised: had.id, from: before, to: g.value }); rows.push({ name, slug: g.slug, from: before, to: g.value, gained: true, hidden: !!t.hidden }); }
-      else { const c = await a.increaseCondition(g.slug, g.value ? { value: g.value } : {}); m.item = c?.id ?? a.getCondition?.(g.slug)?.id ?? null; rows.push({ name, slug: g.slug, from: 0, to: g.value ?? 1, gained: true, hidden: !!t.hidden }); }
+      else if (had) { await had.update({ "system.value.value": g.value }); const to = Number(a.items.get(had.id)?.value ?? g.value);   /* review A6: what it really is now (Bravery may have lowered it) */
+        if (to > before) { Object.assign(m, { raised: had.id, from: before, to }); rows.push({ name, slug: g.slug, from: before, to, gained: true, hidden: !!t.hidden }); }
+        else rows.push({ name, slug: g.slug, from: before, to: before, already: true, hidden: !!t.hidden }); }
+      else { await a.increaseCondition(g.slug, g.value ? { value: g.value } : {}); const c = a.getCondition?.(g.slug);
+        if (c) { Object.assign(m, { item: c.id, to: Number(c.value ?? 1) }); rows.push({ name, slug: g.slug, from: 0, to: Number(c.value ?? 1), gained: true, hidden: !!t.hidden }); }
+        else rows.push({ name, slug: g.slug, from: 0, to: 0, kept: true, hidden: !!t.hidden }); }
     }
     const res = await addHolds(a, holds, { name: spell.name, actor: caster.uuid, token: tok.uuid, running: run?.key ?? null, center: tok.uuid, feet });
+    for (const h of res.left ?? []) left.add(h.words);
     m.holds = res.added.map(h => h.id);
     made.push(m);
   }
-  const rec = { source: spell.name, kind: "area", actor: caster.uuid, rows, made, holds: holds.map(h => h.words).filter(Boolean).slice(0, 1), changes: [], undone: false };
+  const rec = { source: spell.name, kind: "area", actor: caster.uuid, rows, made, holds: holds.map(h => h.words).filter(Boolean).slice(0, 1), gm: [...left].filter(Boolean), changes: [], undone: false };
   await message.update({ [`flags.${ID}.lowering`]: rec });
   return rec;
 }
@@ -318,8 +328,9 @@ function cardLines(rec, gm) {
   if (rec.kind === "would") return rec.words ?? [];
   const rows = (rec.rows ?? []).filter(r => gm || !r.hidden);
   if (rec.kind === "area") {
-    const line = rows.map(r => r.blocked === "immune" ? `${r.name}: immune` : r.already ? `${r.name}: already ${r.slug} ${r.from}` : `${r.name}: ${r.slug} ${r.to}`).join("; ");
-    return [`${rec.source}: ${line || "no enemies in the area"}.`, ...(rec.holds?.length && rows.some(r => r.gained || r.already) ? [`Held: ${rec.holds[0]}`] : [])];
+    const line2 = r => r.blocked === "immune" ? `${r.name}: immune` : r.already ? `${r.name}: already ${r.slug} ${r.from}` : r.kept ? `${r.name}: kept from ${r.slug}` : `${r.name}: ${r.slug} ${r.to}`;
+    return [`${rec.source}: ${rows.map(line2).join("; ") || "no enemies in the area"}.`, ...(rec.holds?.length && rows.some(r => r.gained || r.already) && !rec.gm?.length ? [`Held: ${rec.holds[0]}`] : []),
+      ...(gm && rec.gm?.length ? [`Not kept by itself (the GM's): ${rec.gm.join(" ")}`] : [])];
   }
   const lines = lowerWords(rec.source, rows.filter(r => r.blocked !== "gm" && !(r.blocked === "none" && rows.length > 1)), { gm, undone: rec.undone });
   if (gm) for (const r of rows.filter(x => x.blocked === "gm")) lines.push(`Left to the GM: ${r.slug} (${r.why}).`);
@@ -361,7 +372,8 @@ export function renderLowering(message, html) {
 export function loweringHooks() {
   Hooks.on("preCreateItem", preCreate);
   Hooks.on("preUpdateItem", preUpdate);
-  Hooks.on("createItem", (item) => { if (isActiveGM() && item.type === "condition") later(() => wouldGain(item)); });
+  Hooks.on("createItem", (item, options) => {   /* review A2: an Undo's write (options raw, or asRaw on this page) is never checked again */
+    if (isActiveGM() && item.type === "condition" && !options?.[ID]?.raw && !raw.has(item.actor?.uuid)) later(() => wouldGain(item)).catch(e => console.error(`${ID} | lowering`, e)); });
   Hooks.on("pf2e.endTurn", (combatant) => { if (isActiveGM()) later(() => auraTurnEnd(combatant)); });
   Hooks.once("ready", () => { if (!isActiveGM()) return;
     for (const m of game.messages.contents.slice(-50)) { const p = m.flags?.[ID]?.lowerPick; if (!p) continue;
@@ -372,7 +384,7 @@ export function loweringHooks() {
     const p = m.flags?.[ID]?.lowerPick;
     if (p) { const card = game.messages.get(p.card), user = game.users.get(userId);
       later(async () => { if (card && mayPick(card, user)) await pickLowering(card, p.p, p.key); await m.delete().catch(() => null); }); return; }
-    if (isCastCard(m)) { if (holdsSettingOn() && !ownedElsewhere(m)) { later(() => recordRunning(m)); if (areaFoesOf(m.item)) later(() => handleAreaFoes(m)); } return; }
+    if (isCastCard(m)) { if (ownedElsewhere(m)) return; if (holdsSettingOn()) later(() => recordRunning(m)); if (loweringOn() && areaFoesOf(m.item)) later(() => handleAreaFoes(m)); return; }
     const kind = useCardKind(m); if (kind) later(() => handleUse(m, kind));
   });
 }

@@ -74,8 +74,8 @@ Hooks.once("init", () => {
 
 Hooks.on("preCreateChatMessage", (message, data, options, userId) => {
   stampTargets(message, data, userId);
-  stampDealt(message, data);
-  stampUse(message, data, userId);   /* 0.13.0: a feat, action or consumable card keeps who it was aimed at */   /* 0.12.0: a damage-taken card gets what its blow dealt, on the page that applied it */
+  stampDealt(message, data);   /* 0.12.0: a damage-taken card gets what its blow dealt, on the page that applied it */
+  stampUse(message, data, userId);   /* 0.13.0: a feat, action or consumable card keeps who it was aimed at */
   /* a Treat Wounds, Treat Poison or Treat Disease check names no patient: keep the roller's targets (0.3.0) */
   if (userId === game.user.id && wantsTargets(data)) message.updateSource({ [`flags.${ID}.targets`]: [...(game.user.targets ?? [])].map(t => t.document?.uuid).filter(Boolean) });
 });

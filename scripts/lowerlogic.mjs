@@ -113,8 +113,8 @@ export function readUse(text) {
 export function lowerWords(source, rows, { gm = true, undone = false } = {}) {
   const shown = rows.filter(r => gm || !r.hidden);
   if (!shown.length) return [];
-  const one = r => r.blocked === "lock" ? `${r.name}: ${cap(r.slug)} can't be lowered${r.why ? ` (${r.why})` : ""}`
-    : r.blocked === "floor" ? `${r.name}: ${cap(r.slug)} is held at ${r.from}${r.why ? ` (${r.why})` : ""}`
+  const one = r => r.blocked === "lock" ? `${r.name}: ${cap(r.slug)} can't be lowered${gm && r.why ? ` (${r.why})` : ""}`
+    : r.blocked === "floor" ? `${r.name}: ${cap(r.slug)} is held at ${r.from}${gm && r.why ? ` (${r.why})` : ""}`
     : r.blocked === "none" ? `${r.name}: no ${r.slug.replace(/-/g, " ")}`
     : r.avoided ? `${r.name}: avoided ${r.slug.replace(/-/g, " ")}${r.why ? ` (${r.why})` : ""}`
     : `${r.name}: ${cap(r.slug)} ${r.from} → ${r.to}${r.to === 0 ? " (gone)" : ""}${r.floor && r.to === r.floor ? `, held at ${r.floor}` : ""}`;
