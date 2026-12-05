@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { degreeTexts, durationOf, spellDuration, readResult, readResults, spellSaveWords } from "../../scripts/spellsavelogic.mjs";
 import { ONE_STRIKE, strikeStep, weaponOf, oneStrikeAction, oneStrikeWords } from "../../scripts/onestrikelogic.mjs";
 import { understands } from "../../scripts/logic.mjs";
+import { restorationOptions, restoredToday, reliefWords } from "../../scripts/relieflogic.mjs";
 import { optionValues, bhUnderstands, wronglyLeftOut, bhRange, songSide, gapWords } from "../../scripts/bardgaplogic.mjs";
 import { isCastCard, spellEffectLinks, effectWords, buffShape, heldItemTarget, ownedItemChoices, noTargetFallback, areaIncludesCaster, feetBetween, spaceOf, cardWords, onlyForOthers, undeadDiffers, harmingParts } from "../../scripts/logic.mjs";
 import { targetFlat, actionFlats, flatKind, damageFromAttackOrSpell, flatWords, otherPreciseSense } from "../../scripts/flatlogic.mjs";
@@ -901,6 +902,28 @@ t("bard gaps: reach, side and words", () => {
   assert.deepEqual(gapWords("X", [{ name: "Shade", state: "immune", immune: "mental" }]), []);
   assert.match(gapWords("Effect: X", [{ name: "Far", state: "unchecked" }], { gm: true })[0], /^Far: not checked .* add X by hand/);
   assert.deepEqual(gapWords("Effect: X", [{ name: "Far", state: "unchecked" }]), []);
+});
+
+/* 0.12.1: Restoration */
+t("restoration: the choices it offers", () => {
+  assert.deepEqual(restorationOptions({ rank: 2, conds: { enfeebled: 1 } }).map(o => o.key), ["two:enfeebled"]);   /* one thing to do: done at once */
+  assert.deepEqual(restorationOptions({ rank: 2, conds: { enfeebled: 2, clumsy: 1, frightened: 2 } }).map(o => o.key), ["two:clumsy", "two:enfeebled", "one:clumsy+enfeebled"]);
+  assert.deepEqual(restorationOptions({ rank: 2, conds: { drained: 2 }, doomed: 1 }), []);   /* drained and doomed only from rank 4 */
+  assert.deepEqual(restorationOptions({ rank: 4, conds: { drained: 2 }, doomed: 1 }).map(o => o.key), ["two:drained", "doomed"]);
+  const tox = restorationOptions({ rank: 2, toxins: [{ id: "a", name: "Giant Wasp Venom", stage: 2 }, { id: "b", name: "Arsenic", stage: 1 }, { id: "c", name: "Cytillesh", stage: 3, restored: true }] });
+  assert.deepEqual(tox.map(o => [o.key, o.toxin.by]), [["toxin:a", 1]]);   /* not below stage 1; once per exposure */
+  assert.equal(restorationOptions({ rank: 5, toxins: [{ id: "a", name: "X", stage: 3 }] })[0].toxin.by, 2);
+  assert.deepEqual(restorationOptions({ rank: 2, conds: { stupefied: 0 } }), []);
+});
+t("restoration: once a day, and the card's words", () => {
+  assert.equal(restoredToday(null, 1000), false); assert.equal(restoredToday(undefined, 1000), false);
+  assert.equal(restoredToday(1000, 1000 + 86399), true); assert.equal(restoredToday(1000, 1000 + 86400), false);
+  assert.equal(restoredToday(5000, 1000), false);   /* the clock went back: not today */
+  assert.deepEqual(reliefWords({ name: "Ann", state: "done", changes: [{ what: "enfeebled", from: 1, to: 0 }] }), ["Restoration: Ann's enfeebled 1 removed."]);
+  assert.deepEqual(reliefWords({ name: "Ann", state: "done", changes: [{ what: "clumsy", from: 2, to: 1 }, { what: "Venom", toxin: "a", from: 3, to: 2 }] }), ["Restoration: Ann's clumsy 2 to 1 and Venom from stage 3 to 2."]);
+  assert.deepEqual(reliefWords({ name: "Ann", state: "gm", why: "no creature targeted" }), []);
+  assert.deepEqual(reliefWords({ name: "Ann", state: "gm", why: "no creature targeted" }, { gm: true }), ["Restoration left to the GM: no creature targeted."]);
+  assert.deepEqual(reliefWords({ name: "Ann", state: "done", undone: true }), ["Undone: Ann's restoration was taken back."]);
 });
 
 console.log(`unit: ${n} groups passed`);

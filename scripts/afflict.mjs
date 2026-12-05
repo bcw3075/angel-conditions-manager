@@ -136,6 +136,23 @@ async function enterStage(actor, effect, aff, stage, { at = now(), damage = true
   return { aff, hurt: hurt.words, undo: hurt.undo };
 }
 
+/** Lower a poison by stages (Restoration, 0.12.1): never below stage 1 and no damage; the exposure is marked as restored once. Answers
+    { was, to } (the affliction as it was, for the Undo), or null. */
+export async function lowerStage(actor, effect, by) {
+  const aff = afflictionOf(effect); if (!actor || !aff?.stage || aff.stage <= 1 || aff.restored) return null;
+  const was = foundry.utils.deepClone(aff), to = Math.max(1, aff.stage - by);
+  const done = await enterStage(actor, effect, aff, to, { damage: false });
+  await writeAff(effect, { ...done.aff, restored: true });
+  return { was, to };
+}
+
+/** The Undo of lowerStage: the affliction as it was, with its stage's conditions. */
+export async function restoreStage(actor, effect, was) {
+  if (!actor || !effect || !was) return;
+  await writeAff(effect, was);
+  await stageConditions(actor, effect, was);
+}
+
 /** The exposures already acted on, by the save's key (a reload reading a card's rows again changes nothing), with the card that
     says what it did (so a reroll can take that back). */
 const exposures = actor => actor?.flags?.[ID]?.exposures ?? [];

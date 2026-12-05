@@ -15,6 +15,7 @@ import { dcHooks, useDcQueue, renderDcs, dcsOf, setDC, rollReduce, handleReduce,
 import { renderSpellSaves } from "./spellsaves.mjs";
 import { oneStrikeKind, handleOneStrike, renderOneStrike } from "./onestrike.mjs";
 import { bardCardKind, onBardCard, bardGapHooks, useBardQueue, undoBardGap, renderBardGap } from "./bardgaps.mjs";
+import { reliefCardKind, handleRelief, reliefHooks, useReliefQueue, undoRelief, renderRelief, pick as reliefPick } from "./relief.mjs";
 import { triggerHooks, useTriggerQueue, wrapApplyDamage, stampDealt, renderTrigger, abilitiesOf, fireAbility, onDamageTaken, onTriggerSave, askUndo, rollTriggerSave } from "./triggers.mjs";
 
 const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
@@ -30,6 +31,7 @@ useDyingQueue(later);
 useManeuverQueue(later);
 useTriggerQueue(later);
 useBardQueue(later);
+useReliefQueue(later);
 
 Hooks.once("init", () => {
   game.settings.register(ID, "flatChecks", { name: "Roll flat checks by themselves", hint: "For the party's and the GM's own actions: targeting a concealed, hidden or undetected creature, attacking while blinded or dazzled, casting while stupefied, a manipulate action while grabbed, an auditory action while deafened, and confused's recovery check on taking damage from an attack or spell. The check goes on its own card, with a Void for the GM.", scope: "world", config: true, type: Boolean, default: true });
@@ -46,11 +48,13 @@ Hooks.once("init", () => {
   game.settings.register(ID, "workbenchWasClient", { scope: "client", config: false, type: Object, default: {} });
   game.settings.register(ID, "maneuvers", { name: "Run basic actions' results and fascinated", hint: "For the party's and the GM's own checks: Grapple grabs or restrains the target until the end of the grappler's next turn (or until it moves, or the target Escapes), and a failed one lets go; Trip knocks prone (a critical success also deals 1d6 bludgeoning, a critical failure knocks the tripper prone); a Shove's critical failure knocks the shover prone; Disarm weakens the grasp on the target's weapon or drops it, and a critical failure leaves the disarmer off-guard; Feint makes the target off-guard to the feinter's melee attacks (or the feinter to the target's); a successful Escape ends the grip. Fascinated ends on a hostile action against the creature or its allies, for every creature. Each card says what happened, with the GM's Undo; a critically failed Grapple gives the GM the target's choice.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(ID, "spellSaves", { name: "Put on the conditions from a spell's save", hint: "When a creature saves against a spell the party or the GM cast (PF2e's save card or PF2e Toolbelt's save row), the conditions the spell's text gives for that result go on (Stupefy's stupefied 1 until the start of the caster's next turn, Slow's slowed for 1 minute, Fear's frightened), each timed as the text says. A result worded in a way it can't read is left to the GM on a GM-only line. The card says what went on, with the GM's Undo; a hero point's reroll takes the first result back. The Encounter Runner's monsters' spells stay the Runner's.", scope: "world", config: true, type: Boolean, default: true });
+  game.settings.register(ID, "relief", { name: "Lower conditions with Restoration", hint: "A real cast of Restoration at one creature lowers its clumsy, enfeebled or stupefied (drained and doomed from rank 4) or lessens a poison this module runs. With only one thing it can do, it is done at once; otherwise the card offers the choices to the caster's players and the GM. One restoration a day per creature. The card has the GM's Undo.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(ID, "damageAbilities", { name: "Run abilities that fire when a creature takes damage", hint: "A creature's passive ability that fires when it takes damage (a festrog's Diseased Pustules, a penanggalan's Spewing Bile, a krooth's Pain Frenzy, a shriezyx's Pyrophobia): a splash on every creature in reach (one damage roll, then a basic save each: a Save button for a creature a player owns, rolled at once for any other, and the damage by degree), or the effect, condition or persistent damage it gives itself. An ability it can't run (a split, an aimed cone, a save that isn't basic) goes to the GMs as a reminder with its text. Every card has the GM's Undo. For every creature, the Encounter Runner's included.", scope: "world", config: true, type: Boolean, default: true });
   dcHooks();
   maneuverHooks();
   triggerHooks();
   bardGapHooks();
+  reliefHooks();
   timerHooks();
   afflictHooks();
   turnHooks();
@@ -70,7 +74,8 @@ Hooks.on("createChatMessage", (message) => {
   const strike = game.settings.get(ID, "afterEffects") ? oneStrikeKind(message) : null;   /* 0.12.1: Weapon Surge ends with its Strike */
   const bard = bardCardKind(message);   /* 0.12.1: PF2e Bard Helper's composition card (it waits for Bard Helper's effects outside the queue) */
   if (bard) onBardCard(message, bard).catch(e => console.error(`${ID} | Bard Helper gap`, e));
-  if (!flats && !buffs && !after && !move && !strike) return;
+  const relief = reliefCardKind(message);   /* 0.12.1: Restoration */
+  if (!flats && !buffs && !after && !move && !strike && !relief) return;
   const at = move ? (game.combats?.find(c => c.started && c.combatants.some(x => x.tokenId === message.speaker?.token))?.combatant?.tokenId ?? null) : null;   /* the turn as the card posted (0.10.0 review 9) */
   /* the flat checks first: a lost spell or action, or a target whose check failed, gets no buff and leaves nothing behind */
   later(async () => {
@@ -78,11 +83,12 @@ Hooks.on("createChatMessage", (message) => {
     if (flats) try { f = await handleFlat(message, flats); } catch (e) { console.error(`${ID} | flat checks`, e); }   /* review 4: the buff still goes on */
     if (buffs) await handleCast(message, { blocked: f?.blocked ?? [], secret: f?.secret ?? [], lost: !!f?.lost });
     if (after) await handleAfter(message, after, { lost: !!f?.lost });
+    if (relief && !f?.lost && !message.flags?.[ID]?.flat?.lost) try { await handleRelief(message); } catch (e) { console.error(`${ID} | restoration`, e); }
     if (strike) try { await handleOneStrike(message, strike, { lost: !!f?.lost || !!message.flags?.[ID]?.flat?.lost }); } catch (e) { console.error(`${ID} | one strike`, e); }
     if (move && !f?.lost && !message.flags?.[ID]?.flat?.lost) await handleManeuver(message, move, { at, blocked: message.flags?.[ID]?.flat?.blocked ?? f?.blocked ?? [] });
   });
 });
-Hooks.on("renderChatMessageHTML", (message, html) => { renderLine(message, html); renderFlat(message, html); renderAfter(message, html); renderDcs(message, html); renderAfflict(message, html); renderManeuver(message, html); renderTrigger(message, html); renderOneStrike(message, html); renderSpellSaves(message, html); renderBardGap(message, html); });
+Hooks.on("renderChatMessageHTML", (message, html) => { renderLine(message, html); renderFlat(message, html); renderAfter(message, html); renderDcs(message, html); renderAfflict(message, html); renderManeuver(message, html); renderTrigger(message, html); renderOneStrike(message, html); renderSpellSaves(message, html); renderBardGap(message, html); renderRelief(message, html); });
 
 Hooks.once("ready", () => {
   wrapApplyDamage();   /* 0.12.0: every page, since damage is applied where it is clicked */
@@ -123,6 +129,10 @@ Hooks.once("ready", () => {
     /** Bard Helper's gaps (0.12.1): act on its composition card by id (for tests), and the GM's Undo. */
     handleBardCard: async id => { const m = game.messages.get(id), k = bardCardKind(m); return m && k && isActiveGM() ? onBardCard(m, k) : null; },
     undoBardGap: async id => undoBardGap(game.messages.get(id)),
+    /** Restoration (0.12.1): act on its cast card by id (for tests), pick an option by its key, and the GM's Undo. */
+    handleRelief: async id => { const m = game.messages.get(id); return m && reliefCardKind(m) && isActiveGM() ? later(() => handleRelief(m)) : null; },
+    reliefPick: async (id, key) => { const m = game.messages.get(id); return m && isActiveGM() ? later(() => reliefPick(m, key)) : null; },
+    undoRelief: async id => undoRelief(game.messages.get(id)),
     /** The flat check one creature's token needs to target another's (0.2.0): { dc, why, by }. */
     flatCheck: (attackerToken, targetToken) => flatToTarget(attackerToken?.actor, attackerToken, targetToken),
     /** The GM's Void on a flat card's check, by the card's id and the check's index. */
