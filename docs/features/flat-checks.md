@@ -37,6 +37,7 @@ Flat checks for the party's and the GM's own actions, rolled by themselves on th
 - (fc-11) {unit} The pure logic: targetFlat, actionFlats, flatKind, damageFromAttackOrSpell, flatWords.
 
 ## Traps
+- Every feature that acts on a cast card's targets must read this feature's result on the card (`flat.lost` for the whole spell, `flat.blocked` for each target the check failed against), and a feature that held back must be run again from `voidFlat`. Spell save results and the relief spells didn't in the first 0.12.1 test build; the live test found it only because the test scene had every creature undetected.
 
 ## Open items
 - Action cards with no roll (Interact, Raise a Shield, an activation posted from the sheet) carry their traits only in their HTML: grabbed and deafened checks for them are left to the GM.

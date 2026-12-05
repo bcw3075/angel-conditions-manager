@@ -32,5 +32,6 @@ The module itself: its settings, its hooks (who acts where), the API other modul
 - (md-5) {unit} Hook handlers have block bodies.
 
 ## Traps
+- A test cast made from the Bridge's page does nothing: the Bridge's account is the one Encounter Builder's `runner` setting names, and a card that account writes is the Runner's (cm-1). Cast test spells from the hidden Angel or Test Player session (0.12.1 live test: twenty minutes went on a "bug" that was this rule working).
 
 ## Open items
