@@ -142,6 +142,7 @@ export function spellSaveWords(rows, { undone = false, gm = true } = {}) {
     else if (gm && r.state === "immune" && r.why === "linguistic") out.push(`${r.name} doesn't understand the spell (no shared language): no ${r.cond.replace(/-/g, " ")}.`);
     else if (gm && r.state === "immune") out.push(`${r.name} is immune to ${r.why ? `${r.why} effects` : r.cond.replace(/-/g, " ")}.`);
     else if (gm && r.state === "gm") out.push(`${r.name}: left to you (${r.text}).`);
+    else if (r.state === "hold") out.push(`${r.name}: ${(r.words ?? []).join(" ")}`);   /* 0.13.0: the source record's hold, in the spell's words */
     else if (gm && r.state === "rest") out.push(`${r.name}: the rest of the result is left to you (${r.text}).`);
   }
   const said = [...new Set(out)];   /* 0.12.1 live test: two conditions the creature is immune to for one reason said it twice */

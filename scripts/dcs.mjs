@@ -2,6 +2,8 @@
    (a Fortitude save against it, success −1, critical success −2) and a condition whose source lets the creature try a new save at the
    end of its turns gets a Save button there; the GM can set a DC when none is known. All automatic work on the active GM's page. */
 import { handedOver, ID } from "./effect.mjs";
+import { lowerCondition, restoreLowered } from "./sources.mjs";
+import { asRaw } from "./lowering.mjs";
 import { onSpellSave, spellSavesOn } from "./spellsaves.mjs";
 import { afflictOn, afflictFromSave, handleStageSave, handleExposeSave, afflictedBy, afflictionOf } from "./afflict.mjs";
 import { SAVE_CONDITIONS, RETCH, NEVER_REDUCE, plainText, conditionsNamed, inflicted, newSaveRule, saveFacts, degreeOf, retchDrop, newSaveResult,
@@ -141,6 +143,12 @@ function retryOpen(cardId, item, { reroll = false } = {}) {
 /** Put a creature's condition back as a reduce card found it: the value it had, or the condition itself (with its DC). Only when
     nothing changed it since (review 6, 7). Answers true when put back. */
 async function putBack(actor, res) {
+  if (actor && res?.changes) {   /* 0.13.0: a lowering through the source record */
+    const n = await asRaw(actor, () => restoreLowered(actor, res.changes));
+    const c = actor.getCondition?.(res.slug);
+    if (n && c && recordOf(c)?.how && !actor.items.has(res.item)) await postCard("remembered", c);   /* a timed copy came back with a new id */
+    return n > 0;
+  }
   if (!actor || !res?.kept) return false;
   const now = actor.items.get(res.kept._id);
   if (now) {
@@ -196,7 +204,7 @@ export async function handleReduce(message, facts = saveFacts(message?.flags?.pf
     const lastOk = last && last.item === itemId && last.card !== message.id && Date.now() - last.at < 300000;
     const first = lastOk ? game.messages.get(last.card) ?? null : game.messages.contents.filter(m => m.id !== message.id && m.speaker?.actor === message.speaker?.actor && (m.speaker?.token ?? null) === (message.speaker?.token ?? null) && m.flags?.[ID]?.reduce?.item === itemId).at(-1) ?? null;
     const r0 = lastOk ? last : first?.flags[ID].reduce ?? null;
-    if (r0 && !r0.undone && (!r0.kept || await putBack(actor, r0))) {
+    if (r0 && !r0.undone && (!(r0.kept || r0.changes?.length) || await putBack(actor, r0))) {
       if (first) await first.update({ [`flags.${ID}.reduce.undone`]: true, [`flags.${ID}.reduce.rerolled`]: true }).catch(() => null);
       if (lastOk) await setLast(actor, { ...last, undone: true });
     }
@@ -209,19 +217,14 @@ export async function handleReduce(message, facts = saveFacts(message?.flags?.pf
     const change = how === "retch" ? (retchDrop(facts.degree) ? { drop: retchDrop(facts.degree) } : null) : newSaveResult(facts.degree, how);
     if (!change) res.failed = true;
     else if (change.shorter) res.shorter = true;
-    else if (item.flags?.pf2e?.grantedBy && !timedGiver(item) && !afflictedBy(item)) res.granted = true;   /* 0.6.0: an affliction's sickened is lowered too, until its next stage */   /* an effect gives it: ending the effect is the GM's call */
     else {
-      /* 0.5.0: a condition the timed-condition tool gives is lowered like any other; at 0 the tool's effect goes, and the condition
-         with it (the grant won't let the condition go alone) */
-      const giver = timedGiver(item);
-      const to = change.remove ? 0 : Math.max(0, (Number(item.value) || 1) - change.drop);
-      res.kept = item.toObject(); res.to = to;
-      if (to <= 0) {
-        res.removed = true;
-        if (giver) { res.keptEffect = giver.toObject(); await actor.deleteEmbeddedDocuments("Item", [giver.id]); }
-        else await actor.deleteEmbeddedDocuments("Item", [item.id]);
-      }
-      else await game.pf2e.ConditionManager.updateConditionValue(item.id, actor, to);
+      /* 0.13.0 (cm-9): through the source record: every copy of the condition (Rules 2456), the module's own timed ones included,
+         and its floors and locks (a Goblin Pox's sickened can't go below 1; Arsenic's can't be reduced at all) */
+      /* a new save that ends it ends this source's copy (its DC); a value lowered (Retch, "reduce by 1") lowers every copy */
+      const low = await lowerCondition(actor, slug, change.remove ? Infinity : change.drop, change.remove && how !== "retch" ? { only: [item.id] } : {});
+      res.from = low.from || res.from; res.to = low.to; res.changes = low.changes;
+      if (low.blocked === "lock" || low.blocked === "floor" || low.blocked === "held") { res.held = low.blocked; res.why = low.why ?? null; if (low.blocked === "held") res.granted = true; }
+      if (low.to <= 0 && low.changes.length) res.removed = true;
     }
   }
   await message.update({ [`flags.${ID}.reduce`]: { ...res, undone: false } });
@@ -232,7 +235,7 @@ export async function handleReduce(message, facts = saveFacts(message?.flags?.pf
 /** The GM's Undo of a Retch or new save: the condition back at the value it had, with its remembered DC. */
 export async function undoReduce(message) {
   return queued(async () => {   /* review 6: one at a time, so two presses can't both pass */
-    const res = message?.flags?.[ID]?.reduce; if (!game.user.isGM || !res || res.undone || !res.kept) return false;
+    const res = message?.flags?.[ID]?.reduce; if (!game.user.isGM || !res || res.undone || !(res.kept || res.changes?.length)) return false;
     if (!await putBack(message.actor, res).catch(e => { console.warn(`${ID} | undo`, e); return false; })) {
       ui.notifications?.warn("The condition has changed since this roll, so it wasn't put back: set it by hand.");
       return false;
@@ -399,7 +402,7 @@ export function renderDcs(message, html) {
   const p = document.createElement("p"); p.style.margin = "0";
   p.textContent = `${res.how === "retch" ? "Retch" : "New save"}: ${resultWords(res)}`; box.append(p);
   if (res.rerolled) p.textContent += " (replaced by a reroll)";
-  if (game.user.isGM && !res.undone && res.kept) box.append(button("Undo", null, () => undoReduce(message)));
+  if (game.user.isGM && !res.undone && (res.kept || res.changes?.length)) box.append(button("Undo", null, () => undoReduce(message)));
   const content = html.querySelector(".message-content");
   if (content) content.after(box); else html.append(box);
 }

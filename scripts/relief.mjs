@@ -8,6 +8,8 @@ import { afflictionsOf, afflictionOf, lowerStage, restoreStage } from "./afflict
 import { secondsOf } from "./afflictlogic.mjs";
 import { stabilized } from "./dying.mjs";
 import { RELIEF, reliefOptions, restoredToday, reliefWords } from "./relieflogic.mjs";
+import { lowerCondition, restoreLowered } from "./sources.mjs";
+import { asRaw } from "./lowering.mjs";
 
 let later = job => job();
 export const useReliefQueue = q => { later = q; };
@@ -19,11 +21,13 @@ const slugOf = m => (m?.flags?.pf2e?.origin?.rollOptions ?? []).find(o => o.star
 export const reliefCardKind = message => { if (!reliefOn() || !isCastCard(message)) return null; const s = slugOf(message);
   return RELIEF[s] && !ownedElsewhere(message) ? s : null; };
 
-/** The conditions a creature has that Restoration may lower: the highest value of each, from items no effect gives. */
+/** The conditions a creature has that Restoration may lower: the highest value of each. 0.13.0 (cm-9): every copy counts, the
+    module's own timed ones and an affliction's too (Rules 2456); a condition another condition gives (dying's unconscious) doesn't. */
 function lowerable(actor) {
   const out = {};
   for (const c of actor?.itemTypes?.condition ?? []) {
-    if (c.isLocked || c.flags?.pf2e?.grantedBy?.id || c.system?.references?.parent) continue;
+    if (c.system?.references?.parent) continue;
+    if (c.flags?.pf2e?.grantedBy?.id && c.isLocked && !actor.items.get(c.flags.pf2e.grantedBy.id)?.flags?.[ID]?.timed) continue;   /* an effect's grant: the GM's */
     const v = Number(c.value ?? c.system?.value?.value ?? 0); if (v > (out[c.slug]?.value ?? 0)) out[c.slug] = { value: v, id: c.id };
   }
   return out;
@@ -84,9 +88,10 @@ export async function pick(message, key) {
   const changes = [], conds = lowerable(actor);
   for (const r of opt.reduce) {
     const c = conds[r.slug]; if (!c) continue;
-    const to = Math.max(0, c.value - r.by);
-    if (to > 0) await game.pf2e.ConditionManager.updateConditionValue(c.id, actor, to); else await actor.deleteEmbeddedDocuments("Item", [c.id]);
-    changes.push({ what: r.slug, slug: r.slug, from: c.value, to });
+    /* 0.13.0 (cm-9): through the source record: every copy, its floors and locks; a spell is magic (it opens "except by magic") */
+    const low = await lowerCondition(actor, r.slug, r.by, { magic: true });
+    if (low.blocked) { changes.push({ what: r.slug, slug: r.slug, from: low.from, to: low.from, held: low.blocked, why: low.why ?? null }); continue; }
+    changes.push({ what: r.slug, slug: r.slug, from: low.from, to: low.to, lowered: low.changes });
   }
   if (opt.toxin) {
     const e = actor.items.get(opt.toxin.id), done = e ? await lowerStage(actor, e, opt.toxin.by, opt.toxin.mark ?? "restored") : null;
@@ -100,7 +105,8 @@ export async function pick(message, key) {
     const e = actor.items.get(opt.end.id);
     if (e) { const kept = e.toObject(); await actor.deleteEmbeddedDocuments("Item", [e.id]); changes.push({ what: opt.end.what, ended: true, kept }); }
   }
-  if (!changes.length) {   /* review 3: nothing changed (it was lowered meanwhile): no day used; the choices as they are now */
+  if (changes.length && changes.every(c => c.held)) return message.update({ [`flags.${ID}.relief`]: { ...rec, state: "done", picked: key, changes, before: null, options: null, heldOnly: true } });   /* 0.13.0: a floor or lock held it: said, no day used */
+  if (!changes.some(c => !c.held)) {   /* review 3: nothing changed (it was lowered meanwhile): no day used; the choices as they are now */
     const now = optionsFor(actor, rankOf(message), slug);
     return message.update({ [`flags.${ID}.relief`]: now.length ? { ...rec, options: now.map(o => ({ key: o.key, label: o.label, toxin: o.toxin ? {} : null })) } : { ...rec, state: "nothing", options: null } });
   }
@@ -118,6 +124,8 @@ export async function undoRelief(message) {
     if (c.stabilized) continue;
     if (c.ended) { if (c.kept) await actor.createEmbeddedDocuments("Item", [c.kept], { keepId: !actor.items.get(c.kept._id) }); continue; }
     if (c.toxin) { const e = actor.items.get(c.toxin); if (e && afflictionOf(e)?.stage === c.to) await restoreStage(actor, e, c.was); continue; }
+    if (c.held) continue;
+    if (c.lowered) { await asRaw(actor, () => restoreLowered(actor, c.lowered)); continue; }   /* 0.13.0 */
     const now = lowerable(actor)[c.slug];
     if (c.to === 0 && !now) await actor.increaseCondition(c.slug, { value: c.from });
     else if (now && now.value === c.to) await game.pf2e.ConditionManager.updateConditionValue(now.id, actor, c.from);
@@ -168,7 +176,7 @@ export function renderRelief(message, html) {
   const p = document.createElement("p"); p.style.margin = "0"; p.textContent = words.join(" "); box.append(p);
   if (rec.state === "choose" && mayPick(message, game.user)) for (const o of rec.options ?? [])
     box.append(button(o.toxin && !game.user.isGM ? "Lessen the affliction" : o.label, () => ask(message, o.key)));   /* review 2: an affliction's name is the GM's */
-  if (rec.state === "done" && !rec.undone && game.user.isGM && (rec.changes ?? []).some(c => !c.stabilized)) box.append(button("Undo", () => later(() => undoRelief(message))));
+  if (rec.state === "done" && !rec.undone && game.user.isGM && (rec.changes ?? []).some(c => !c.stabilized && !c.held)) box.append(button("Undo", () => later(() => undoRelief(message))));
   const content = html.querySelector(".message-content");
   if (content) content.after(box); else html.append(box);
 }

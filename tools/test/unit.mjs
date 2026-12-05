@@ -16,6 +16,8 @@ import { WORKBENCH_PARTS, offValue, isOn, frightenedDrop, stunPlan, stunFlag, st
 import * as D from "../../scripts/dyinglogic.mjs";
 import * as M from "../../scripts/maneuverlogic.mjs";
 import * as T from "../../scripts/triggerlogic.mjs";
+import * as SRC from "../../scripts/sourcelogic.mjs";
+import * as LOW from "../../scripts/lowerlogic.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 
 let n = 0; const t = (name, f) => { f(); n++; };
@@ -983,6 +985,54 @@ t("smite: whose hostile action counts, and the words", () => {
   assert.equal(hostileEnds({ by: "F", byAlliance: "opposition", against: [{ id: "U" }] }, bound), false);   /* a foe of the caster */
   assert.equal(hostileEnds({ by: "C", byAlliance: "party", against: [{ id: "Other" }] }, bound), false);
   assert.equal(smiteWords({ kind: "hostile-own", champion: "Pup", effect: "Juvenile Companion" }), "Pup used a hostile action: Juvenile Companion ends.");
+});
+
+/* 0.13.0 (cm-9): the source record's readers and the one lowering plan, and the lowering readers (PF2e 8.7.2 texts) */
+t("sources: holds read from text", () => {
+  const dirge = plainText("<p>Enemies within the area are @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 1}. They can't reduce their frightened value below 1 while they remain in the area.</p>");
+  assert.deepEqual(SRC.readHolds(dirge).map(h => [h.slug, h.kind, h.min, h.ties.map(x => x.k).join()]), [["frightened", "floor", 1, "area"]]);
+  const rot = SRC.readHolds("You can't reduce your sickened condition below 1 for 1 hour.");
+  assert.deepEqual(rot[0].ties, [{ k: "time", seconds: 3600 }]);
+  const arsenic = SRC.readHolds("You can't reduce your sickened condition while affected.");
+  assert.equal(arsenic[0].kind, "lock"); assert.equal(arsenic[0].ties[0].k, "affliction");
+  const magic = SRC.readHolds("The drained condition can't be removed except by magic.");
+  assert.equal(magic[0].except, "magic"); assert.equal(magic[0].ties[0].k, "gm");   /* nothing says when it ends: the GM's */
+  const steady = SRC.readHolds("Your frightened condition doesn't decrease at the end of your turn until the end of its next turn.");
+  assert.equal(steady[0].kind, "steady"); assert.deepEqual(steady[0].ties[0], { k: "turn", edge: "end", whose: "self" });
+  assert.deepEqual(SRC.tiesOf("It lasts until the end of its next turn.").map(x => x.k), ["turn"]);
+});
+t("sources: what stands, and the lowering plan", () => {
+  assert.equal(SRC.tieStands({ k: "time", seconds: 60 }, { now: 100, at: 50 }), true);
+  assert.equal(SRC.tieStands({ k: "time", seconds: 60 }, { now: 200, at: 50 }), false);
+  assert.equal(SRC.tieStands({ k: "area" }, { inArea: false }), false);
+  assert.equal(SRC.tieStands({ k: "turn" }, { turnPassed: true }), false);
+  const h = SRC.holdOn([{ kind: "floor", min: 1, standing: true }, { kind: "lock", except: "magic", standing: true }], { magic: true });
+  assert.equal(h.floor, 1); assert.equal(h.lock, false);   /* magic opens "except by magic" */
+  assert.equal(SRC.holdOn([{ kind: "lock", except: "magic", standing: true }], {}).lock, true);
+  assert.equal(SRC.holdOn([{ kind: "floor", min: 1, standing: false }], {}).floor, 0);
+  /* Rules 2456: lowering lowers every copy, down to the floor */
+  assert.deepEqual(SRC.lowerPlan([{ id: "a", value: 3 }, { id: "b", value: 2 }], 1, { floor: 2 }).rows, [{ id: "a", from: 3, to: 2 }]);
+  assert.deepEqual(SRC.lowerPlan([{ id: "a", value: 3 }, { id: "b", value: 1 }], Infinity, { floor: 0 }).rows.map(r => r.to), [0, 0]);
+  assert.equal(SRC.lowerPlan([{ id: "a", value: 1 }], 1, { floor: 1 }).blocked, "floor");
+  assert.equal(SRC.lowerPlan([{ id: "a", value: 2 }], 1, { lock: true }).blocked, "lock");
+  assert.equal(SRC.holdWords({ slug: "frightened", kind: "floor", min: 1, ties: [{ k: "area" }], source: "Dirge of Doom" }), "Frightened can't go below 1 (Dirge of Doom, while in the area)");
+});
+t("lowering: readers", () => {
+  const aoc = "<p>You stand strong in the face of danger and inspire your allies to do the same. Whenever you become frightened, reduce the condition value by 1 (to a minimum of 0). At the end of your turn, each ally in your champion's aura reduces its frightened value by 1.</p>";
+  assert.deepEqual(LOW.readOnGain(plainText(aoc)), [{ slug: "frightened", by: 1, min: 0, avoid: true }]);
+  assert.deepEqual(LOW.readTurnAura(aoc).lower, [{ slug: "frightened", by: 1, who: "allies", when: "own-turn-end", feet: 15 }]);
+  const bravery = "<p>In addition, anytime you gain the @UUID[Compendium.pf2e.conditionitems.Item.Frightened] condition, reduce its value by 1.</p>";
+  assert.equal(LOW.readOnGain(plainText(bravery))[0].slug, "frightened");
+  const despair = "<p>In addition, an enemy that ends its turn in your champion's aura can't reduce the value of its frightened condition below 1.</p>";
+  assert.deepEqual(LOW.readTurnAura(despair).floor, [{ slug: "frightened", min: 1, who: "enemies", feet: 15 }]);
+  const evade = "<p>When you would gain the @UUID[Compendium.pf2e.conditionitems.Item.Doomed] condition, you can attempt a @Check[flat|dc:17] check. On a success, you don't gain the doomed condition.</p>";
+  assert.deepEqual(LOW.readWouldGain(plainText(evade)), [{ slugs: ["doomed"], dc: 17, success: "avoid", notIfHas: false }]);
+  const coin = "<p><strong>Activate</strong> <span class=\"action-glyph\">1</span> Interact</p>\n<p><strong>Effect</strong> You rub your thumb along the grooved side. You reduce your @UUID[Compendium.pf2e.conditionitems.Item.Frightened] condition by 1.</p>";
+  assert.deepEqual(LOW.readUse(coin).rows, [{ who: "self", feet: null, slugs: ["frightened"], by: 1, pick: false }]);
+  const pick = LOW.readUse("<p>Choose one: remove the dazzled condition, or remove the deafened condition.</p>").rows[0];
+  assert.equal(pick.pick, true); assert.deepEqual(pick.options.map(o => o.slug), ["dazzled", "deafened"]);
+  assert.equal(LOW.readUse("<p><strong>Success</strong> You reduce your frightened condition by 1.</p>").rows.length, 0);   /* a degree: the GM's */
+  assert.deepEqual(LOW.lowerWords("Coin of Comfort", [{ name: "Ann", slug: "frightened", from: 2, to: 1 }]), ["Coin of Comfort:", "Ann: Frightened 2 → 1"]);
 });
 
 console.log(`unit: ${n} groups passed`);

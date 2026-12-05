@@ -1,0 +1,123 @@
+/* Lowering by feats, actions and items (0.13.0, cm-9), pure logic: no Foundry globals, so the unit tests run it in plain Node.
+   What a creature's own feats, items and effects say about its conditions as they arrive (B5: reduced as it arrives; B6: a flat
+   check when it would gain one), at the end of a turn (an aura that lowers allies' frightened, or holds enemies' at 1), and what
+   a feat, action or item does when it is used (D5: plain lowering). */
+import { sentences, HOLD_CONDITIONS } from "./sourcelogic.mjs";
+
+const condAlt = HOLD_CONDITIONS.map(s => s.replace(/-/g, "[- ]")).join("|");
+const slugOf = w => String(w ?? "").toLowerCase().replace(/\s+/g, "-");
+const NUM = { one: 1, two: 2, three: 3, a: 1, an: 1 };
+const num = w => /^\d+$/.test(w) ? Number(w) : NUM[String(w).toLowerCase()] ?? null;
+const named = t => [...new Set([...t.matchAll(new RegExp(`\\b(${condAlt})\\b`, "g"))].map(m => slugOf(m[1])))];
+
+/** "Anytime you gain the frightened condition, reduce its value by 1" (Bravery, Friend of Fear, Cold Iron Stomach, Aura of Courage's
+    first half, The Keep, The Fool, Guided Introspection's "to a minimum of 1"): [{ slug, by, min, avoid }]. avoid: a value cut to 0
+    means it isn't gained at all. Status penalties ("reduce the status penalty you take") and durations are not values. */
+export function readOnGain(text) {
+  const out = [];
+  for (const s of sentences(text)) {
+    const t = s.toLowerCase();
+    if (!/\b(?:whenever|anytime|any time|when|if)\b[^.]*\b(?:gain|become|becomes|would become|would gain)\b/.test(t)) continue;
+    if (/\breduce the (?:status )?penalty\b|\breduce the duration\b|\bflat check\b/.test(t)) continue;
+    const w = /\b(?:whenever|anytime|any time|when|if)\b[^.]*?\b(?:gain|become|becomes|would become|would gain)\b/.exec(t);
+    const rest = t.slice(w.index), m = /\breduc\w*\b[^.]*?\bby (\d+|one|two)\b(?:[^.]*?\bminimum of (\d+))?/.exec(rest); if (!m) continue;
+    const head = rest.slice(0, m.index), slugs = named(head);
+    for (const slug of slugs) out.push({ slug, by: num(m[1]) ?? 1, min: m[2] != null ? Number(m[2]) : 0, avoid: m[2] == null || Number(m[2]) === 0 });
+  }
+  return out;
+}
+
+/** "When you would gain the doomed condition, you can attempt a DC 17 flat check. On a success, you don't gain the doomed condition"
+    (Evade Doom, Vigorous Health, Fortified Mind, Stubborn Persistence, The Theater): [{ slugs, dc, success: "avoid"|"reduce",
+    notIfHas }]. A reaction ("Trigger You would gain ...") is not this: it is the player's choice. */
+export function readWouldGain(text) {
+  const out = [], all = sentences(text);
+  for (let i = 0; i < all.length; i++) {
+    const t = all[i].toLowerCase();
+    if (/^trigger\b/.test(t)) continue;
+    const m = /\b(?:when|whenever) you would (?:gain|become)\b(.*?)(?:,|\.)\s*(?:you can )?attempt a (?:dc (\d+) flat (?:check|save)|flat check)?/.exec(t);
+    if (!m) continue;
+    const dc = Number(m[2] ?? (/\bdc (\d+)\b/.exec(t)?.[1] ?? NaN)); if (!Number.isFinite(dc)) continue;
+    const slugs = named(m[1]); if (!slugs.length) continue;
+    const after = [t, all[i + 1]?.toLowerCase() ?? "", all[i + 2]?.toLowerCase() ?? ""].join(" ");
+    const success = /on a success,? (?:reduce|you reduce)/.test(after) ? "reduce" : /on a success,? (?:you )?(?:don't|do not|aren't|are not) (?:gain|become)?|on a success,? you aren't/.test(after) ? "avoid" : null;
+    if (!success) continue;
+    out.push({ slugs, dc, success, notIfHas: /as long as you are not already/.test(t) });
+  }
+  return out;
+}
+
+/** An aura at the end of a turn, from a passive feature's text: { lower: [{ slug, by, who: "allies", when: "own-turn-end"|"their-turn-end", feet }],
+    floor: [{ slug, min, who: "enemies", feet }] }. "At the end of your turn, each ally in your champion's aura reduces its frightened
+    value by 1" (Aura of Courage); "an enemy that ends its turn in your champion's aura can't reduce the value of its frightened condition
+    below 1" (Aura of Despair); "Any frightened ally that ends its turn in the aura reduces its frightened condition by 2 instead of 1"
+    (Sublime Equestrian). The champion's aura is a 15-foot emanation. */
+export function readTurnAura(text) {
+  const lower = [], floor = [], all = sentences(text);
+  const feetIn = t => /champion's aura/.test(t) ? 15 : Number(/(\d+)-foot (?:aura|emanation)|emanation\|distance:(\d+)|distance:(\d+)/.exec(t)?.slice(1).find(Boolean) ?? NaN);
+  const whole = all.map(x => feetIn(x.toLowerCase())).find(Number.isFinite);
+  for (const s of all) {
+    const t = s.toLowerCase(), own = feetIn(t), feet = Number.isFinite(own) ? own : whole ?? NaN;
+    if (!Number.isFinite(feet)) continue;
+    let m;
+    if ((m = /at the end of your turn,? each ally in (?:your|the) [^.]*?aura reduces its (\w+) (?:value|condition)[^.]*? by (\d+)/.exec(t)))
+      lower.push({ slug: m[1], by: Number(m[2]), who: "allies", when: "own-turn-end", feet });
+    else if ((m = /at the end of your turn,? at the same time you would reduce your (\w+) value by 1, you reduce the \w+ value of all allies within your [^.]*?aura by (\d+)/.exec(t)))
+      lower.push({ slug: m[1], by: Number(m[2]), who: "allies", when: "own-turn-end", feet });
+    else if ((m = /(\w+) ally that ends its turn in the aura reduces its (\w+) condition by (\d+) instead of 1/.exec(t)))
+      lower.push({ slug: m[2], by: Number(m[3]), who: "allies", when: "their-turn-end", feet, instead: true });
+    else if ((m = /an? enemy that ends its turn in (?:your|the) [^.]*?aura can(?:'t|not) reduce the value of its (\w+) condition below (\d+)/.exec(t)))
+      floor.push({ slug: m[1], min: Number(m[2]), who: "enemies", feet });
+  }
+  return { lower, floor };
+}
+
+/** What a feat, action or item does to conditions when it is used (D5): { rows: [{ who: "self"|"target"|"allies"|"self+allies",
+    feet, slugs, by, end, pick }], gm: [words left to the GM] }. by: Infinity to remove. pick: one of the slugs is chosen. A sentence
+    that hangs on something else (a success, a hit, "when you", "if") is left out: it isn't what the use does by itself. */
+export function readUse(text) {
+  const rows = [], gm = [];
+  /* a degree's paragraph (Critical Success, Success, ...) hangs on a check: left to the GM, never read as the use itself */
+  const paras = String(text ?? "").split(/<\/p>|<br\s*\/?>|\n+/).filter(p => p.trim());
+  const list = paras.flatMap(p => { const ss = sentences(p); return /^\s*(?:<[^>]+>\s*)*(?:critical success|success|failure|critical failure)\b/i.test(p.replace(/<[^>]+>/g, " ").trim()) ? ss.map(x => ({ s: x, degree: true })) : ss.map(x => ({ s: x })); });
+  for (const { s, degree } of list) {
+    const t = s.toLowerCase().replace(/^effect\s+/, "").replace(/^when you (?:activate|apply|use|eat|drink|consume|slather)[^,]*,\s*/, "").replace(/^when you have the (?:\w+ )?condition,\s*/, "");
+    if (degree) { if (/\b(?:reduc|decreas|lower|remov)\w*\b/.test(t) && named(t).length) gm.push(s); continue; }
+    if (!/\b(?:reduc|decreas|lower|remov)\w*\b/.test(t) || !named(t).length) continue;
+    if (/^(?:critical success|success|failure|critical failure|trigger|requirements?|frequency)\b/.test(t)) continue;
+    if (/\b(?:when you|whenever|if you|if the|on a (?:hit|success|critical)|the first time|at the (?:end|start|beginning) of)\b/.test(t)) { gm.push(s); continue; }
+    if (/\bchoose one\b|\bone of the following\b/.test(t)) {
+      const opts = [...t.matchAll(/\b(reduce|remove)\b([^;.]*?)(?:\bby (\d+)\b|;|,? or (?=reduce|remove)|\.|$)/g)]
+        .flatMap(m => named(m[2]).map(slug => ({ slug, by: m[1] === "remove" ? Infinity : Number(m[3] ?? 1) })));
+      if (opts.length) { rows.push({ who: "self", feet: null, slugs: opts.map(o => o.slug), by: null, options: opts, pick: true }); continue; }
+    }
+    const m2 = new RegExp(`\\b(?:your|their|its|the) ((?:${condAlt})(?: (?:value|condition))?) (?:decreases|is reduced|is lowered) by (\\d+|one|two)\\b`).exec(t);
+    const m1 = !m2 && new RegExp(`\\b(?:reduc\\w*|decreas\\w*|lower\\w*)\\b(.*?)\\bby (\\d+|one|two)\\b`).exec(t);
+    const m = m2 || m1;
+    const rm = !m && new RegExp(`\\bremov\\w*\\b (?:the |your )?(?:«)?(${condAlt})`).exec(t);
+    if (!m && !rm) { gm.push(s); continue; }
+    const span = m ? m[1] : rm[1], slugs = named(span); if (!slugs.length) { gm.push(s); continue; }
+    const pick = slugs.length > 1 && /\bor\b/.test(span) && !/\band\b/.test(span.replace(/\b(\w+) and (\w+) conditions? values?\b/, "")) && /\bone\b|\bor\b/.test(span);
+    const feet = Number(/emanation\|distance:(\d+)|(\d+)-foot emanation|within (\d+) feet/.exec(t)?.slice(1).find(Boolean) ?? NaN);
+    const who = /\byou and (?:all |each )?(?:allies|ally|your allies)\b|\byour allies within\b.*\band you\b/.test(t) ? "self+allies"
+      : /\beach (?:affected )?ally\b|\ball allies\b|\beach ally\b|\beach of them\b/.test(t) ? "allies"
+      : /\b(?:the target|target's|the creature|that creature|the ally|that ally|the triggering (?:ally|creature)|an adjacent creature|the drinker|the knight|the targets)\b/.test(t) ? "target"
+      : /\byou\b|\byour\b/.test(t) ? "self" : null;
+    if (!who) { gm.push(s); continue; }
+    rows.push({ who, feet: Number.isFinite(feet) ? feet : null, slugs, by: m ? num(m[2]) : Infinity, pick });
+  }
+  return { rows, gm };
+}
+
+/** Words for the lowering card. rows: [{ name, slug, from, to, blocked, why, hidden }]. */
+export function lowerWords(source, rows, { gm = true, undone = false } = {}) {
+  const shown = rows.filter(r => gm || !r.hidden);
+  if (!shown.length) return [];
+  const one = r => r.blocked === "lock" ? `${r.name}: ${cap(r.slug)} can't be lowered${r.why ? ` (${r.why})` : ""}`
+    : r.blocked === "floor" ? `${r.name}: ${cap(r.slug)} is held at ${r.from}${r.why ? ` (${r.why})` : ""}`
+    : r.blocked === "none" ? `${r.name}: no ${r.slug.replace(/-/g, " ")}`
+    : r.avoided ? `${r.name}: avoided ${r.slug.replace(/-/g, " ")}${r.why ? ` (${r.why})` : ""}`
+    : `${r.name}: ${cap(r.slug)} ${r.from} → ${r.to}${r.to === 0 ? " (gone)" : ""}${r.floor && r.to === r.floor ? `, held at ${r.floor}` : ""}`;
+  return [`${source}${undone ? " (undone by the GM)" : ""}:`, ...shown.map(one)];
+}
+const cap = s => String(s ?? "").charAt(0).toUpperCase() + String(s ?? "").slice(1).replace(/-/g, " ");

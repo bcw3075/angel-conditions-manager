@@ -64,7 +64,7 @@ export const restoredToday = (at, now) => Number.isFinite(Number(at)) && at !== 
 export function reliefWords(rec, { gm = false } = {}) {
   if (!rec) return [];
   const n = rec.name ?? "The target", sp = rec.spell ?? "Restoration";
-  const ch = (rec.changes ?? []).map(c => c.stabilized ? "dying ended (see the card below)" : c.ended ? `${c.what} ended` : c.toxin ? `${c.what} from stage ${c.from} to ${c.to}` : c.to > 0 ? `${c.what} ${c.from} to ${c.to}` : `${c.what} ${c.from} removed`);
+  const ch = (rec.changes ?? []).map(c => c.held === "lock" ? `${c.what} can't be lowered${c.why ? ` (${c.why})` : ""}` : c.held ? `${c.what} held at ${c.from}${c.why ? ` (${c.why})` : ""}` : c.stabilized ? "dying ended (see the card below)" : c.ended ? `${c.what} ended` : c.toxin ? `${c.what} from stage ${c.from} to ${c.to}` : c.to > 0 ? `${c.what} ${c.from} to ${c.to}` : `${c.what} ${c.from} removed`);
   const note = gm && rec.note ? [rec.note] : [];
   if (rec.undone) return [`Undone: ${n}'s ${sp.toLowerCase()} was taken back.`];
   switch (rec.state) {

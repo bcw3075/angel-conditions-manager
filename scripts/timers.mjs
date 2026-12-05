@@ -4,6 +4,7 @@
 import { ID } from "./effect.mjs";
 import { afflictionOf, afflictOn } from "./afflict.mjs";
 import { parseAffliction, isAfflictionItem } from "./afflictlogic.mjs";
+import { holdFromTool, holdLines } from "./sources.mjs";
 import { UNITS, EXPIRIES, NOT_TIMED, counted, cleanDuration, timedEffectData, isTimer, sortTimers, rowWords } from "./timerlogic.mjs";
 
 const TOOLBELT = "pf2e-toolbelt", TB_KEY = "pf2e-toolbelt.conditionManager.enabled";
@@ -60,6 +61,9 @@ export async function openTool({ tokens = null, slug = null, value = 1 } = {}) {
     <div class="form-group"><label>Source</label><input type="text" name="source" placeholder="What caused it (optional)"></div>
     <div class="form-group"><label>DC</label><input type="number" name="dc" min="1" max="60" placeholder="optional" style="flex:0 0 5em"><select name="stat"><option value="fortitude">Fortitude</option><option value="reflex">Reflex</option><option value="will">Will</option></select><p class="hint">Sickened's Retch is always Fortitude.</p></div>
     <div class="form-group"><label>Label</label><input type="text" name="label" placeholder="Effect: (condition)"></div>
+    ${game.user.isGM ? `<div class="form-group"><label>Can't go below</label><input type="number" name="floor" min="0" max="20" placeholder="no floor" style="flex:0 0 5em"><p class="hint">A floor while this lasts (Dirge of Doom's "can't reduce its frightened value below 1").</p></div>
+    <div class="form-group"><label>Can't be lowered</label><input type="checkbox" name="lock"><p class="hint">Nothing lowers or removes it while this lasts (Raise Dead's week).</p></div>
+    <div class="form-group"><label>Doesn't drop by itself</label><input type="checkbox" name="steady"><p class="hint">Frightened doesn't go down at the end of its turns while this lasts.</p></div>` : ""}
     ${game.user.isGM ? `<div class="form-group"><label>Hide from players</label><input type="checkbox" name="hidden"><p class="hint">Hides the effect's name and the DC card; the condition itself still shows.</p></div>` : ""}`;
   const n = ++toolCount;
   const data = await foundry.applications.api.DialogV2.input({
@@ -74,6 +78,9 @@ export async function openTool({ tokens = null, slug = null, value = 1 } = {}) {
     const e = await putTimed(a, { slug: data.slug, value: data.value, duration, origin: originCombatant ? { actor: originCombatant.actor, token: originCombatant.token } : null,
       hidden: !!data.hidden, label: data.label, dc: data.dc, stat: data.stat, source: data.source });
     if (e) made.push(e);
+    /* 0.13.0 (cm-11: a hand-placed condition is plain; the GM gives it a hold here when it matters) */
+    if (e && game.user.isGM && (Number(data.floor) > 0 || data.lock || data.steady)) await holdFromTool(a, e, { slug: data.slug, floor: data.floor, lock: !!data.lock, steady: !!data.steady, source: data.source })
+      .catch(err => console.error(`${ID} | holds`, err));
   }
   return made;
 }
@@ -117,7 +124,7 @@ export function timersOf(actor) {
 
 /** Every listed creature with its timers (the API's list, and the window's). */
 export function timerList() {
-  return creatures().map(c => ({ uuid: c.actor.uuid, name: c.name, img: c.token?.texture?.src ?? c.actor.img, timers: timersOf(c.actor).map(r => ({ ...r, words: rowWords(r) })) }));
+  return creatures().map(c => ({ uuid: c.actor.uuid, name: c.name, img: c.token?.texture?.src ?? c.actor.img, timers: timersOf(c.actor).map(r => ({ ...r, words: rowWords(r) })), holds: holdLines(c.actor) }));
 }
 
 let app = null;
@@ -151,7 +158,8 @@ function listHTML() {
           <img src="${esc(r.img)}" width="18" height="18" style="border:none;flex:0 0 18px;"><span style="flex:1 1 auto;">${esc(r.words)}</span>
           <button type="button" data-acm="open" data-actor="${esc(c.uuid)}" data-id="${r.id}" title="Open" style="flex:0 0 auto;width:26px;line-height:20px;padding:0;"><i class="fa-solid fa-eye"></i></button>
           <button type="button" data-acm="remove" data-actor="${esc(c.uuid)}" data-id="${r.id}" title="End it now" style="flex:0 0 auto;width:26px;line-height:20px;padding:0;"><i class="fa-solid fa-trash"></i></button></li>`).join("")}</ul>`
-        : `<p style="margin:2px 0 0;opacity:.6;font-size:12px;">No timers</p>`}</section>`).join("");
+        : `<p style="margin:2px 0 0;opacity:.6;font-size:12px;">No timers</p>`}
+      ${(c.holds ?? []).map(h => `<p class="acm-hold" style="margin:2px 0 0;font-size:12px;"><i class="fa-solid fa-lock"></i> ${esc(h)}</p>`).join("")}</section>`).join("");
   return `<div style="padding:6px;">${head}${body}</div>`;
 }
 

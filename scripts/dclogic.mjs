@@ -129,6 +129,8 @@ export function resultWords(res) {
   if (res.gone) return `${res.name}'s ${what} had already ended.`;
   if (res.shorter) return `Passed: ${res.name}'s ${what} lasts 1 round less (the GM shortens it).`;
   if (res.granted) return `Passed, but ${what} comes from an effect: the GM ends it by hand.`;
+  if (res.held === "lock") return `Passed, but ${res.name}'s ${what} can't be lowered${res.why ? ` (${res.why})` : ""}.`;   /* 0.13.0: the source record's holds */
+  if (res.held === "floor") return `Passed, but ${res.name}'s ${what} is held at ${res.from}${res.why ? ` (${res.why})` : ""}.`;
   if (res.removed || !res.to) return `${res.name} is no longer ${what}.`;
   return `${res.name} is now ${what} ${res.to} (was ${res.from}).`;
 }

@@ -4,8 +4,10 @@
    turn, not to a card, so cm-1's card rule doesn't apply). All of it runs on the active GM's page only, where PF2e fires its turn
    events. */
 import { ID } from "./effect.mjs";
-import { WORKBENCH, DOUBLE_FRIGHT, frightenedDrop, stunPlan, stunFlag, stunReduced, stunWords, isPersistentDamage, isPersistentHealing } from "./turnlogic.mjs";
+import { WORKBENCH, DOUBLE_FRIGHT, stunPlan, stunFlag, stunReduced, stunWords, isPersistentDamage, isPersistentHealing } from "./turnlogic.mjs";
 import { takingOver, workbenchDoes } from "./takeover.mjs";
+import { lowerCondition } from "./sources.mjs";
+import { auraAtTurnEnd } from "./lowering.mjs";
 
 const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 let later = job => job();
@@ -45,14 +47,15 @@ export async function reduceFrightened(combatant) {
   for (const actor of actorsOfTurn(combatant)) {
     const c = actor.getCondition?.("frightened"); if (!c) continue;
     if (actor.getFlag(ID, "frightAt") === key) continue;   /* once a creature a round, even with a second turn (Delay) */
-    const min = Number(actor.flags?.[WORKBENCH]?.condition?.frightened?.min) || 0;   /* Workbench's "Effect: Minimum Frightened" */
-    const to = frightenedDrop({ value: c.value, min, locked: !!c.isLocked, double: DOUBLE_FRIGHT.some(s => hasFeat(actor, s)) });
-    if (to === null) continue;
-    const from = c.value;
-    if (to <= 0) await actor.decreaseCondition("frightened", { forceRemove: true });
-    else await game.pf2e.ConditionManager.updateConditionValue(c.id, actor, to);
+    /* 0.13.0 (cm-9): through the source record: every copy (the module's own timed ones too), its floors (Workbench's Minimum
+       Frightened, a Dirge of Doom, an enemy's Aura of Despair), a hold that stops its own decline; by 2 with Dwarven Doughtiness,
+       Calm and Centered or an ally's "by 2 instead of 1" aura */
+    const aura = auraAtTurnEnd(actor);
+    const by = Math.max(DOUBLE_FRIGHT.some(s => hasFeat(actor, s)) ? 2 : 1, aura.by ?? 1);
+    const res = await lowerCondition(actor, "frightened", by, { turnEnd: true, floor: aura.floor, why: aura.names.join(", ") || null });
+    if (!res.rows.length) continue;
     await actor.setFlag(ID, "frightAt", key);
-    done.push({ name: actor.name, from, to });
+    done.push({ name: actor.name, from: res.from, to: res.to, held: res.floor && res.to === res.floor ? res.floor : null });
   }
   return done;
 }

@@ -6,7 +6,9 @@
 import { ID, immuneTo, notUnderstood } from "./effect.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { putTimed } from "./timers.mjs";
-import { readResults, degreeTexts, spellSaveWords } from "./spellsavelogic.mjs";
+import { readResults, readResult, degreeTexts, spellSaveWords } from "./spellsavelogic.mjs";
+import { readHolds } from "./sourcelogic.mjs";
+import { addHolds, dropHolds, runningOf } from "./sources.mjs";
 
 const EB = "lythara-encounter-builder";
 const REROLL_WITHIN = 300000;
@@ -59,7 +61,20 @@ export async function onSpellSave(saver, save, message, slot) {
         try { rows.push(await putOn(actor, token, c, { caster, casterToken, spell, save, name, hidden })); }
         catch (e) { console.error(`${ID} | spell save`, e); rows.push({ state: "gm", name, text: `${c.slug}: an error, see the console`, hidden: true }); }
       }
-      if (r.rest && r.conds.length) rows.push({ state: "rest", name, text, hidden: true });
+      /* 0.13.0 (cm-9): a hold in the result ("can't reduce its frightened value below 1 for 1 minute"): kept on the creature's
+         source record, tied to what ends it (a time, the spell running, the caster's emanation); one nothing here can end goes to the GM */
+      let restText = text;
+      const holds = !traitImm && rows.some(x => x.state === "on" || x.state === "already") ? readHolds(text, { given: r.conds.map(c => c.slug) }) : [];
+      if (holds.length) {
+        const run = runningOf(caster).filter(x => x.uuid === spell.uuid).at(-1) ?? null;
+        const area = spell.system?.area?.type === "emanation" ? Number(spell.system.area.value) || null : null;
+        const res = await addHolds(actor, holds, { name: spell.name, actor: caster?.uuid ?? null, token: casterToken?.uuid ?? null, running: run?.key ?? null,
+          center: area ? casterToken?.uuid ?? null : null, feet: area }, { turnOf: caster?.combatant ?? null }).catch(e => { console.error(`${ID} | holds`, e); return { added: [], left: holds }; });
+        if (res.added.length) rows.push({ state: "hold", name, holds: res.added.map(h => h.id), words: res.added.map(h => h.words), actor: actor.uuid, hidden });
+        for (const h of res.left) rows.push({ state: "gm", name, text: h.words, hidden: true });
+        for (const h of holds) restText = restText.replace(h.words, " ");
+      }
+      if (r.rest && r.conds.length && (!holds.length || readResult(restText).rest)) rows.push({ state: "rest", name, text, hidden: true });
       else if (r.rest && !r.conds.length && /Spell Effect:/i.test(text)) rows.push({ state: "gm", name, text, hidden: true });   /* a linked effect by degree */
     }
   }
@@ -89,6 +104,7 @@ async function putOn(actor, token, c, { caster, casterToken, spell, save, name, 
 /** Take back what rows put on (the GM's Undo, a reroll). */
 async function undoRows(rows) {
   for (const r of rows ?? []) {
+    if (r.state === "hold") { const a = await fromUuid(r.actor).catch(() => null); if (a) await dropHolds(a, r.holds ?? []).catch(e => console.warn(`${ID} | undo`, e)); continue; }   /* 0.13.0 */
     if (r.state !== "on") continue;
     const actor = await fromUuid(r.actor).catch(() => null); if (!actor) continue;
     if (r.effect && actor.items.has(r.effect)) await actor.deleteEmbeddedDocuments("Item", [r.effect]).catch(e => console.warn(`${ID} | undo`, e));
