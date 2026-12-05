@@ -1,9 +1,9 @@
 /* Bard Helper's gaps (0.12.1): when PF2e Bard Helper's composition card posts, put its effect on the allies in reach that it left out
    only for sharing no language with the bard (see bardgaplogic.mjs). Runs on the active GM's page. Bard Helper's later changes to its
-   effect (a hero point's or Martial Performance's longer duration, the clean-up when the encounter ends) are copied onto ours. */
+   effects follow onto ours: a longer duration (a hero point's reroll, Martial Performance), the clean-up when the encounter ends, and a
+   Fortissimo upgrade that takes the song off and puts it back on. */
 import { ID, immuneTo } from "./effect.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
-import { feetBetween, spaceOf } from "./logic.mjs";
 import { BH, BH_FLAG, optionValues, bhUnderstands, wronglyLeftOut, bhRange, songSide, gapWords } from "./bardgaplogic.mjs";
 
 let later = job => job();
@@ -11,76 +11,99 @@ export const useBardQueue = q => { later = q; };
 
 const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 const sourceOf = e => e?._stats?.compendiumSource ?? e?.flags?.core?.sourceId ?? null;
-const stamped = e => !!e?.flags?.[BH_FLAG]?.stamped && !e?.flags?.[ID]?.bardGap;
+const theirs = e => !!e?.flags?.[BH_FLAG]?.stamped && !e?.flags?.[ID]?.bardGap;   /* Bard Helper's own, not our copy */
+const ours = e => e?.flags?.[ID]?.bardGap ?? null;
+const originActor = e => e?.system?.context?.origin?.actor ?? null;
 const isDead = actor => !!actor?.isDead || (actor?.hitPoints?.value === 0 && actor?.hasCondition?.("dead"));
+const pause = ms => new Promise(r => setTimeout(r, ms));
+const SHOWN = [30, 50];   /* token name modes players can read: on hover, always (CONST.TOKEN_DISPLAY_MODES) */
 
-/** Bard Helper's composition list (its own data file), or [] when it can't be read. */
-let compositions = null;
-async function bhCompositions() {
-  if (compositions) return compositions;
-  try { compositions = (await import(foundry.utils.getRoute(`modules/${BH}/scripts/data/supporteditems.mjs`))).supportedCompositions ?? []; }
-  catch (e) { console.warn(`${ID} | Bard Helper's compositions`, e); compositions = []; }
-  return compositions;
+/** Bard Helper's composition and spellshape lists (its own data file), or empty lists when it can't be read. */
+let lists = null;
+async function bhLists() {
+  if (lists) return lists;
+  try { const m = await import(foundry.utils.getRoute(`modules/${BH}/scripts/data/supporteditems.mjs`)); lists = { comps: m.supportedCompositions ?? [], shapes: m.supportedSpellshapes ?? [] }; }
+  catch (e) { console.warn(`${ID} | Bard Helper's compositions`, e); lists = { comps: [], shapes: [] }; }
+  return lists;
 }
+const songUuids = comp => new Set([comp.defaultEffectUuid, comp.fortissimoEffectUuid].filter(Boolean));
 
-/** Is this Bard Helper's composition card (its spell card: no cast-a-spell option)? Answers the composition's slug, or null. */
+/** Is this Bard Helper's composition card (its spell card: the composition trait, no cast-a-spell option)? Answers the slug, or null. */
 export function bardCardKind(message) {
   if (!game.modules.get(BH)?.active || !game.settings.get(ID, "buffs")) return null;
   const o = message?.flags?.pf2e?.origin; if (o?.type !== "spell") return null;
   const ro = o.rollOptions ?? [];
-  if (ro.includes("origin:action:slug:cast-a-spell") || !ro.includes("composition") && !ro.includes("origin:item:trait:composition")) return null;
+  if (ro.includes("origin:action:slug:cast-a-spell") || !ro.includes("origin:item:trait:composition")) return null;
   return optionValues(ro, "origin:item:slug:")[0] ?? null;
 }
 
-const pause = ms => new Promise(r => setTimeout(r, ms));
+/** Every token of every scene, with its actor. */
+const allTokens = () => game.scenes.contents.flatMap(s => s.tokens.contents).filter(t => t.actor);
 
-/** Bard Helper's effects from this card: on the scene's creatures, from this composition's effect, by this bard, made since the card's
-    cast began. */
-function songEffects(scene, comp, bard, since) {
-  const uuids = new Set([comp.defaultEffectUuid, comp.fortissimoEffectUuid].filter(Boolean)), out = [];
+/** Bard Helper's live effects from this song: on the scene's creatures, from the composition's effect, by this bard, made since `since`. */
+function songEffects(scene, comp, bard, since = 0) {
+  const uuids = songUuids(comp), out = [];
   for (const t of scene.tokens) for (const e of t.actor?.items ?? [])
-    if (stamped(e) && uuids.has(sourceOf(e)) && e.system?.context?.origin?.actor === bard.uuid && (e._stats?.createdTime ?? 0) >= since) out.push({ token: t, effect: e });
+    if (theirs(e) && uuids.has(sourceOf(e)) && originActor(e) === bard.uuid && (e._stats?.createdTime ?? 0) >= since) out.push({ token: t, effect: e });
   return out;
 }
 
-/** Is the straight line between two tokens free of walls of this kind (sight, sound)? Only on a page that has the scene drawn. */
-function clear(scene, a, b, type) {
-  if (canvas?.scene?.id !== scene.id || !a.object || !b.object) return true;
-  try { return !CONFIG.Canvas.polygonBackends[type].testCollision(a.object.center, b.object.center, { type, mode: "any" }); } catch { return true; }
+/** Our copies of a bard's song, on every scene (review: by the song, not by one ally's effect, and not by the last cards only). */
+function copiesOf(bardUuid, sources) {
+  const out = [];
+  for (const t of allTokens()) for (const e of t.actor.items) { const g = ours(e); if (g && g.bard === bardUuid && sources.has(g.source)) out.push(e); }
+  return out;
 }
 
-/** Act on Bard Helper's composition card. */
-export async function handleBardCard(message, slug) {
-  if (!isActiveGM() || ownedElsewhere(message) || message.flags?.[ID]?.bardGap) return null;
-  const comp = (await bhCompositions()).find(c => c.slug === slug); if (!comp || comp.targetMode !== "emanation") return null;   /* a single target is the player's pick */
+/** Wait (outside the shared queue: review 8) for Bard Helper's effects from this card, then fill the gaps in the queue. */
+export async function onBardCard(message, slug) {
+  const comp = (await bhLists()).comps.find(c => c.slug === slug);
+  const bard = message.actor, scene = message.token?.parent;
+  if (!comp || comp.targetMode !== "emanation" || !bard || !scene) return null;   /* a single target is the player's pick */
+  const since = (message.timestamp ?? Date.now()) - 30000;
+  for (let i = 0; i < 4 && !songEffects(scene, comp, bard, since).length; i++) await pause(1000);
+  return later(() => fillGaps(message, slug, { since }));
+}
+
+/** Put Bard Helper's effect on the creatures it left out for language. With `refill`, after Bard Helper put the song on again (Fortissimo):
+    the card's rows are written anew. */
+export async function fillGaps(message, slug, { since = 0, refill = false } = {}) {
+  if (!isActiveGM() || ownedElsewhere(message)) return null;
+  const prev = message.flags?.[ID]?.bardGap; if (prev && (!refill || prev.undone)) return null;
+  const { comps, shapes } = await bhLists(), comp = comps.find(c => c.slug === slug);
+  if (!comp || comp.targetMode !== "emanation") return null;
   const bard = message.actor, token = message.token; if (!bard || !token?.parent) return null;
   const scene = token.parent, spell = bard.itemTypes?.spell?.find(s => s.slug === slug); if (!spell) return null;
   const cardTraits = optionValues(message.flags.pf2e.origin.rollOptions, "origin:item:trait:"), spellTraits = spell.system?.traits?.value ?? [];
   if (!wronglyLeftOut({ spellTraits, cardTraits, understood: false })) return null;   /* nobody can have been left out for language */
-  /* Bard Helper makes its effects around the card: look a moment later, and once more if none are there yet */
-  const since = (message.timestamp ?? Date.now()) - 30000;
-  let got = songEffects(scene, comp, bard, since);
-  for (let i = 0; !got.length && i < 3; i++) { await pause(1000); got = songEffects(scene, comp, bard, since); }
-  if (!got.length) return null;
-  const has = new Set(got.map(g => g.token.actor.uuid)), src = got.find(g => g.token.actor !== bard) ?? got[0];
-  const t0 = src.effect._stats?.createdTime ?? 0;
-  const riders = (src.token.actor.items ?? []).filter(e => e !== src.effect && stamped(e) && Math.abs((e._stats?.createdTime ?? 0) - t0) < 3000);
-  const side = songSide(comp.targetAlliance, bard.alliance), grid = scene.grid?.size ?? 100, feet = scene.grid?.distance ?? 5;
-  const range = bhRange(spell), here = spaceOf(token, grid), langs = bard.system?.details?.languages?.value ?? [];
+  const got = songEffects(scene, comp, bard, since); if (!got.length) return null;
+  const uuids = songUuids(comp), src = got.find(g => g.token.actor !== bard) ?? got[0];
+  /* review 7: a rider only from this bard's spellshapes (Vigorous Anthem's), made with the song */
+  const riderUuids = new Set(shapes.map(s => s.riderEffectUuid).filter(Boolean)), t0 = src.effect._stats?.createdTime ?? 0;
+  const riders = src.token.actor.items.filter(e => theirs(e) && riderUuids.has(sourceOf(e)) && originActor(e) === bard.uuid && Math.abs((e._stats?.createdTime ?? 0) - t0) < 3000);
+  const side = songSide(comp.targetAlliance, bard.alliance), range = bhRange(spell), langs = bard.system?.details?.languages?.value ?? [];
+  const immTraits = [...new Set([...spellTraits, ...cardTraits.filter(x => x !== "manipulate")])];   /* review 5: as Bard Helper tests */
+  const drawn = canvas?.scene?.id === scene.id && !!token.object;
   const rows = [];
   for (const t of scene.tokens) {
     const a = t.actor;
-    if (!a || has.has(a.uuid) || t.hidden || !a.isOfType?.("creature") || a.alliance !== side || isDead(a)) continue;
+    if (!a || a === bard || t.hidden || !a.isOfType?.("creature") || a.alliance !== side || isDead(a)) continue;
+    if (a.items.some(e => uuids.has(sourceOf(e)))) continue;   /* review 1: has the song already (Bard Helper's, ours, or the GM's) */
     if (!wronglyLeftOut({ spellTraits, cardTraits, understood: bhUnderstands(langs, a.system?.details?.languages?.value) })) continue;
-    if (feetBetween(here, spaceOf(t, grid), feet) > range) continue;
-    if (cardTraits.includes("visual") && !clear(scene, token, t, "sight")) continue;
-    if (cardTraits.includes("auditory") && !clear(scene, token, t, "sound")) continue;
-    has.add(a.uuid);
-    const row = { name: t.name, hidden: !!t.hidden, token: t.uuid, actor: a.uuid, from: src.effect.uuid, effects: [] };
-    const im = immuneTo(a, spell); let theirs = false; try { theirs = !!a.isImmuneTo?.(src.effect); } catch { /* no answer: not immune */ }
-    if (im || theirs) { rows.push({ ...row, state: "immune", immune: im ?? "the effect" }); continue; }
+    const hidden = side !== "party" || !SHOWN.includes(t.displayName);   /* review 6: a foe's name, or one players can't read, is the GM's only */
+    const row = { name: t.name, hidden, token: t.uuid, actor: a.uuid, effects: [] };
+    if (!drawn || !t.object) { rows.push({ ...row, state: "unchecked" }); continue; }   /* review 4: walls and reach need the scene drawn */
+    let near = false; try { near = token.object.distanceTo(t.object) <= range; } catch { near = false; }   /* Bard Helper's own measure (elevation too) */
+    if (!near) continue;
+    const blocked = type => { try { return CONFIG.Canvas.polygonBackends[type].testCollision(token.object.center, t.object.center, { type, mode: "any" }); } catch { return true; } };
+    if (cardTraits.includes("visual") && blocked("sight")) continue;
+    if (cardTraits.includes("auditory") && blocked("sound")) continue;
+    const im = immuneTo(a, { system: { traits: { value: immTraits } } });
+    let bh = false; try { const d = src.effect.toObject(); foundry.utils.setProperty(d, "system.traits.value", [...(d.system?.traits?.value ?? []), ...cardTraits.filter(x => x !== "manipulate")]); bh = !!a.isImmuneTo?.(d); } catch { bh = false; }
+    if (im || bh) { rows.push({ ...row, state: "immune", immune: im ?? "the effect" }); continue; }
     try {
-      const docs = [src.effect, ...riders].map(e => { const d = e.toObject(); delete d._id; foundry.utils.setProperty(d, `flags.${ID}.bardGap`, { from: e.uuid, card: message.id }); return d; });
+      const docs = [src.effect, ...riders].map(e => { const d = e.toObject(); delete d._id;
+        foundry.utils.setProperty(d, `flags.${ID}.bardGap`, { bard: bard.uuid, source: sourceOf(e), song: sourceOf(src.effect), card: message.id }); return d; });
       const made = await a.createEmbeddedDocuments("Item", docs);
       /* PF2e starts a new effect's clock when it is made: give ours Bard Helper's start, so both end together (as restoreCopies) */
       const fix = (made ?? []).map((m, i) => docs[i]?.system?.start ? { _id: m.id, "system.start": docs[i].system.start } : null).filter(Boolean);
@@ -88,31 +111,50 @@ export async function handleBardCard(message, slug) {
       rows.push({ ...row, state: made?.length ? "on" : "error", effects: (made ?? []).map(m => m.id) });
     } catch (e) { console.error(`${ID} | Bard Helper gap`, e); rows.push({ ...row, state: "error" }); }
   }
-  if (!rows.length) return null;
-  await message.update({ [`flags.${ID}.bardGap`]: { effect: src.effect.name, rows, undone: false } });
+  if (!rows.length && !refill) return null;
+  await message.update({ [`flags.${ID}.bardGap`]: { effect: src.effect.name, slug, rows, undone: false } });
   return message.flags[ID].bardGap;
 }
 
-/** Our copies of a Bard Helper effect, by the cards that made them. */
-function copiesOf(uuid) {
-  const out = [];
-  for (const m of game.messages.contents.slice(-200)) for (const r of m.flags?.[ID]?.bardGap?.rows ?? []) {
-    if (r.state !== "on" || m.flags[ID].bardGap.undone) continue;
-    const doc = fromUuidSync(r.token) ?? fromUuidSync(r.actor), actor = doc?.actor ?? doc;
-    for (const id of r.effects ?? []) { const e = actor?.items?.get(id); if (e?.flags?.[ID]?.bardGap?.from === uuid) out.push(e); }
-  }
-  return out;
+/** The newest card of this bard's song that this module filled. */
+function cardOf(bardUuid, slug) {
+  const ms = game.messages.contents;
+  for (let i = ms.length - 1; i >= Math.max(0, ms.length - 300); i--) { const m = ms[i], g = m.flags?.[ID]?.bardGap;
+    if (g?.slug === slug && !g.undone && m.actor?.uuid === bardUuid && (g.rows ?? []).some(r => r.state === "on")) return m; }
+  return null;
 }
 
-/** Bard Helper changed or removed its effect: do the same to our copies. */
+/** Bard Helper changed, removed or put back its song: do the same with our copies. */
 export function bardGapHooks() {
   Hooks.on("updateItem", (item, changes) => {
-    if (!isActiveGM() || !stamped(item) || !foundry.utils.hasProperty(changes, "system.duration")) return;
-    later(async () => { for (const c of copiesOf(item.uuid)) await c.update({ "system.duration": item.system.duration }).catch(e => console.warn(`${ID} | Bard Helper gap`, e)); });
+    if (!isActiveGM() || !theirs(item) || !foundry.utils.hasProperty(changes, "system.duration")) return;
+    const bard = originActor(item), src = sourceOf(item); if (!bard) return;
+    later(async () => { for (const c of copiesOf(bard, new Set([src]))) await c.update({ "system.duration": item.system.duration }).catch(e => console.warn(`${ID} | Bard Helper gap`, e)); });
   });
   Hooks.on("deleteItem", item => {
-    if (!isActiveGM() || !stamped(item)) return;
-    later(async () => { for (const c of copiesOf(item.uuid)) await c.delete().catch(() => null); });
+    if (!isActiveGM() || !theirs(item)) return;
+    const bard = originActor(item), src = sourceOf(item); if (!bard) return;
+    /* review 3: only once none of Bard Helper's effects from this song is left anywhere (its clean-up, or a Fortissimo upgrade) */
+    later(async () => {
+      if (allTokens().some(t => t.actor.items.some(e => theirs(e) && sourceOf(e) === src && originActor(e) === bard))) return;
+      for (const c of copiesOf(bard, new Set([src]))) await c.delete().catch(() => null);
+    });
+  });
+  /* review 2: Fortissimo puts the song back on with no new card: fill the gaps again from the last card of that song */
+  const pending = new Map();
+  Hooks.on("createItem", item => {
+    if (!isActiveGM() || !theirs(item)) return;
+    const bard = originActor(item); if (!bard) return;
+    const key = `${bard}|${sourceOf(item)}`; if (pending.has(key)) return;
+    pending.set(key, setTimeout(async () => {
+      pending.delete(key);
+      const { comps } = await bhLists(), comp = comps.find(c => songUuids(c).has(sourceOf(item))); if (!comp) return;
+      /* a fresh cast has its own card, handled by onBardCard */
+      if (game.messages.contents.slice(-30).some(m => bardCardKind(m) === comp.slug && m.actor?.uuid === bard && Date.now() - (m.timestamp ?? 0) < 20000)) return;
+      const card = cardOf(bard, comp.slug); if (!card || Date.now() - (card.timestamp ?? 0) > 3600000) return;   /* only a song this module filled */
+      if (card.flags?.[ID]?.bardGap?.rows?.some(r => r.state === "on" && r.effects?.some(id => (fromUuidSync(r.actor)?.items ?? fromUuidSync(r.token)?.actor?.items)?.get?.(id)))) return;   /* the copies are still on: a fresh cast, not a re-apply */
+      later(() => fillGaps(card, comp.slug, { since: Date.now() - 10000, refill: true }));
+    }, 1500));
   });
 }
 

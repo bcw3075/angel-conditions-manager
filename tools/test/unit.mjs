@@ -899,6 +899,8 @@ t("bard gaps: reach, side and words", () => {
   assert.match(gm[0], /^Wolf, Spy also get Rallying Anthem: Bard Helper left these allies out/); assert.equal(gm[1], "Shade: immune (mental).");
   assert.deepEqual(gapWords("Spell Effect: Rallying Anthem", rows, { undone: true }), ["Undone: Wolf no longer gets Rallying Anthem."]);
   assert.deepEqual(gapWords("X", [{ name: "Shade", state: "immune", immune: "mental" }]), []);
+  assert.match(gapWords("Effect: X", [{ name: "Far", state: "unchecked" }], { gm: true })[0], /^Far: not checked .* add X by hand/);
+  assert.deepEqual(gapWords("Effect: X", [{ name: "Far", state: "unchecked" }]), []);
 });
 
 console.log(`unit: ${n} groups passed`);

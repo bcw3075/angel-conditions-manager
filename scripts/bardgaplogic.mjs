@@ -23,7 +23,7 @@ export const bhRange = spell => Number(spell?.system?.area?.value) || parseInt(s
 /** Which side the song is for: Bard Helper's alliance, flipped for a bard on the opposition's side. */
 export const songSide = (alliance, bardAlliance) => bardAlliance === "opposition" ? (alliance === "party" ? "opposition" : "party") : alliance;
 
-/** The card's words. rows: { name, state: "on" | "immune" | "error", immune?, hidden? }. Players see who got it; immunities and hidden
+/** The card's words. rows: { name, state: "on" | "immune" | "error" | "unchecked", immune?, hidden? }. Players see who got it; immunities and hidden
     creatures are on the GM's line only. */
 export function gapWords(effect, rows, { gm = false, undone = false } = {}) {
   const name = String(effect ?? "the song").replace(/^(Spell )?Effect:\s*/i, "");
@@ -34,6 +34,7 @@ export function gapWords(effect, rows, { gm = false, undone = false } = {}) {
   if (gm) for (const r of seen) {
     if (r.state === "immune") out.push(`${r.name}: immune (${r.immune}).`);
     else if (r.state === "error") out.push(`${r.name}: couldn't be given ${name}; add it by hand.`);
+    else if (r.state === "unchecked" && !undone) out.push(`${r.name}: not checked (open the scene on this page to measure reach and walls); add ${name} by hand if the song reaches.`);
   }
   return out;
 }

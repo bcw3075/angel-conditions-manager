@@ -14,7 +14,7 @@ import { maneuverHooks, useManeuverQueue, maneuverCardKind, handleManeuver, rend
 import { dcHooks, useDcQueue, renderDcs, dcsOf, setDC, rollReduce, handleReduce, undoReduce, recordOf } from "./dcs.mjs";
 import { renderSpellSaves } from "./spellsaves.mjs";
 import { oneStrikeKind, handleOneStrike, renderOneStrike } from "./onestrike.mjs";
-import { bardCardKind, handleBardCard, bardGapHooks, useBardQueue, undoBardGap, renderBardGap } from "./bardgaps.mjs";
+import { bardCardKind, onBardCard, bardGapHooks, useBardQueue, undoBardGap, renderBardGap } from "./bardgaps.mjs";
 import { triggerHooks, useTriggerQueue, wrapApplyDamage, stampDealt, renderTrigger, abilitiesOf, fireAbility, onDamageTaken, onTriggerSave, askUndo, rollTriggerSave } from "./triggers.mjs";
 
 const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
@@ -68,8 +68,8 @@ Hooks.on("createChatMessage", (message) => {
   const flats = game.settings.get(ID, "flatChecks") ? flatCardKind(message) : null, buffs = game.settings.get(ID, "buffs") && isCastCard(message);
   const after = game.settings.get(ID, "afterEffects") ? afterCardKind(message) : null, move = maneuverCardKind(message);
   const strike = game.settings.get(ID, "afterEffects") ? oneStrikeKind(message) : null;   /* 0.12.1: Weapon Surge ends with its Strike */
-  const bard = bardCardKind(message);   /* 0.12.1: PF2e Bard Helper's composition card, a moment after it posts (Bard Helper's effects go on around it) */
-  if (bard) setTimeout(() => later(() => handleBardCard(message, bard)), 1000);
+  const bard = bardCardKind(message);   /* 0.12.1: PF2e Bard Helper's composition card (it waits for Bard Helper's effects outside the queue) */
+  if (bard) onBardCard(message, bard).catch(e => console.error(`${ID} | Bard Helper gap`, e));
   if (!flats && !buffs && !after && !move && !strike) return;
   const at = move ? (game.combats?.find(c => c.started && c.combatants.some(x => x.tokenId === message.speaker?.token))?.combatant?.tokenId ?? null) : null;   /* the turn as the card posted (0.10.0 review 9) */
   /* the flat checks first: a lost spell or action, or a target whose check failed, gets no buff and leaves nothing behind */
@@ -121,7 +121,7 @@ Hooks.once("ready", () => {
     handleCast: async id => { const m = game.messages.get(id); if (!m || !isActiveGM()) return null; return later(() => handleCast(m)).then(() => m.flags?.[ID]?.buff ?? null); },
     undo: async id => undo(game.messages.get(id)),
     /** Bard Helper's gaps (0.12.1): act on its composition card by id (for tests), and the GM's Undo. */
-    handleBardCard: async id => { const m = game.messages.get(id), k = bardCardKind(m); return m && k && isActiveGM() ? later(() => handleBardCard(m, k)) : null; },
+    handleBardCard: async id => { const m = game.messages.get(id), k = bardCardKind(m); return m && k && isActiveGM() ? onBardCard(m, k) : null; },
     undoBardGap: async id => undoBardGap(game.messages.get(id)),
     /** The flat check one creature's token needs to target another's (0.2.0): { dc, why, by }. */
     flatCheck: (attackerToken, targetToken) => flatToTarget(attackerToken?.actor, attackerToken, targetToken),
