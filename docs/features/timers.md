@@ -16,6 +16,7 @@ The Timers list (every timed effect and affliction on the party and the scene's 
 - **Split of R5** (Angel's call, 2026-11-29): R5 is two releases, so each is small enough to test fully: 0.5.0 the tool and the list; 0.6.0 afflictions (poisons and diseases from a failed save; on the module's own effect, since PF2e's affliction item can't be made in a release build) and their saves when the clock passes a stage.
 - **No feel round** (Rhea, 2026-11-28, 6:01 PM: "it's just, does it work").
 
+- **Holds in the tool and the list** (0.13.0, cm-11 recommended option, Rhea's answer pending): a hand-placed condition is plain; the GM can give it "Can't go below", "Can't be lowered" or "Doesn't drop by itself" in the tool (GM only), tied to the tool's effect. The Timers list shows each creature's holds that stand under its timers.
 ## How it works
 - `timedEffectData` (pure) builds the effect: `system.duration` from `cleanDuration`, a `GrantItem` of the condition with `onDeleteActions.grantee: "restrict"` (the condition can't be removed apart from it), the value as a `badge-value` override alteration (written once at grant time: the granted condition is a real item, its value can change later), `system.context.origin` for someone else's turn, `system.unidentified` for hidden, the token icon off (`tokenIcon`), and the module flag `timed` `{ slug, value, dc, stat, source, by, hidden }`.
 - `putTimed(actorOrToken, opts)` makes it (the caller must own the actor); `openTool({ tokens, slug })` is the DialogV2 window (a fresh id each time).
@@ -35,6 +36,7 @@ The Timers list (every timed effect and affliction on the party and the scene's 
 - (tm-7) {live} PF2e Toolbelt's Condition Manager is switched off for every user that had it on, after a reload; with the setting off it is left alone.
 - (tm-8) {live} A Runner monster turn with a timed condition on its target doubles nothing, and R4's turn-start and turn-end cards still come.
 - (tm-9) {unit} The pure logic: durations, time left in words, the tool's effect data, which effects are timers, their order and words.
+- (ti-20) {live} The tool as GM shows the three hold fields, as Test Player none; a hold given there shows on the Timers list and goes with the effect.
 
 ## Traps
 - A recreated effect gets a new start from PF2e: an Undo that makes the tool's effect again puts its old `system.start` back (test build 3 restarted 10 minutes).

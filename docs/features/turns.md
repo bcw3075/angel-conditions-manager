@@ -16,6 +16,7 @@ Turn start and end: stunned lowers the actions a creature regains, frightened go
 - **A card for stunned, none for frightened** (Angel's call): losing actions is what the table needs to hear, with the GM's Undo (cm-4); a frightened drop shows on the token and sheet as it did under Workbench. A hidden creature's stunned card goes to the GM only.
 - **Never both** (Angel's call): each job checks Workbench's own setting on the page first and leaves the job to Workbench while it is on (a browser where it couldn't be switched); frightened and stunned are done at most once a creature a round, a turn card is applied once.
 
+- **Frightened's turn-end drop goes through the source record** (0.13.0, cm-9): `lowerCondition` with `turnEnd`, so every copy drops (a timed copy included), a floor (Dirge of Doom, Aura of Despair, Workbench's minimum) or a steady hold stops it and the card says why, and a champion's Aura of Courage adds its extra decline (lowering's `auraAtTurnEnd`).
 ## How it works
 - `pf2e.startTurn` (active GM): `reduceStunned` for the combatant and its minions: `stunPlan`, `updateConditionValue` or remove, `flags.<id>.stunReduction` `{ combat, round, reducedBy }` (and Workbench's while active), a card with `flags.<id>.stunCard` and an Undo (`undoStun`: `increaseCondition` by the amount lost, the flags cleared).
 - `pf2e.endTurn` (active GM): `reduceFrightened`: `frightenedDrop`, `flags.<id>.frightAt` "combat:round", the round the ended turn belonged to (`combat.previous`: when the last turn of a round ends, the combat already counts the next round).
@@ -33,6 +34,7 @@ Turn start and end: stunned lowers the actions a creature regains, frightened go
 - (tn-7) {live} {player} As Test Player: the stunned card shows on their creature without an Undo; a hidden monster's stunned card doesn't reach them.
 - (tn-8) {live} A Runner monster turn with stunned and persistent damage on the monster: the Runner gives it the right number of actions (reads the stun count), the damage is applied once, nothing doubles.
 - (tn-9) {unit} The pure logic: frightened, stunned, the stun flag, card words, which cards are persistent damage or healing, the Workbench settings list.
+- (tu-20) {live} Frightened 2 with a floor of 1 from the timed-condition tool: the turn end stops at 1 and the card names the hold.
 
 ## Traps
 - When the last turn of a round ends, `pf2e.endTurn` fires after the combat has moved on, so `combat.round` is already the next round; the round the turn belonged to is `combat.previous.round` (seen live, 0.7.0).

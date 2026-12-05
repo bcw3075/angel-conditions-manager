@@ -20,6 +20,7 @@ Remembered DCs and the save buttons: a condition put on after a save keeps that 
 
 - **A Runner monster's Retch** (0.11.0, cm-7: bookkeeping is this module's for every creature): the Runner's plan step calls `api.retch`, and the roll card it stamps `handled` carries `handOver: "retch"`; that card lowers sickened as the button's does. Any other stamped save card still changes nothing.
 
+- **Retch and new saves through the source record** (0.13.0, cm-9): a Retch lowers every copy of sickened through `lowerCondition`; a new save's success ends only its own source's copy (`only`). A lock or floor holds it and the card says so (`resultWords`' held lines), and the Undo puts back the changes.
 ## How it works
 - `recordSave` keeps a save on its bearer as the module's actor flag `saves` (`[{ key, dc, stat, degree, origin, source, by, names, how, at, card }]`, the newest 6 of the last 10 minutes): `names` are the conditions the source's text names (`conditionsNamed(plainText(...))`, PF2e's `@Localize` turned into words first), `how` whether it allows a new save (`newSaveRule`).
 - Hooks (active GM only, through the module's queue): `createChatMessage` for PF2e's save cards (`onSaveCard`: a save with `flags.pf2e.origin`, or this module's own roll, which carries the roll option `acm:reduce:<slug>:<item id>:<retch|end|reduce>`); `updateChatMessage` for Toolbelt's save rows (Toolbelt's `targetHelper` flag: `saveVariants` with each row's result, the DC on the variant); `createItem` and `updateItem` (value raised) of a condition (`onCondition`, `pickSave`); `pf2e.startTurn` / `pf2e.endTurn` (`onTurn`).
@@ -43,6 +44,7 @@ Remembered DCs and the save buttons: a condition put on after a save keeps that 
 - (dc-10) {live} At the end of a GM-played monster's turn, and of a Runner-played monster's turn, with a remembered turn-end save (Paralyze): the GM-only card says it is rolled, the save is rolled privately at once and its result changes the condition; a player's creature still gets the Save button.
 - (dc-11) {live} A Runner monster's Retch step: the stamped roll card ("retch") lowers its sickened by the result, with the GM's Undo; any other stamped save card changes nothing.
 - (dc-9) {unit} The pure logic: plain words, condition names, the new-save rule, save facts, which save a condition takes, the cards' words.
+- (dc-12) {live} Sickened 2 with "Can't be lowered" from the timed-condition tool: a Retch success changes nothing and the card says it is held; without it, a Retch lowers a base copy and a timed copy together.
 
 ## Traps
 - A test of the Runner's Do It from a script runs only on the runner's page (the Bridge's), with the request id, one step per call; from Angel's page it does nothing (0.4.0).

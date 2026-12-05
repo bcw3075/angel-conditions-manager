@@ -1,0 +1,35 @@
+---
+feature: lowering
+files: [scripts/lowering.mjs, scripts/lowerlogic.mjs]
+functions: []
+dependsOn: [sources, buffs, module]
+since: 0.13.0
+---
+Feats, actions and items that lower conditions: a creature's own abilities as a condition arrives (Bravery), a flat check to avoid one (Evade Doom), a feat, action or consumable used from the sheet (Coin of Comfort), turn-end auras (Aura of Courage, Aura of Despair) and area spells with a floor on enemies (Dirge of Doom).
+
+## Decisions
+- **Why**: the audit's rows B5 (reduced as it arrives), B6 (a flat check when it would arrive), D5 (lowered by a use) and the turn-end auras, under Rhea's cm-9 decision (2026-12-05 4:03 PM Eastern) and her 3:45 PM rule that every spell and ability that clears or lowers conditions is the module's job.
+- **Several "reduce it by 1" abilities don't add up** (Angel's call, by the rules' "the same thing doesn't stack"): the biggest counts.
+- **An effect's grant can't be refused**: a granted condition arriving through Bravery stays at 1 at least (the effect would make it again).
+- **A use that offers a choice** goes to the user's players and the GM as buttons; a degree paragraph (Critical Success, Success...) hangs on a check and is left to the GM, never read as the use itself.
+- **Area spells**: the enemies in the emanation when cast gain the condition, with the floor tied to the area and the spell's duration (cm-5: fixed when cast; the floor ends on leaving the area).
+- **Setting** "Lower conditions with feats, actions and items" (on by default). Dirge of Doom and Spiral of Horrors need the holds setting too.
+
+## How it works
+`lowerlogic.mjs` is pure: `readOnGain` ("whenever you would become X, reduce it by N"), `readWouldGain` ("attempt a DC N flat check; on a success you don't gain it"), `readTurnAura` (allies' extra decline, enemies' floor, the aura's feet; a champion's aura is 15 feet), `readUse` (a use's rows: self, target, allies, with the slugs, amount and any choice), `lowerWords`.
+`lowering.mjs`: `ownRules(actor)` reads the creature's feats, features and effects once per change (a stamp). B5: `preCreateItem` and `preUpdateItem` on the page that makes the condition lower it before it is written and post a short card (GMs and owners); `asRaw` lets an Undo write past them. B6: `wouldGain` (active GM, `createItem`) rolls the flat check and deletes or lowers the condition (a timed copy's effect goes), with a card and Undo. D5: `stampUse` (preCreateChatMessage) keeps the user's targets; `useCardKind` picks a consumable's or a feat's or action's use card (not a cast); `handleUse` lowers through `lowerCondition`, or asks (`pickLowering`, a player's pick through a whispered `lowerPick` card the active GM answers). Turn ends: `auraAtTurnEnd(actor)` gives the turns feature the extra decline and the floor near the aura's bearer; `auraTurnEnd` posts the card. `handleAreaFoes` puts the condition on enemies in the emanation with holds. `undoLowering` puts back every change and drops the holds it made.
+
+## Checks
+- (lw-1) {unit} `readOnGain` (Aura of Courage, Bravery), `readTurnAura` (Aura of Courage's allies, Aura of Despair's enemies at 15 feet), `readWouldGain` (Evade Doom's DC 17), `readUse` (Coin of Comfort, a choice of two, a degree paragraph left alone), `lowerWords`.
+- (lw-2) {live} {player} A character with Bravery gains frightened 2: it arrives as frightened 1 and the card says so to its player; frightened 1 doesn't arrive.
+- (lw-3) {live} A character with Evade Doom gains doomed 1: a flat check is rolled; on a success doomed is gone, on a failure it stays; the GM's Undo.
+- (lw-4) {live} {player} Test Player uses a Coin of Comfort with frightened 2: frightened 1, the card says so; a use with a choice shows buttons to Test Player and the GM; Undo.
+- (lw-5) {live} A champion with Aura of Courage: an ally within 15 feet with frightened 2 ends its turn at 0; Aura of Despair: an enemy within 15 feet stays at frightened 1.
+- (lw-6) {live} Dirge of Doom cast by the GM's bard: enemies in the area frightened 1 that won't drop at their turn end while in it; moved out, it drops; a Runner monster's cast changes nothing.
+- (lw-7) {live} With the setting off nothing happens on any path.
+
+## Traps
+- A preCreateItem handler that returns false cancels the item: B5 returns false only when the condition arrives at 0.
+
+## Open items
+- Reactions that fire when a condition would be gained (not the creature's own passive rule) are not built: reminder cards are planned.
