@@ -2,6 +2,7 @@
    (a Fortitude save against it, success −1, critical success −2) and a condition whose source lets the creature try a new save at the
    end of its turns gets a Save button there; the GM can set a DC when none is known. All automatic work on the active GM's page. */
 import { handedOver, ID } from "./effect.mjs";
+import { onSpellSave, spellSavesOn } from "./spellsaves.mjs";
 import { afflictOn, afflictFromSave, handleStageSave, handleExposeSave, afflictedBy, afflictionOf } from "./afflict.mjs";
 import { SAVE_CONDITIONS, RETCH, NEVER_REDUCE, plainText, conditionsNamed, inflicted, newSaveRule, saveFacts, degreeOf, retchDrop, newSaveResult,
   pickSave, keepSaves, dcCardWords, resultWords, conditionName, dcWords } from "./dclogic.mjs";
@@ -307,8 +308,10 @@ export async function onToolbeltSaves(message) {
       const tok = uuid ? await fromUuid(uuid).catch(() => null) : canvas?.scene?.tokens.get(tokenId);
       if (!tok?.actor) continue;
       const save = { dc: Number(sv.dc), stat: s.statistic ?? sv.statistic, degree: degreeOf(s.success), origin, card: message.id, key };
+      const spellSave = { ...save, value: s.value ?? null, private: !!s.private };   /* 0.12.1: the row's total and privacy, for spell results */
       if (on()) await recordSave(tok.actor, save);
       await afflictFromSave(tok.actor, save);   /* 0.6.0: a failed save against a poison or disease */
+      await onSpellSave(tok, spellSave, message, tokenId).catch(e => console.error(`${ID} | spell save`, e));   /* 0.12.1: the spell's result */
     }
   }
 }
@@ -324,16 +327,17 @@ export async function onSaveCard(message) {
   const save = { dc: facts.dc, stat: facts.stat, degree: facts.degree, origin, card: message.id, key: message.id };
   if (on()) await recordSave(actor, save);
   await afflictFromSave(actor, { ...save, reroll: facts.reroll });   /* a reroll's new card replaces the exposure it rerolls */
+  await onSpellSave(message.token ?? actor, { ...save, reroll: facts.reroll }, message, "save").catch(e => console.error(`${ID} | spell save`, e));   /* 0.12.1 */
 }
 
 /** Wire the hooks (called from main.mjs at init). */
 export function dcHooks() {
   Hooks.on("createChatMessage", (message) => {
-    if (!isActiveGM() || !(on() || afflictOn()) || message.flags?.[ID]?.dcCard || message.flags?.[ID]?.afflictCard) return;
+    if (!isActiveGM() || !(on() || afflictOn() || spellSavesOn()) || message.flags?.[ID]?.dcCard || message.flags?.[ID]?.afflictCard) return;
     if (message.flags?.pf2e?.context?.type === "saving-throw") queued(() => onSaveCard(message));
   });
   Hooks.on("updateChatMessage", (message, change) => {
-    if (!isActiveGM() || !(on() || afflictOn()) || !foundry.utils.hasProperty(change, `flags.${TOOLBELT}.targetHelper`)) return;
+    if (!isActiveGM() || !(on() || afflictOn() || spellSavesOn()) || !foundry.utils.hasProperty(change, `flags.${TOOLBELT}.targetHelper`)) return;
     queued(() => onToolbeltSaves(message));
   });
   Hooks.on("createItem", (item) => {

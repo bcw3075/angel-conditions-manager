@@ -1,4 +1,5 @@
 /* Putting a spell effect on a creature, once: the module's shared helper (offered to other modules as api.applyEffect). */
+import { ownedItemChoices, understands } from "./logic.mjs";
 export const ID = "angel-conditions-manager";
 /** A card another module stamped `handled` but hands over for one job (0.11.0, cm-7): `flags.angel-conditions-manager.handOver` is "retch"
     (its Retch roll, made through api.retch), "escape" (its Escape check) or "poison" (a Strike's attack card: a poison it carries asks for the
@@ -20,6 +21,10 @@ export function immuneTo(actor, spell) {
   const traits = new Set(spell?.system?.traits?.value ?? []); if (!traits.size) return null;
   return (actor?.attributes?.immunities ?? []).map(x => x.type).find(t => traits.has(t)) ?? null;
 }
+
+/** A linguistic spell's target that shares no language with its caster is unaffected (0.12.1). */
+export const notUnderstood = (caster, actor, spell) => (spell?.system?.traits?.value ?? []).includes("linguistic") && !!caster && caster.uuid !== actor?.uuid
+  && !understands(caster.system?.details?.languages?.value, actor?.system?.details?.languages?.value, actor?.system?.details?.languages?.details);
 
 /** Does an effect hand itself out as an aura from its bearer to its allies (Bless)? Then only its caster gets it. */
 export async function spreadsItself(uuid) {
@@ -52,6 +57,7 @@ export async function applyEffect(actor, uuid, { caster = null, token = null, sp
   const mine = effectsFrom(actor, uuid, caster);
   if (mine.some(e => (cast && e.flags?.[ID]?.cast === cast) || (!e.flags?.[ID] && ageOf(e) < 10000))) return { state: "already" };
   if (spell) { const im = immuneTo(actor, spell); if (im) return { state: "immune", immune: im }; }
+  if (spell && !self && notUnderstood(caster, actor, spell)) return { state: "immune", immune: "linguistic, no shared language" };
   const src = await fromUuid(uuid); if (!src) return { state: "missing" };
   const data = src.toObject(); delete data._id;
   data._stats = { ...(data._stats ?? {}), compendiumSource: uuid };
@@ -68,6 +74,17 @@ export async function applyEffect(actor, uuid, { caster = null, token = null, sp
     let bad = false;
     const fit = r.choices.filter(c => { try { return !c.predicate || new game.pf2e.Predicate(c.predicate).test(opts); } catch { bad = true; return false; } });
     if (!bad && fit.length === 1) r.selection = fit[0].value;
+  }
+  /* a choice of the bearer's own items (Weapon Surge: an equipped weapon; Runic Weapon on an ally) with one answer is taken, as
+     PF2e would offer it on that creature: its items, its roll options (0.12.1) */
+  for (const r of data.system?.rules ?? []) {
+    if (r.key !== "ChoiceSet" || r.selection != null || !r.choices?.ownedItems) continue;
+    let fit = null;
+    try {   /* review: an item whose roll options throw leaves it to the GM as a choice, not an error */
+      const all = []; const walk = list => { for (const i of list ?? []) { all.push(i); if (i.isOfType?.("physical")) walk(i.subitems); } }; walk(actor.items);   /* PF2e's iterateAllItems */
+      const items = all.map(i => ({ id: i.id, type: i.type, category: i.category ?? i.system?.category, otherTags: i.system?.traits?.otherTags ?? [], options: i.getRollOptions?.("item") ?? [] }));
+      fit = ownedItemChoices(r.choices, items, actor.getRollOptions?.() ?? [], (p, o) => new game.pf2e.Predicate(p).test(o)); } catch { fit = null; }
+    if (fit?.length === 1) r.selection = fit[0];
   }
   if ((data.system?.rules ?? []).some(r => r.key === "ChoiceSet" && r.selection == null)) return { state: "choice" };
   data.flags = { ...(data.flags ?? {}), [ID]: { cast, by: caster?.uuid ?? null } };

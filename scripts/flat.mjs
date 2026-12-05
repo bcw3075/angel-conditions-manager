@@ -5,7 +5,7 @@
 import { ID } from "./effect.mjs";
 import { ownedElsewhere, handleCast } from "./buffs.mjs";
 import { afterCardKind, handleAfter } from "./after.mjs";
-import { isCastCard } from "./logic.mjs";
+import { isCastCard, heldItemTarget } from "./logic.mjs";
 import { flatKind, targetFlat, actionFlats, damageFromAttackOrSpell, flatWords, otherPreciseSense } from "./flatlogic.mjs";
 
 const VISIONER = "pf2e-visioner";
@@ -53,8 +53,8 @@ export const useQueue = later => { queued = later; };
 const rollRow = async (rows, row) => { const r = await new Roll("1d20").evaluate(); row.total = r.total; row.ok = r.total >= row.dc; row.roll = r; rows.push(row); return row.ok; };
 
 /** Does this spell aim at creatures other than its caster? Not a self spell (no target line, or "you" alone: Shield), whatever the
-    caster happens to have targeted (review 2). */
-const aimsAtOthers = spell => { const t = String(spell?.system?.target?.value ?? "").trim(); return !!t && !/^you$/i.test(t); };
+    caster happens to have targeted (review 2). A spell aimed at a weapon the caster holds (Weapon Surge) is a self spell too (0.12.1). */
+const aimsAtOthers = spell => { const t = String(spell?.system?.target?.value ?? "").trim(); return !!t && !/^you$/i.test(t) && !heldItemTarget(t); };
 
 /** Roll the targeting checks of a card (a cast's targets, or an attack's or check's target) into rows. */
 async function rollTargets(message, kind, rows) {

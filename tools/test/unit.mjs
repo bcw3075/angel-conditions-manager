@@ -1,6 +1,10 @@
 /* Unit tests for the pure logic: node tools/test/unit.mjs */
 import assert from "node:assert/strict";
-import { isCastCard, spellEffectLinks, effectWords, buffShape, noTargetFallback, areaIncludesCaster, feetBetween, spaceOf, cardWords, onlyForOthers, undeadDiffers, harmingParts } from "../../scripts/logic.mjs";
+import { degreeTexts, durationOf, spellDuration, readResult, readResults, spellSaveWords } from "../../scripts/spellsavelogic.mjs";
+import { ONE_STRIKE, strikeStep, weaponOf, oneStrikeAction, oneStrikeWords } from "../../scripts/onestrikelogic.mjs";
+import { understands } from "../../scripts/logic.mjs";
+import { optionValues, bhUnderstands, wronglyLeftOut, bhRange, songSide, gapWords } from "../../scripts/bardgaplogic.mjs";
+import { isCastCard, spellEffectLinks, effectWords, buffShape, heldItemTarget, ownedItemChoices, noTargetFallback, areaIncludesCaster, feetBetween, spaceOf, cardWords, onlyForOthers, undeadDiffers, harmingParts } from "../../scripts/logic.mjs";
 import { targetFlat, actionFlats, flatKind, damageFromAttackOrSpell, flatWords, otherPreciseSense } from "../../scripts/flatlogic.mjs";
 import { afterKind, shieldBlocked, medicineDuration, demoralizeFrightened, treatBonus, frightenedImmunity, degreeOf, durationWords, afterWords, SPELL_COOLDOWN, FX } from "../../scripts/afterlogic.mjs";
 import { SAVE_CONDITIONS, NEVER_REDUCE, plainText, conditionsNamed, inflicted, newSaveRule, saveFacts, retchDrop, newSaveResult, pickSave, keepSaves, dcWords, dcCardWords, resultWords, conditionName } from "../../scripts/dclogic.mjs";
@@ -56,6 +60,124 @@ t("no target picked", () => {
   assert.equal(noTargetFallback("another creature"), "gm");
   assert.equal(noTargetFallback("1 creature other than you"), "gm");
   assert.equal(noTargetFallback("1 willing creature other than you"), "gm");
+});
+t("a held weapon or staff is the caster's (0.12.1, Weapon Surge)", () => {
+  for (const line of ["1 weapon you're wielding", "1 weapon you\u2019re wielding", "one club or staff you're wielding", "1 club or staff you hold", "1 metal weapon you are wielding", "you or one weapon you're wielding"]) {
+    assert.equal(heldItemTarget(line), true, line);
+    assert.equal(buffShape({ damage: 0, links: one, targetText: line }).mode, "self", line);
+  }
+  for (const line of ["1 creature", "1 weapon that is unattended or wielded by a willing creature", "1 weapon that is either unattended or wielded by you or a willing ally", "1 weapon without an unholy rune that is unattended or wielded by you or a willing ally", "1 metal weapon that is unattended or is wielded by you or a willing ally", "1 willing creature", "1 metal weapon", "1 weapon or tool", "1 ally"]) {
+    assert.equal(heldItemTarget(line), false, line);
+    assert.equal(buffShape({ damage: 0, links: one, targetText: line }).mode, "target", line);
+  }
+});
+t("a choice of the caster's own items (Weapon Surge's equipped weapon)", () => {
+  const test = (p, o) => p.every(x => o.includes(x));
+  const ch = { ownedItems: true, types: ["weapon"], predicate: ["item:equipped"] };
+  const guisarme = { id: "G", type: "weapon", category: "martial", options: ["item:equipped"] };
+  const dagger = { id: "D", type: "weapon", category: "simple", options: [] };
+  const fist = { id: "F", type: "weapon", category: "unarmed", options: ["item:equipped"] };
+  const armor = { id: "A", type: "armor", options: ["item:equipped"] };
+  assert.deepEqual(ownedItemChoices(ch, [guisarme, dagger, fist, armor], [], test), ["G"]);
+  assert.deepEqual(ownedItemChoices(ch, [guisarme, { ...dagger, options: ["item:equipped"] }], [], test), ["G", "D"]);
+  assert.deepEqual(ownedItemChoices(ch, [dagger], [], test), []);
+  const wraps = { id: "W", type: "weapon", category: "unarmed", otherTags: ["handwraps-of-mighty-blows"], options: ["item:equipped"] };
+  assert.deepEqual(ownedItemChoices({ ...ch, includeHandwraps: true }, [wraps], [], test), ["unarmed"]);
+  assert.equal(ownedItemChoices({ ...ch, predicate: ["item:id:{item|flags.x}"] }, [guisarme], [], test), null);
+  assert.equal(ownedItemChoices([{ value: "x" }], [guisarme], [], test), null);
+  assert.equal(ownedItemChoices({ ownedItems: true, types: [] }, [guisarme], [], test), null);
+  assert.equal(ownedItemChoices({ ownedItems: true }, [guisarme], [], test), null);
+  assert.deepEqual(ownedItemChoices({ ...ch, includeHandwraps: true }, [wraps, guisarme], [], test), ["G", "unarmed"]);
+  assert.deepEqual(ownedItemChoices({ ...ch, includeHandwraps: true }, [{ ...wraps, options: [] }], [], test), []);
+  assert.deepEqual(ownedItemChoices({ ownedItems: true, types: ["weapon"] }, [guisarme, dagger], ["self:x"], test), ["G", "D"]);   /* no predicate: every weapon */
+});
+t("spell save results (0.12.1, Stupefy)", () => {
+  const C = l => `@UUID[Compendium.pf2e.conditionitems.Item.x]{${l}}`;
+  const P = (d, t) => `<p><strong>${d}</strong> ${t}</p>\n`;
+  const stupefy = `<p>You dull the target&#39;s mind.</p><hr />${P("Critical Success", "The target is unaffected.")}${P("Success", `The target is ${C("Stupefied 1")} until the start of your next turn.`)}${P("Failure", `The target is ${C("Stupefied 2")} for 1 minute.`)}${P("Critical Failure", `The target is ${C("Stupefied 3")} for 1 minute.`)}`;
+  const r = readResults(stupefy, { durationText: "varies" });
+  assert.equal(r[3].unaffected, true); assert.deepEqual(r[3].conds, []);
+  assert.deepEqual(r[2].conds, [{ slug: "stupefied", value: 1, duration: { value: 1, unit: "rounds", expiry: "turn-start", whose: "caster" } }]);
+  assert.deepEqual(r[1].conds, [{ slug: "stupefied", value: 2, duration: { value: 1, unit: "minutes", expiry: "turn-start", whose: "caster" } }]);
+  assert.equal(r[0].conds[0].value, 3); assert.equal(r[0].gm, false); assert.equal(r[0].rest, false);
+  /* each condition its own duration; frightened none (its own rule); prone none */
+  const fear = readResult("The target is Frightened 3 and Fleeing for 1 round.");
+  assert.deepEqual(fear.conds.map(c => [c.slug, c.value, c.duration?.value ?? null]), [["frightened", 3, null], ["fleeing", null, 1]]);
+  const fw = readResult("The creature is blinded for 1 round, dazzled for 1 minute, and deafened for 1 minute.");
+  assert.deepEqual(fw.conds.map(c => [c.slug, c.duration.unit]), [["blinded", "rounds"], ["dazzled", "minutes"], ["deafened", "minutes"]]);
+  assert.equal(readResult("The target falls and lands prone.", { spellDur: { value: 1, unit: "minutes" } }).conds[0].duration, null);
+  /* no phrase: the spell's own duration (Befuddle) */
+  assert.equal(readResult("The target is clumsy 1 and stupefied 1.", { spellDur: { value: 1, unit: "rounds", expiry: "turn-start", whose: "caster" } }).conds[1].duration.unit, "rounds");
+  /* the creature's own turn */
+  assert.equal(readResult("The target is dazzled until the end of its next turn.").conds[0].duration.whose, "self");
+  /* left to the GM: a condition with an extra way out, a value-less valued condition, an increase */
+  assert.equal(readResult("The target takes full damage and is Immobilized by the iron maiden for 1 round or until it uses an Interact action to extricate itself, whichever comes first.").gm, true);
+  assert.equal(readResult("The target is clumsy for 1 round.").gm, true);
+  assert.equal(readResult("The creature's frightened condition increases by 1 (to a maximum of Frightened 4) and it takes double damage.").gm, true);
+  /* damage and unaffected are fine; other words are "rest" */
+  assert.equal(readResult("The target takes half damage.").rest, false);
+  assert.equal(readResult("The target takes full damage and is Sickened 1. It can't drink potions.").rest, true);
+  /* "As failure, but" */
+  const steal = `${P("Success", `The target is ${C("Enfeebled 1")} for 1 round.`)}${P("Failure", `The target is ${C("Enfeebled 1")} for 1 minute.`)}${P("Critical Failure", `As failure, but the target is ${C("Enfeebled 2")}.`)}`;
+  const st = readResults(steal);
+  assert.deepEqual([st[0].conds[0].value, st[0].conds[0].duration.unit], [2, "minutes"]);
+  /* a body sentence: "On a failure, the target also is Clumsy 2 for 1 round." (Tempest Surge, basic save): failure and critical failure */
+  const tempest = `<p>The storm deals 1d12 damage with a basic Reflex save. On a failure, the target also is ${C("Clumsy 2")} for 1 round.</p><hr />${P("Heightened (+1)", "The damage increases by 1d12.")}`;
+  assert.equal(degreeTexts(tempest)[1], "the target also is Clumsy 2 for 1 round.");
+  const tr = readResults(tempest);
+  assert.equal(tr[1].conds[0].value, 2); assert.equal(tr[0].conds[0].value, 2); assert.equal(tr[2], undefined);
+  assert.equal(readResults(`<p>If the creature critically fails the save, it is also ${C("Enfeebled 1")} until the start of your next turn.</p>`)[0].conds[0].slug, "enfeebled");
+  /* review 3 to 5: a fail sentence with a limit, "or", brackets, no duration to take, a duration change */
+  assert.equal(degreeTexts(`<p>If the target fails to Escape by the end of its turn, it is ${C("Restrained")}.</p>`)[1], undefined);
+  assert.equal(readResult("The target is blinded or deafened for 1 round.").gm, true);
+  assert.equal(readResult("The target is grabbed for 1 round (restrained on a critical failure).").gm, true);
+  assert.equal(readResult("The target is fascinated.").gm, true);
+  assert.equal(readResult("The target is unconscious for 1 minute.").gm, true);
+  const base = readResult("The target is slowed 1 for 1 minute.");
+  assert.equal(readResult("As failure, but the duration is 1 hour.", { base }).gm, true);
+  assert.equal(readResult("The effect is the same as failure, and the target is also stunned 1.", { base }).conds.length, 2);
+  assert.deepEqual(durationOf("for 10 minutes"), { value: 10, unit: "minutes", expiry: "turn-start", whose: "caster" });
+  assert.deepEqual(durationOf("for an unlimited duration"), { unit: "unlimited" });
+  assert.equal(durationOf("for the spell's duration").spell, true);
+  assert.equal(spellDuration("1 minute").unit, "minutes"); assert.equal(spellDuration("varies"), null); assert.equal(spellDuration("1 minute", true), null);
+  assert.deepEqual(spellSaveWords([{ state: "on", name: "Ogre", cond: "stupefied", value: 1, duration: { value: 1, unit: "rounds", expiry: "turn-start" } }], { gm: false }), ["Ogre: Stupefied 1 for 1 round."]);
+  assert.deepEqual(spellSaveWords([{ state: "gm", name: "Ogre", text: "x" }], { gm: false }), []);
+  assert.equal(spellSaveWords([{ state: "gm", name: "Ogre", text: "x" }])[0], "Ogre: left to you (x).");
+});
+t("one-Strike buffs (0.12.1, Weapon Surge)", () => {
+  const o = ["action:strike", "item:id:G1", "item:slug:guisarme"];
+  assert.equal(ONE_STRIKE["spell-effect-weapon-surge"], "spellEffectWeaponSurge");
+  assert.equal(strikeStep({ type: "attack-roll", outcome: "success", options: o }), "hit");
+  assert.equal(strikeStep({ type: "attack-roll", outcome: "criticalSuccess", options: o }), "hit");
+  assert.equal(strikeStep({ type: "attack-roll", outcome: "failure", options: o }), "miss");
+  assert.equal(strikeStep({ type: "attack-roll", outcome: "criticalFailure", options: o }), "miss");
+  assert.equal(strikeStep({ type: "damage-roll", outcome: "success", options: o }), "damage");
+  assert.equal(strikeStep({ type: "attack-roll", outcome: "success", options: ["item:id:G1"] }), null);   /* a spell attack, no Strike */
+  assert.equal(strikeStep({ type: "skill-check", outcome: "success", options: o }), null);
+  assert.equal(strikeStep({ type: "attack-roll", options: o }), null);
+  assert.equal(strikeStep(null), null);
+  assert.equal(weaponOf({ options: o }), "G1"); assert.equal(weaponOf({ options: [] }), null);
+  assert.equal(oneStrikeAction("damage"), "end");
+  assert.equal(oneStrikeAction("miss"), "end");
+  assert.equal(oneStrikeAction("hit"), "keep");
+  assert.equal(oneStrikeAction("hit", { reroll: true, last: { removed: true } }), "back");
+  assert.equal(oneStrikeAction("hit", { reroll: true, last: { removed: false } }), "keep");
+  assert.equal(oneStrikeAction("hit", { reroll: false, last: { removed: true } }), "keep");
+  assert.equal(oneStrikeAction("miss", { reroll: true, last: { removed: false } }), "end");
+  assert.equal(oneStrikeAction(null), null);
+  assert.deepEqual(oneStrikeWords([{ state: "ended", name: "Cleric", effect: "Spell Effect: Weapon Surge (+1 Striking Guisarme)" }]), ["Weapon Surge ends on Cleric: the Strike is done."]);
+  assert.deepEqual(oneStrikeWords([{ state: "back", name: "Cleric", effect: "Spell Effect: Weapon Surge" }], { undone: true }), ["Weapon Surge is back on Cleric for the rerolled hit.", "(Undone by the GM.)"]);
+  assert.deepEqual(oneStrikeWords([]), []);
+});
+t("linguistic: a shared language (0.12.1, an animal companion)", () => {
+  assert.equal(understands(["common", "elven"], []), false);
+  assert.equal(understands(["common", "elven"], ["elven"]), true);
+  assert.equal(understands(["common"], ["draconic"]), false);
+  assert.equal(understands([], []), true);
+  assert.equal(understands(undefined, ["common"]), true);
+  assert.equal(understands(["common"], [], "understands Common but can't speak"), true);
+  assert.equal(spellSaveWords([{ state: "immune", name: "Wolf", cond: "frightened", why: "linguistic" }])[0], "Wolf doesn't understand the spell (no shared language): no frightened.");
+  assert.equal(spellSaveWords([{ state: "immune", name: "Golem", cond: "frightened", why: "mental" }])[0], "Golem is immune to mental effects.");
 });
 t("a target line of 'you' alone is the caster", () => { assert.equal(buffShape({ damage: 0, links: one, targetText: "you" }).mode, "self"); assert.equal(buffShape({ damage: 0, links: one, targetText: "You" }).mode, "self"); });
 t("does an emanation include its caster", () => {
@@ -753,6 +875,30 @@ t("live test 0.12.0: two triggers in one text, and two conditions sharing a dura
   const po = T.readAbility({ html: pyro, actionType: "passive", names: ["Pyronite Ooze"] });
   assert.equal(po.trigger.extra, true);
   assert.deepEqual(po.auto, []);
+});
+
+/* 0.12.1: Bard Helper's gaps */
+t("bard gaps: who Bard Helper left out for language", () => {
+  const ro = ["origin:item:slug:rallying-anthem", "origin:item:trait:auditory", "origin:item:trait:linguistic", "origin:item:trait:composition", "linguistic"];
+  assert.deepEqual(optionValues(ro, "origin:item:trait:"), ["auditory", "linguistic", "composition"]);
+  assert.deepEqual(optionValues(ro, "origin:item:slug:"), ["rallying-anthem"]);
+  assert.equal(bhUnderstands(["common"], []), false); assert.equal(bhUnderstands([], ["common"]), false);
+  assert.equal(bhUnderstands(["common", "elven"], ["elven"]), true); assert.equal(bhUnderstands(undefined, ["common"]), false);
+  const spellTraits = ["bard", "composition", "emotion", "mental"], cardTraits = ["auditory", "linguistic", "composition"];
+  assert.equal(wronglyLeftOut({ spellTraits, cardTraits, understood: false }), true);
+  assert.equal(wronglyLeftOut({ spellTraits, cardTraits, understood: true }), false);   /* a shared language: Bard Helper didn't skip it for language */
+  assert.equal(wronglyLeftOut({ spellTraits, cardTraits: ["auditory", "manipulate"], understood: false }), false);   /* strings: nothing linguistic */
+  assert.equal(wronglyLeftOut({ spellTraits: [...spellTraits, "linguistic"], cardTraits, understood: false }), false);   /* really linguistic */
+});
+t("bard gaps: reach, side and words", () => {
+  assert.equal(bhRange({ system: { area: { value: 60 } } }), 60); assert.equal(bhRange({ system: { range: { value: "30 feet" } } }), 30); assert.equal(bhRange({}), 60);
+  assert.equal(songSide("party", "party"), "party"); assert.equal(songSide("party", "opposition"), "opposition"); assert.equal(songSide("opposition", "opposition"), "party");
+  const rows = [{ name: "Wolf", state: "on" }, { name: "Shade", state: "immune", immune: "mental" }, { name: "Spy", state: "on", hidden: true }];
+  assert.deepEqual(gapWords("Spell Effect: Rallying Anthem", rows), ["Wolf also gets Rallying Anthem: Bard Helper left this ally out for sharing no language with the bard, but the song itself isn't linguistic."]);
+  const gm = gapWords("Spell Effect: Rallying Anthem", rows, { gm: true });
+  assert.match(gm[0], /^Wolf, Spy also get Rallying Anthem: Bard Helper left these allies out/); assert.equal(gm[1], "Shade: immune (mental).");
+  assert.deepEqual(gapWords("Spell Effect: Rallying Anthem", rows, { undone: true }), ["Undone: Wolf no longer gets Rallying Anthem."]);
+  assert.deepEqual(gapWords("X", [{ name: "Shade", state: "immune", immune: "mental" }]), []);
 });
 
 console.log(`unit: ${n} groups passed`);

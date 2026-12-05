@@ -1,0 +1,149 @@
+/* Spell save results (0.12.1), pure logic: no Foundry globals, so the unit tests run it in plain Node. Reads what a spell's text
+   says each degree of its save does to the creature that saved, as conditions with a value and a duration. */
+import { plainText } from "./dclogic.mjs";
+
+/** The conditions this reads from a spell's results (PF2e's conditions a spell's save gives; detection states, attitudes, dying,
+    wounded, doomed and persistent damage left out). */
+export const RESULT_CONDITIONS = ["blinded", "clumsy", "confused", "controlled", "dazzled", "deafened", "drained", "enfeebled", "fascinated",
+  "fatigued", "fleeing", "frightened", "grabbed", "immobilized", "off-guard", "paralyzed", "petrified", "prone", "quickened", "restrained",
+  "sickened", "slowed", "stunned", "stupefied", "unconscious"];
+/** Conditions with a value (PF2e's isValued). */
+export const VALUED = new Set(["clumsy", "drained", "enfeebled", "frightened", "sickened", "slowed", "stunned", "stupefied"]);
+/** Conditions whose own rules end them (frightened drops each turn, stunned by actions): put on with no timer of ours. */
+export const OWN_END = new Set(["frightened", "stunned", "unconscious"]);
+/** Conditions that don't take the spell's own duration when the result names none: prone ends by Standing, drained by rest. */
+export const NO_SPELL_DURATION = new Set(["prone", "drained"]);
+
+const DEGREES = { "critical success": 3, "success": 2, "failure": 1, "critical failure": 0 };
+const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, ten: 10, a: 1, an: 1 };
+const num = w => /^\d+$/.test(w) ? Number(w) : NUM[w] ?? null;
+
+/** The text of each degree's result in a spell's description, as plain words: { 3: "...", 2: ..., 1: ..., 0: ... } (a degree the
+    text doesn't give is missing). PF2e writes them as paragraphs led by <strong>Critical Success</strong> and the like. Sentences
+    in the body that start "On a failure," (Tempest Surge) are added to that degree. */
+export function degreeTexts(html) {
+  const s = String(html ?? "").replace(/&#39;|&rsquo;|\u2019/g, "'"), out = {};
+  for (const m of s.matchAll(/<p>\s*<strong>\s*(Critical Success|Success|Failure|Critical Failure)\s*<\/strong>([\s\S]*?)<\/p>/gi)) {
+    const d = DEGREES[m[1].toLowerCase()]; if (d == null) continue;
+    out[d] = plainText(m[2]);
+  }
+  if (Object.keys(out).length) return out;   /* review 3: the body's sentences only when there are no result paragraphs */
+  const body = plainText(s.replace(/<p>\s*<strong>\s*Heightened[^<]*<\/strong>[\s\S]*?<\/p>/gi, " "));
+  for (const m of body.matchAll(/(?:^|[.!]\s+)(?:On a (critical failure|failure)|If the (?:target|creature) (critically )?fails(?: (?:the|its) save)?),\s*([^.]*\.)/gi)) {
+    const d = m[1] ? DEGREES[m[1].toLowerCase()] : m[2] ? 0 : 1;
+    out[d] = `${out[d] ? `${out[d]} ` : ""}${m[3].trim()}`;
+    if (d === 1) out.fail = true;   /* "On a failure" alone: a critical failure is no better */
+  }
+  return out;
+}
+
+/** A duration phrase: { value, unit, expiry, whose: "caster" | "self" } for a timed one, { unit: "unlimited" } for "unlimited",
+    { spell: true } for the spell's own duration, or null (no phrase). */
+export function durationOf(words) {
+  const t = String(words ?? "").toLowerCase();
+  if (/until the start of your next turn/.test(t)) return { value: 1, unit: "rounds", expiry: "turn-start", whose: "caster" };
+  if (/until the end of your next turn/.test(t)) return { value: 1, unit: "rounds", expiry: "turn-end", whose: "caster" };
+  if (/until the start of (its|their|the target's|the creature's) next turn/.test(t)) return { value: 1, unit: "rounds", expiry: "turn-start", whose: "self" };
+  if (/until the end of (its|their|the target's|the creature's) next turn/.test(t)) return { value: 1, unit: "rounds", expiry: "turn-end", whose: "self" };
+  if (/for an unlimited duration|permanently/.test(t)) return { unit: "unlimited" };
+  if (/for the (spell's )?duration|for the duration of the spell|for as long as the spell lasts/.test(t)) return { spell: true };
+  const m = /for (\d+|one|two|three|four|five|six|ten|a|an) (round|minute|hour|day)s?\b/.exec(t);
+  if (m) return { value: num(m[1]), unit: `${m[2]}s`, expiry: "turn-start", whose: "caster" };
+  return null;
+}
+
+/** A spell's own duration text ("1 minute", "10 minutes", "1 round") as a duration, or null (sustained, varies, none). */
+export function spellDuration(text, sustained = false) {
+  if (sustained) return null;
+  const m = /^\s*(\d+|one|a|an)\s+(round|minute|hour|day)s?\s*$/i.exec(String(text ?? ""));
+  return m ? { value: num(m[1].toLowerCase()), unit: `${m[2].toLowerCase()}s`, expiry: "turn-start", whose: "caster" } : null;
+}
+
+const condRe = new RegExp(`\\b(${RESULT_CONDITIONS.map(s => s.replace(/-/g, "[- ]")).join("|")})(?:\\s+(\\d+))?\\b`, "gi");
+/** The words a simple result sentence may hold besides its conditions and duration. */
+const FILLER = /\b(the|target|targets|creature|creatures|each|it|they|also|is|are|becomes?|become|gains?|and|or|instead|falls?|lands?|knocked|takes?|half|full|double|damage|as|but|with|while|of|on|a|critical|failure|success|in|addition)\b/gi;
+
+/** One degree's words read (a condition's duration: the phrase after it, the failure's for an "As failure, but", else the spell's
+    own duration, none for one that ends by its own rules): { conds: [{ slug, value, duration }], rest: true when other words in it are left to the GM,
+    gm: true when it names a condition this can't read, unaffected: true }. base: the degree it says "As failure, but" of. */
+export function readResult(words, { base = null, spellDur = null } = {}) {
+  const t = String(words ?? "").trim(), out = { conds: [], rest: false, gm: false, unaffected: /\bunaffected\b/i.test(t) };
+  if (!t) return out;
+  let sentences = t.split(/(?<=[.!])\s+/).map(x => x.trim()).filter(Boolean);
+  const as = /^As (?:a )?(critical failure|failure|critical success|success),?\s*(?:but|except)\s*/i.exec(sentences[0] ?? "");
+  if (as) {
+    if (!base) { out.gm = true; return out; }
+    out.conds = base.conds.map(c => ({ ...c })); out.rest = base.rest; out.gm = base.gm;
+    sentences[0] = sentences[0].slice(as[0].length);
+  } else {
+    const same = /^(?:The effect is )?(?:the same )?as (?:a )?(critical failure|failure|critical success|success)[,.]?\s*/i.exec(sentences[0] ?? "");
+    if (same) {
+      if (!base) { out.gm = true; return out; }
+      out.conds = base.conds.map(c => ({ ...c })); out.rest = base.rest; out.gm = base.gm;
+      sentences[0] = sentences[0].slice(same[0].length);   /* review 4: only the prefix; what follows is read like any sentence */
+    }
+  }
+  if ((as || out.conds.length) && /\bduration\b/i.test(sentences[0] ?? "")) { out.gm = true; return out; }   /* "As failure, but the duration is 1 hour" */
+  for (const s of sentences) {
+    const found = [...s.matchAll(condRe)];
+    if (!found.length) {
+      /* a sentence with no condition: damage or "unaffected" is fine, anything else the GM reads */
+      const left = s.replace(/\([^)]*\)/g, " ").replace(FILLER, " ").replace(/\bunaffected\b|\bno effect\b|\d+d\d+|[.,;!]/gi, " ").trim();
+      if (left) out.rest = true;
+      continue;
+    }
+    let left = s.replace(condRe, " ").replace(/\b(until the (start|end) of (your|its|their|the target's|the creature's) next turn|for an unlimited duration|permanently|for the (spell's )?duration|for the duration of the spell|for as long as the spell lasts|for (\d+|one|two|three|four|five|six|ten|a|an) (round|minute|hour|day)s?)\b/gi, " ");
+    left = left.replace(/\([^)]*\)/g, " ").replace(FILLER, " ").replace(/[.,;!]/g, " ").trim();
+    if (left || /\bif\b|\bunless\b|\bwhen\b|\buntil it\b|\bincreases?\b|\bdecreases?\b|\breduc|[()]|\bor\b|\bunconscious\b/i.test(s)) { out.gm = true; continue; }
+    found.forEach((f, i) => {
+      const slug = f[1].toLowerCase().replace(/ /g, "-"), value = f[2] ? Number(f[2]) : null;
+      if (VALUED.has(slug) && !value) { out.gm = true; return; }
+      /* its own duration: the phrase after it, before the next condition, else the next phrase after it ("blinded and deafened for
+         1 round"); none: no timer (prone, drained and the like end by their own rules) */
+      const after = s.slice(f.index + f[0].length), next = found[i + 1] ? found[i + 1].index - (f.index + f[0].length) : after.length;
+      const dur = durationOf(after.slice(0, next)) ?? durationOf(after);
+      const was = out.conds.find(x => x.slug === slug);   /* "As failure, but Enfeebled 2": the failure's duration */
+      if (dur?.spell && !spellDur) { out.gm = true; return; }
+      /* no phrase: the failure's (an "As failure, but"), else the spell's own duration (Befuddle: 1 round) */
+      const d = OWN_END.has(slug) ? null : dur ? (dur.spell ? spellDur : dur) : was ? was.duration : NO_SPELL_DURATION.has(slug) ? null : spellDur;
+      /* review 2: no phrase and no duration of the spell's own to take: the GM decides how long */
+      if (!d && !OWN_END.has(slug) && !NO_SPELL_DURATION.has(slug) && !dur && !was) { out.gm = true; return; }
+      const c = { slug, value: VALUED.has(slug) ? value : null, duration: d ? { ...d } : null };
+      const k = out.conds.findIndex(x => x.slug === slug);
+      if (k >= 0) out.conds[k] = c; else out.conds.push(c);
+    });
+  }
+  return out;
+}
+
+/** Every degree of a spell read: { 3: readResult, 2: ..., 1: ..., 0: ... }. "As failure, but" reads the failure first. */
+export function readResults(html, { durationText = "", sustained = false } = {}) {
+  const texts = degreeTexts(html), spellDur = spellDuration(durationText, sustained), out = {};
+  const order = [1, 2, 3, 0];
+  for (const d of order) if (texts[d] != null) {
+    const ref = /^As (?:a )?(critical failure|failure|critical success|success)\b/i.exec(texts[d]);
+    const base = ref ? out[DEGREES[ref[1].toLowerCase()]] ?? null : null;
+    out[d] = readResult(texts[d], { base, spellDur });
+  }
+  if (texts.fail && out[0] == null && out[1]) out[0] = { ...out[1], conds: out[1].conds.map(c => ({ ...c })) };
+  return out;
+}
+
+/** Words for the card. rows: [{ state, name, cond, value, duration, text }]; gm: the GM's page. state "on" (put on), "immune",
+    "gm" (a result left to the GM, with its text), "rest" (put on, and more words left to the GM). */
+export function spellSaveWords(rows, { undone = false, gm = true } = {}) {
+  const out = [];
+  const label = r => `${r.cond.charAt(0).toUpperCase()}${r.cond.slice(1).replace(/-/g, " ")}${r.value ? ` ${r.value}` : ""}`;
+  const when = d => !d ? "" : d.unit === "unlimited" ? " until removed" : d.value === 0 ? " until the end of the turn"
+    : ` for ${d.value} ${d.value === 1 ? d.unit.replace(/s$/, "") : d.unit}${d.expiry === "turn-end" ? " (to a turn's end)" : ""}`;
+  for (const r of rows ?? []) {
+    if (r.state === "on") out.push(`${r.name}: ${label(r)}${when(r.duration)}.`);
+    else if (gm && r.state === "already") out.push(`${r.name} already has ${label(r)}.`);
+    else if (gm && r.state === "immune" && r.why === "linguistic") out.push(`${r.name} doesn't understand the spell (no shared language): no ${r.cond.replace(/-/g, " ")}.`);
+    else if (gm && r.state === "immune") out.push(`${r.name} is immune to ${r.why ? `${r.why} effects` : r.cond.replace(/-/g, " ")}.`);
+    else if (gm && r.state === "gm") out.push(`${r.name}: left to you (${r.text}).`);
+    else if (gm && r.state === "rest") out.push(`${r.name}: the rest of the result is left to you (${r.text}).`);
+  }
+  if (out.length && undone) out.push("(Undone by the GM.)");
+  return out;
+}

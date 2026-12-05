@@ -30,8 +30,40 @@ export function buffShape(s) {
   if (s.area && s.area.type === "emanation" && Number(s.area.value) > 0) return { effect, mode: "area", radius: Number(s.area.value) };
   if (s.area) return { effect, mode: "target" };              /* a burst or other area aimed by the caster: its targets (Toolbelt's or the caster's) */
   const t = String(s.targetText ?? "").trim();
+  if (heldItemTarget(t)) return { effect, mode: "self" };      /* 0.12.1: "1 weapon you're wielding" is the caster's own weapon */
   if (t && !/^you$/i.test(t)) return { effect, mode: "target" };  /* review 1: "you" alone is the caster, whatever is targeted */
   return { effect, mode: "self" };
+}
+
+/** Can a creature understand a linguistic effect from this caster? (PF2e's linguistic trait: a creature that doesn't understand the
+    language is unaffected; 0.12.1, found in play: an animal companion with no languages.) casterLangs, targetLangs: language slugs.
+    A caster with none listed, or a target whose languages are only written as text, is given the benefit of the doubt; a target with neither understands nothing. */
+export function understands(casterLangs, targetLangs, targetText = "") {
+  const c = casterLangs ?? [], t = targetLangs ?? [];
+  if (!c.length) return true;
+  if (!t.length && String(targetText ?? "").trim()) return true;   /* review: languages written only as text ("understands Common") */
+  return t.some(l => c.includes(l));
+}
+
+/** Does the spell's target line name something the caster holds ("1 weapon you're wielding" for Weapon Surge, "1 club or staff
+    you hold" for Shillelagh, "1 metal weapon you are wielding", "you or one weapon you're wielding")? Then the effect is the
+    caster's (it goes on the wielder), whatever creature is targeted (0.12.1: a foe left targeted from a Trip left it to the GM).
+    "wielded by you or a willing ally" (Runic Weapon, Ghostly Weapon) is not: that one goes on the targeted creature. */
+export const heldItemTarget = targetText => /\byou(?:'re|’re|\s+are)?\s+(?:wielding|wield|holding|hold)\b/i.test(String(targetText ?? ""));
+
+/** The answers a ChoiceSet of the caster's own items ({ ownedItems, types, predicate, includeHandwraps }) has, as PF2e builds
+    them (ChoiceSetRuleElement, 8.7.2): each item of those types, not an unarmed weapon, whose item roll options with the
+    actor's fit the predicate; handwraps of mighty blows add "unarmed". items: [{ id, type, category, otherTags, options }];
+    test(predicate, options) answers true or false (throws on a bad predicate). Answers null when it can't be worked out here
+    (a predicate with an injected property like "{item|...}"), so the GM is asked. */
+export function ownedItemChoices(choices, items, actorOptions, test) {
+  if (!choices?.ownedItems || !Array.isArray(choices.types) || !choices.types.length) return null;
+  const pred = choices.predicate ?? [];
+  if (JSON.stringify(pred).includes("{")) return null;
+  const fits = it => test(pred, [...actorOptions, ...(it.options ?? [])]);
+  const out = (items ?? []).filter(it => choices.types.includes(it.type) && !(it.type === "weapon" && it.category === "unarmed") && fits(it)).map(it => it.id);
+  if (choices.includeHandwraps && (items ?? []).some(it => it.type === "weapon" && (it.otherTags ?? []).includes("handwraps-of-mighty-blows") && fits(it))) out.push("unarmed");
+  return out;
 }
 
 /** Does the spell's text give its effect only to others ("If the target is someone other than yourself, it also gains...",

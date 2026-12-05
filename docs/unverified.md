@@ -5,7 +5,7 @@ What a release did not prove, until it is checked live or dropped. Change record
 `verified <date> in <version>: <text>. Seen: <what was seen>` or `dropped <date>: <text>. Why: <reason>`.
 The gate counts the open ones; above the limit in `.modtools.json` a release must close some.
 
-- (u-1) [0.1.0] open: Line of effect for an emanation is tested only when the GM's page has the cast's scene drawn
+- (u-1) [0.1.0] dropped 2026-12-05: Line of effect for an emanation is tested only when the GM's page has the cast's scene drawn. Why: it is a known limit of the design, not an unproven behaviour, and buffs.md's Open items already carries it word for word ("Line of effect is checked only when the GM's page has the cast's scene drawn"); one home is enough
 - (u-2) [0.1.0] open: Hex and gridless scenes: an emanation's reach uses square-grid counting
 - (u-3) [0.2.0] open: Confused's recovery check after an Elemental Blast or other action-type attack: the damage-taken card's options must carry attack or action:strike
 - (u-4) [0.3.0] open: Battle Medicine rolled from the feat card's Treat Wounds link outside an encounter more than 2 minutes after the feat's card counts as Treat Wounds
@@ -15,3 +15,5 @@ The gate counts the open ones; above the limit in `.modtools.json` a release mus
 - (u-8) [0.8.0] open: A creature's own critical failure on a basic save, when Toolbelt's Target Helper applies the damage: whether check:outcome:critical-failure reaches the damage-taken card's options (dying 2 by the rules); not tested in 0.8.0
 - (u-9) [0.10.0] open: A critically failed Feint's off-guard on the feinter, seen on a real melee Strike by the target (0.10.0: the rule element was put on, but Test Hero has no Strike to roll)
 - (u-10) [0.12.0] open: A damage ability's Undo after PF2e merged its persistent damage with an earlier one of the same type, and a dying state left by splash damage a hero point reroll took back (0.12.0: edge cases, not tested)
+- (u-11) [0.12.1] verified 2026-12-05 in 0.12.1: PF2e's owned-items choice also walks an item's sub-items (iterateAllItems); the module counts only actor.items, so a weapon with an attached sub-weapon could be auto-picked where PF2e would ask (0.12.1). Seen: PF2e 8.7.2's iterateAllItems read on the live page (the actor's items, then each physical item's subitems, recursively); applyEffect now walks the same list, so the answers match PF2e's
+- (u-12) [0.12.1] open: Bard Helper's gaps: Fortissimo re-apply after a reroll and In Tune's ally-space song are not filled (see buffs Open items); how often a table meets them is unknown
