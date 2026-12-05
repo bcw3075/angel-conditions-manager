@@ -316,6 +316,19 @@ export async function dyingLost(actor) {
   });
 }
 
+/** Stabilized by a spell (0.12.1): dying ends, wounded as for any loss of dying, unconscious kept; one card whose Undo puts all of it back
+    (the state is kept before dying goes, which a removal seen afterwards can't do). */
+export async function stabilized(actor) {
+  const dying = valueOf(actor, "dying"); if (!actor || !dying) return null;
+  const token = tokenOf(actor), combatant = combatantOf(actor, token), snap = snapshot(actor, combatant);
+  return hushed(actor, async () => {
+    await setValue(actor, "dying", 0);
+    const w = await woundOnLosing(actor);
+    if (hpOf(actor) <= 0) await setUnconscious(actor, true);
+    return card(actor, token, { kind: "lost", unconscious: hpOf(actor) <= 0, wounded: w.wounded, woundedFrom: w.woundedFrom, spared: w.spared }, { snap, made: w.made, combatant });
+  });
+}
+
 /** A recovery check's result, from its card. A hero point's reroll puts the first result back first (PF2e deletes the first card). */
 export async function recovery(message) {
   const actor = message?.actor; if (!actor || message.flags?.[ID]?.recoveryDone) return null;

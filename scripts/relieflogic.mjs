@@ -30,7 +30,7 @@ export const RELIEF = {
   "restorative-moment": { self: false, daily: "momentAt" },
   stabilize: { self: false },
   "veil-of-confidence": { self: true },
-  "halcyon-mists": { self: false },
+  "halcyon-mists": { self: false, living: true },
   "soothing-mist": { self: false, living: true },
 };
 export const MIST_TYPES = ["acid", "bleed", "fire", "poison", "void"];
@@ -48,10 +48,10 @@ export function reliefOptions(slug, { rank = 1, conds = {}, toxins = [], afflict
       const reduce = ["doomed", "drained"].filter(has).map(s => ({ slug: s, by: 1 }));
       return reduce.length ? [{ key: "moment", label: "Doomed and drained −1", reduce }] : [];
     }
-    case "stabilize": return has("dying") ? [{ key: "stabilize", label: "Stabilize", reduce: [{ slug: "dying", by: Number(conds.dying) }] }] : [];
+    case "stabilize": return has("dying") ? [{ key: "stabilize", label: "Stabilize", reduce: [], stabilize: true }] : [];
     case "veil-of-confidence": return has("frightened") ? [{ key: "veil", label: "Frightened −1", reduce: [{ slug: "frightened", by: 1 }] }] : [];
     case "halcyon-mists": case "soothing-mist":   /* end one source of persistent acid, bleed, fire, poison or void damage */
-      return persistent.filter(p => MIST_TYPES.includes(p.type)).map(p => ({ key: `end:${p.id}`, label: `End ${p.type}`, reduce: [], end: { id: p.id, what: `persistent ${p.type} damage` } }));
+      return persistent.filter(p => MIST_TYPES.includes(p.type)).map(p => ({ key: `end:${p.id}`, label: `End ${p.formula ? `${p.formula} ` : ""}${p.type}`, reduce: [], end: { id: p.id, what: `persistent ${p.type} damage` } }));
     default: return [];
   }
 }
@@ -64,7 +64,7 @@ export const restoredToday = (at, now) => Number.isFinite(Number(at)) && at !== 
 export function reliefWords(rec, { gm = false } = {}) {
   if (!rec) return [];
   const n = rec.name ?? "The target", sp = rec.spell ?? "Restoration";
-  const ch = (rec.changes ?? []).map(c => c.ended ? `${c.what} ended` : c.toxin ? `${c.what} from stage ${c.from} to ${c.to}` : c.to > 0 ? `${c.what} ${c.from} to ${c.to}` : `${c.what} ${c.from} removed`);
+  const ch = (rec.changes ?? []).map(c => c.stabilized ? "dying ended (see the card below)" : c.ended ? `${c.what} ended` : c.toxin ? `${c.what} from stage ${c.from} to ${c.to}` : c.to > 0 ? `${c.what} ${c.from} to ${c.to}` : `${c.what} ${c.from} removed`);
   const note = gm && rec.note ? [rec.note] : [];
   if (rec.undone) return [`Undone: ${n}'s ${sp.toLowerCase()} was taken back.`];
   switch (rec.state) {

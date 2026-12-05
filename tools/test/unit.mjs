@@ -933,14 +933,16 @@ t("relief: the other spells that lower or clear conditions", () => {
   assert.deepEqual(reliefOptions("cleanse-affliction", { afflictions: affs }).map(o => [o.key, o.toxin.by, o.toxin.mark]), [["aff:a", 1, "cleansed"]]);
   assert.deepEqual(reliefOptions("restorative-moment", { conds: { doomed: 2, drained: 1, clumsy: 1 } })[0].reduce, [{ slug: "doomed", by: 1 }, { slug: "drained", by: 1 }]);
   assert.deepEqual(reliefOptions("restorative-moment", { conds: { clumsy: 1 } }), []);
-  assert.deepEqual(reliefOptions("stabilize", { conds: { dying: 3 } })[0].reduce, [{ slug: "dying", by: 3 }]);
+  assert.equal(reliefOptions("stabilize", { conds: { dying: 3 } })[0].stabilize, true);
   assert.deepEqual(reliefOptions("stabilize", { conds: {} }), []);
   assert.deepEqual(reliefOptions("veil-of-confidence", { conds: { frightened: 2 } })[0].reduce, [{ slug: "frightened", by: 1 }]);
-  const pd = [{ id: "x", type: "bleed" }, { id: "y", type: "cold" }, { id: "z", type: "fire" }];
+  const pd = [{ id: "x", type: "bleed", formula: "1d6" }, { id: "y", type: "cold" }, { id: "z", type: "fire" }];
+  assert.deepEqual(reliefOptions("halcyon-mists", { persistent: pd }).map(o => o.label), ["End 1d6 bleed", "End fire"]);
+  assert.equal(RELIEF["halcyon-mists"].living, true);
   assert.deepEqual(reliefOptions("halcyon-mists", { persistent: pd }).map(o => o.key), ["end:x", "end:z"]);   /* cold isn't on the list */
   assert.deepEqual(reliefOptions("soothing-mist", { persistent: pd }).map(o => o.end.what), ["persistent bleed damage", "persistent fire damage"]);
   assert.deepEqual(reliefOptions("fireball", {}), []);
-  assert.deepEqual(reliefWords({ spell: "Stabilize", name: "Ann", state: "done", changes: [{ what: "dying", from: 2, to: 0 }] }), ["Stabilize: Ann's dying 2 removed."]);
+  assert.deepEqual(reliefWords({ spell: "Stabilize", name: "Ann", state: "done", changes: [{ what: "dying", stabilized: true, from: 2, to: 0 }] }), ["Stabilize: Ann's dying ended (see the card below)."]);
   assert.deepEqual(reliefWords({ spell: "Soothing Mist", name: "Ann", state: "done", changes: [{ what: "persistent fire damage", ended: true }] }), ["Soothing Mist: Ann's persistent fire damage ended."]);
   assert.deepEqual(reliefWords({ spell: "Restorative Moment", name: "Ann", state: "nothing", note: "N." }, { gm: true }), ["Ann has nothing Restorative Moment can lower or end.", "N."]);
 });

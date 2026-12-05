@@ -30,6 +30,8 @@ Dying, wounded and unconscious by the rules: knocked out at 0 HP, damage while d
 - `treatWoundsEnds(actor)` and `putWoundedBack` (after.mjs's Treat Wounds, its Undo and a hero point's reroll).
 - API: `dyingOf`, `knockout`, `hurt`, `healedUp`, `recovery(id)`, `damageTaken(id)`, `recoveryTurn(combatant)`, `undoDying(id)`.
 
+`stabilized` (0.12.1, called by the restoration feature for the Stabilize spell): dying ends with the state kept first, wounded as for any loss of dying, unconscious kept at 0 HP, one card with the Undo.
+
 ## Checks
 - (dy-1) {live} A goblin's Strike (applied with PF2e's damage button) takes a character from above 0 to 0: dying 1 (plus its wounded value), unconscious, prone; held weapon dropped, shield worn; initiative just before the goblin; one card. A critical Strike: dying 2. Workbench added nothing.
 - (dy-2) {live} Damage while dying: dying +1 (+2 from a critical damage roll); dying reaching 4 (3 with doomed 1): dies (dying at its limit, defeated in the fight).
