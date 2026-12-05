@@ -343,8 +343,8 @@ export function dcHooks() {
     if (!isActiveGM() || !(on() || afflictOn() || spellSavesOn()) || !foundry.utils.hasProperty(change, `flags.${TOOLBELT}.targetHelper`)) return;
     queued(() => onToolbeltSaves(message));
   });
-  Hooks.on("createItem", (item) => {
-    if (!isActiveGM() || !on() || item.type !== "condition") return;
+  Hooks.on("createItem", (item, options) => {
+    if (!isActiveGM() || !on() || item.type !== "condition" || options?.[ID]?.raw) return;   /* 0.13.0: an Undo's restore is no new condition (putBack posts its own card) */
     queued(() => onCondition(item));
   });
   /* the value before the change, from the page that makes it (operation options reach every page) */

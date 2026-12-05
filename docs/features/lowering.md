@@ -23,7 +23,7 @@ Feats, actions and items that lower conditions: a creature's own abilities as a 
 - (lw-1) {unit} `readOnGain` (Aura of Courage, Bravery), `readTurnAura` (Aura of Courage's allies, Aura of Despair's enemies at 15 feet), `readWouldGain` (Evade Doom's DC 17), `readUse` (Coin of Comfort, a choice of two, a degree paragraph left alone), `lowerWords`.
 - (lw-2) {live} {player} A character with Bravery gains frightened 2: it arrives as frightened 1 and the card says so to its player; frightened 1 doesn't arrive.
 - (lw-3) {live} A character with Evade Doom gains doomed 1: a flat check is rolled; on a success doomed is gone, on a failure it stays; the GM's Undo.
-- (lw-4) {live} {player} Test Player uses a Coin of Comfort with frightened 2: frightened 1, the card says so; a use with a choice shows buttons to Test Player and the GM; Undo.
+- (lw-4) {live} {player} Test Player uses a Lion Badge (a consumable) with frightened 2: frightened 1, the card says so; Face Your Fears (an action) from the sheet lowers it again; the GM's Undo puts it back with no on-gain reduction (Bravery) on the way; a use with a choice shows buttons to Test Player and the GM.
 - (lw-5) {live} A champion with Aura of Courage: an ally within 15 feet with frightened 2 ends its turn at 0; Aura of Despair: an enemy within 15 feet stays at frightened 1.
 - (lw-6) {live} Dirge of Doom cast by the GM's bard: enemies in the area frightened 1 that won't drop at their turn end while in it; moved out, it drops; a Runner monster's cast changes nothing.
 - (lw-7) {live} With the setting off nothing happens on any path.
@@ -33,4 +33,6 @@ Feats, actions and items that lower conditions: a creature's own abilities as a 
 - A preCreateItem handler that returns false cancels the item: B5 returns false only when the condition arrives at 0.
 
 ## Open items
+- Coin of Comfort and other worn equipment with an Activate post the same card as showing the item in chat: not read (the GM's). Face Your Fears' +1 bonus effect at 0 isn't put on (its effect link is the GM's to drag).
+- A champion's aura on a creature that has it as a feat: an NPC can't own feats in PF2e, so a monster's Aura of Despair is its action (ability) item, read the same way.
 - Reactions that fire when a condition would be gained (not the creature's own passive rule) are not built: reminder cards are planned.

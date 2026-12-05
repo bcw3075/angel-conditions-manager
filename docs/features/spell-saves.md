@@ -19,6 +19,8 @@ Spell save results: when a creature saves against a spell the party or the GM ca
 - **The sweep** (2026-12-05, PF2e 8.7.2, all 785 spells with a save, run on the live page): 348 give conditions by degree; 148 have at least one degree read and put on by itself (264 degrees), and 495 degrees are left to the GM with their text. No spell made the reader throw.
 
 - **Holds from a degree's text** (0.13.0, cm-9): a degree that puts a condition on and says it can't be reduced (below N) makes a hold through the sources feature, tied to the running spell, the emanation (its center and feet) or the caster's next turn; a hold it can't tie is left to the GM on a GM-only line. The Undo drops the holds.
+- **A hold sentence in a result is read, not left to the GM** (live test, 2026-12-05): "It can't reduce the value of its frightened condition below 1 as long as it remains stupefied by this spell" is the source record's (`readResult` marks it `holds`); one with an "if", "unless", "whenever" or "in which" stays the GM's (Annunciation of the Outer Gate), and so does a sentence that also gives a condition's value.
+
 ## How it works
 `dcs.mjs`'s save hooks (`onToolbeltSaves`, `onSaveCard`, active GM, in the module's queue) call `onSpellSave(saver, save, message, slot)` after keeping the save. It finds the spell (the cast card's item, or the save's origin), skips the Runner's, reads `readResults` (from `degreeTexts`, `readResult`, `durationOf`, `spellDuration`) and puts each condition on by `putOn`: a timed one through `putTimed` (timers.md: the module's effect granting the condition, with the DC and source), a plain one with `increaseCondition` or `ConditionManager.updateConditionValue`. The rows go on the card under the module's flag `spellSaves.<slot>` (a Toolbelt row's token id, or "save"), and on the creature as `lastSpellSave` for a reroll. `renderSpellSaves` draws one line per slot (rows of a GM-hidden token, immunities and left-to-the-GM rows only for the GM) and the GM's Undo (`undoSpellSaves`). World setting `spellSaves`.
 
@@ -30,7 +32,7 @@ Spell save results: when a creature saves against a spell the party or the GM ca
 - (ss-5) {live} A Runner monster casts a save spell at a player: nothing from this module (no line, nothing doubled).
 - (ss-6) {unit} The pure logic: degree texts, body sentences, durations, each condition's own duration, the spell's duration, "As failure, but", the GM cases, the card's words.
 - (ss-7) {live} A save spell at a concealed enemy, the targeting flat check failed, then its save rolled from Toolbelt's row and failed: no condition goes on and no line is added; a creature immune to two conditions of one result for the same reason is named once.
-- (ss-8) {live} A spell whose failure text gives a condition that can't be reduced below 1 while in the area (or for its duration): the hold is on the Timers list and the card has a hold row; Undo takes both off.
+- (ss-8) {live} Lift Nature's Caul critically failed: stupefied 1 for 1 minute and frightened 2 go on, and frightened can't go below 1 while stupefied (a hold row on the card, a line on the Timers list); the Undo takes all off.
 
 ## Traps
 - PF2e writes "the spell's" as `&#39;` in descriptions: normalise before matching words.

@@ -17,6 +17,8 @@ The source record: what holds each condition (a floor, a lock, a stop on its own
 - **A hand-placed condition is plain** (cm-11, the recommended option; Rhea's answer pending): the GM gives it a floor, a lock or a steady hold in the timed-condition tool when it matters.
 - **Setting** "Remember what holds a condition" (on by default): off, no hold is made and none counts (an affliction's own "can't be reduced" still locks its copy, as since 0.6.0).
 
+- **A hold in one labelled case is not the effect's** (live test, 2026-12-05): Fungal Rot's effect quotes "can't reduce ... below 1 for 1 hour" in its Severe Backlash paragraph, but the same effect is used for a moderate backlash; a paragraph that opens with a bold label is one case of several and is left out of an effect's holds (the GM's). The same hold read twice (the effect and its source both quote it) is made once.
+
 ## How it works
 `sourcelogic.mjs` is pure. `readHolds(text, { given })` reads "can't reduce ... below N" (floor), "can't reduce / can't be removed [except by magic]" (lock) and "doesn't decrease" (steady, frightened) sentence by sentence; `tiesOf(words)` reads what the whole sentence ties it to. `tieStands(tie, state)`, `holdOn(holds, { magic })` (the floor, lock and steady that stand) and `lowerPlan(copies, by, hold)` (rows per copy, or blocked by lock or floor) decide; `holdWords` writes a line.
 `sources.mjs`: `holdsOf`, `holdStands` (each tie against the world: world time, `turnPassed` from the combat and the turn the hold was made, `runningAlive` for a running spell, the effect or affliction still on, the creature still within the area's feet of its center token, the item kept). A hold whose condition is gone is dropped (after 3 seconds, so a condition put on just after its hold isn't). `addHolds(actor, holds, source, { turnOf })`, `dropHolds`, `pruneHolds`. `holdsFromEffect` (active GM, `createItem` of an effect not this module's timed one) reads the effect's text plus its "Granted by" and origin item; sentences about enemies or allies are an aura's and left out.
@@ -26,10 +28,10 @@ Users: turns (frightened's turn-end drop), dcs (Retch, a new save), restoration 
 
 ## Checks
 - (src-1) {unit} `readHolds` (Dirge of Doom's floor tied to the area, a fungal rot's hour, a poison's lock while affected, "except by magic" left to the GM, a steady frightened to the end of its next turn), `tieStands`, `holdOn`, `lowerPlan` (every copy lowered to the floor; blocked by lock or floor), `holdWords`.
-- (src-2) {live} Frightened 2 on a creature as a base copy and frightened 1 from the timed-condition tool: a turn end lowers both (2→1 and the timed one ends with its effect); the Undo of the turn card puts both back.
-- (src-3) {live} The timed-condition tool with "Can't go below 1": the turn end stops at 1 and the card says why; the Timers list shows the hold line; when the effect runs out the hold is gone.
+- (src-2) {live} Frightened 2 on a creature as a base copy and frightened 1 from the timed-condition tool: a turn end lowers both (2→1 and the timed one ends with its effect). (Frightened's turn-end drop has no card, as Workbench's had none.)
+- (src-3) {live} The timed-condition tool with "Can't go below 1": the turn end stops at 1; the Timers list shows the hold line; when the effect runs out the hold is gone.
 - (src-4) {live} "Can't be lowered" from the tool: a Retch success lowers nothing and the card says it is held; "Doesn't drop by itself": frightened stays at the turn end.
-- (src-5) {live} An effect whose text says "can't reduce ... below 1 for 1 hour" put on a creature: a hold is made on it; advancing the world clock an hour ends it.
+- (src-5) {live} An effect whose text says "can't reduce ... below 1 for 1 hour" put on a creature: a hold is made on it; advancing the world clock an hour ends it. Fungal Rot's effect, whose hold sits in its "Severe Backlash" paragraph, makes none.
 - (src-6) {live} With the setting off, no hold is made by any path and none counts.
 
 ## Traps

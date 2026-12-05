@@ -329,7 +329,7 @@ function cardLines(rec, gm) {
   const rows = (rec.rows ?? []).filter(r => gm || !r.hidden);
   if (rec.kind === "area") {
     const line2 = r => r.blocked === "immune" ? `${r.name}: immune` : r.already ? `${r.name}: already ${r.slug} ${r.from}` : r.kept ? `${r.name}: kept from ${r.slug}` : `${r.name}: ${r.slug} ${r.to}`;
-    return [`${rec.source}: ${rows.map(line2).join("; ") || "no enemies in the area"}.`, ...(rec.holds?.length && rows.some(r => r.gained || r.already) && !rec.gm?.length ? [`Held: ${rec.holds[0]}`] : []),
+    return [`${rec.source}${rec.undone ? " (undone by the GM)" : ""}: ${rows.map(line2).join("; ") || "no enemies in the area"}.`, ...(rec.holds?.length && rows.some(r => r.gained || r.already) && !rec.gm?.length && !rec.undone ? [`Held: ${rec.holds[0]}`] : []),
       ...(gm && rec.gm?.length ? [`Not kept by itself (the GM's): ${rec.gm.join(" ")}`] : [])];
   }
   const lines = lowerWords(rec.source, rows.filter(r => r.blocked !== "gm" && !(r.blocked === "none" && rows.length > 1)), { gm, undone: rec.undone });

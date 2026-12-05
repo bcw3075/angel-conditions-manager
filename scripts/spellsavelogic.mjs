@@ -1,6 +1,7 @@
 /* Spell save results (0.12.1), pure logic: no Foundry globals, so the unit tests run it in plain Node. Reads what a spell's text
    says each degree of its save does to the creature that saved, as conditions with a value and a duration. */
 import { plainText } from "./dclogic.mjs";
+import { readHolds } from "./sourcelogic.mjs";
 
 /** The conditions this reads from a spell's results (PF2e's conditions a spell's save gives; detection states, attitudes, dying,
     wounded, doomed and persistent damage left out). */
@@ -86,6 +87,10 @@ export function readResult(words, { base = null, spellDur = null } = {}) {
   if ((as || out.conds.length) && /\bduration\b/i.test(sentences[0] ?? "")) { out.gm = true; return out; }   /* "As failure, but the duration is 1 hour" */
   for (const s of sentences) {
     const found = [...s.matchAll(condRe)];
+    /* 0.13.0 (live test): a hold on a condition the result gives ("The sickened value can't be reduced below 1 while the spell is
+       active": Buzzing Bites) is the source record's (spellsaves reads it), not words for the GM; a sentence that also gives a
+       condition with its value is still read whole */
+    if (readHolds(s).length && !found.some(f => f[2]) && !/\b(?:if|unless|whenever|in which)\b/i.test(s)) { out.holds = true; continue; }   /* a hold with a condition of its own ("if it understood") stays the GM's */
     if (!found.length) {
       /* a sentence with no condition: damage or "unaffected" is fine, anything else the GM reads */
       const left = s.replace(/\([^)]*\)/g, " ").replace(FILLER, " ").replace(/\bunaffected\b|\bno effect\b|\d+d\d+|[.,;!]/gi, " ").trim();

@@ -137,7 +137,12 @@ export async function holdsFromEffect(effect) {
   for (const u of [from, origin].filter(Boolean)) { const it = await fromUuid(u).catch(() => null); if (it?.system?.description?.value) parts.push(it.system.description.value); }
   const given = (effect.system?.rules ?? []).filter(r => r.key === "GrantItem" && /conditionitems/i.test(r.uuid ?? "")).map(r => String(r.uuid).split(".").pop().toLowerCase());
   const own = s => !/\b(?:enem(?:y|ies)|all(?:y|ies)|creatures? (?:in|within) (?:the|your))\b/i.test(s.words);
-  const holds = readHolds(parts.join(" "), { given }).filter(own);
+  /* live test: a paragraph that opens with a bold label is one case of several (Fungal Rot's "Severe Backlash"), not what the effect
+     always does: left out, so a moderate backlash's sickened isn't held; and the same sentence read twice (the effect and its
+     source both quote it) makes one hold */
+  const plain = parts.map(h => String(h).replace(/<p>\s*<strong>[\s\S]*?<\/p>/gi, " ")).join(" ");
+  const seen = new Set(), holds = readHolds(plain, { given }).filter(own)
+    .filter(h => { const k = `${h.slug}|${h.kind}|${h.min}|${h.except}`; if (seen.has(k)) return false; seen.add(k); return true; });
   if (!holds.length) return null;
   const res = await addHolds(actor, holds, { name: effect.name, effect: effect.id, item: null, actor: actor.uuid });
   return res.added.length ? res : null;

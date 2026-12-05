@@ -1017,6 +1017,13 @@ t("sources: what stands, and the lowering plan", () => {
   assert.equal(SRC.lowerPlan([{ id: "a", value: 2 }], 1, { lock: true }).blocked, "lock");
   assert.equal(SRC.holdWords({ slug: "frightened", kind: "floor", min: 1, ties: [{ k: "area" }], source: "Dirge of Doom" }), "Frightened can't go below 1 (Dirge of Doom, while in the area)");
 });
+t("spell saves: a hold in a result is the source record's", () => {
+  const caul = "<p><strong>Critical Success</strong> The creature is unaffected.</p><p><strong>Critical Failure</strong> The creature is stupefied 1 for 1 minute and @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 2}. It can't reduce the value of its frightened condition below 1 as long as it remains stupefied by this spell.</p>";
+  const r = readResults(caul, { durationText: "varies" })[0];
+  assert.equal(r.gm, false); assert.equal(r.holds, true); assert.deepEqual(r.conds.map(c => c.slug), ["stupefied", "frightened"]);
+  const ann = "<p><strong>Success</strong> The creature is @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 1}. If it understood the invitation, its frightened status doesn't decrease at the end of any turn in which it damaged a creature that agreed to the invitation.</p>";
+  assert.equal(readResults(ann, { durationText: "10 minutes" })[2].gm, true);   /* a hold with an "if" stays the GM's */
+});
 t("lowering: readers", () => {
   const aoc = "<p>You stand strong in the face of danger and inspire your allies to do the same. Whenever you become frightened, reduce the condition value by 1 (to a minimum of 0). At the end of your turn, each ally in your champion's aura reduces its frightened value by 1.</p>";
   assert.deepEqual(LOW.readOnGain(plainText(aoc)), [{ slug: "frightened", by: 1, min: 0, avoid: true }]);
