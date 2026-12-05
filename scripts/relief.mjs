@@ -1,10 +1,11 @@
-/* Restoration (0.12.1, found in play 2026-12-05): a real cast of Restoration lowers the target's conditions by itself when there is only
-   one thing it can do; otherwise the card offers the choices to the caster's players and the GM. A player's pick reaches the active GM's
-   page as a short whispered card it answers and deletes. One restoration a day per creature; the GM has an Undo. */
+/* Spells that lower or clear conditions (0.12.1: Restoration, Cleanse Affliction, Restorative Moment, Stabilize, Veil of Confidence,
+   Halcyon Mists, Soothing Mist): a real cast does it by itself when there is only one thing it can do; otherwise the card offers the
+   choices to the caster's players and the GM. A player's pick reaches the active GM's page as a short whispered card it answers and
+   deletes. Once-a-day spells are kept per creature; the GM has an Undo. */
 import { ID } from "./effect.mjs";
 import { isCastCard, ownedElsewhere } from "./buffs.mjs";
 import { afflictionsOf, afflictionOf, lowerStage, restoreStage } from "./afflict.mjs";
-import { restorationOptions, restoredToday, reliefWords } from "./relieflogic.mjs";
+import { RELIEF, reliefOptions, restoredToday, reliefWords } from "./relieflogic.mjs";
 
 let later = job => job();
 export const useReliefQueue = q => { later = q; };
@@ -12,8 +13,9 @@ const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.
 export const reliefOn = () => { try { return game.settings.get(ID, "relief"); } catch { return false; } };
 const slugOf = m => (m?.flags?.pf2e?.origin?.rollOptions ?? []).find(o => o.startsWith("origin:item:slug:"))?.slice(17) ?? m?.item?.slug ?? null;
 
-/** Is this a real cast of Restoration this module acts on? */
-export const reliefCardKind = message => reliefOn() && isCastCard(message) && slugOf(message) === "restoration" && !ownedElsewhere(message) ? "restoration" : null;
+/** Is this a real cast of one of these spells this module acts on? Answers its slug. */
+export const reliefCardKind = message => { if (!reliefOn() || !isCastCard(message)) return null; const s = slugOf(message);
+  return RELIEF[s] && !ownedElsewhere(message) ? s : null; };
 
 /** The conditions a creature has that Restoration may lower: the highest value of each, from items no effect gives. */
 function lowerable(actor) {
@@ -26,12 +28,14 @@ function lowerable(actor) {
 }
 
 /** The choices on this creature now, worked out on the GM's page (review 1: never read back from the card). */
-const optionsFor = (actor, rank) => { const conds = lowerable(actor);
-  return restorationOptions({ rank, conds: Object.fromEntries(Object.entries(conds).map(([k, v]) => [k, v.value])), toxins: toxinsOf(actor), doomed: conds.doomed?.value ?? 0 }); };
+const optionsFor = (actor, rank, slug) => { const conds = lowerable(actor);
+  return reliefOptions(slug, { rank, conds: Object.fromEntries(Object.entries(conds).map(([k, v]) => [k, v.value])), toxins: toxinsOf(actor), afflictions: affsOf(actor),
+    persistent: (actor?.itemTypes?.condition ?? []).filter(c => c.slug === "persistent-damage").map(c => ({ id: c.id, type: c.system?.persistent?.damageType ?? "" })) }); };
 const rankOf = message => Number(message.flags?.pf2e?.origin?.castRank) || Number(message.item?.rank) || 2;
 
-const toxinsOf = actor => afflictionsOf(actor).map(e => ({ e, a: afflictionOf(e) })).filter(x => (x.a.traits ?? []).includes("poison"))
-  .map(x => ({ id: x.e.id, name: x.a.source, stage: x.a.stage, restored: !!x.a.restored }));
+const affsOf = actor => afflictionsOf(actor).map(e => ({ e, a: afflictionOf(e) }))
+  .map(x => ({ id: x.e.id, name: x.a.source, stage: x.a.stage, restored: !!x.a.restored, cleansed: !!x.a.cleansed, poison: (x.a.traits ?? []).includes("poison"), shortStage: x.a.stages?.find(s => s.n === x.a.stage)?.duration }));
+const toxinsOf = actor => affsOf(actor).filter(a => a.poison);
 
 async function targetOf(message) {
   const tb = message.flags?.["pf2e-toolbelt"]?.targetHelper?.targets ?? [];
@@ -39,26 +43,32 @@ async function targetOf(message) {
   return (await Promise.all(uuids.map(u => fromUuid(u).catch(() => null)))).filter(t => t?.actor);
 }
 
-/** Act on a Restoration cast card (active GM, queued). */
-export async function handleRelief(message) {
-  if (!isActiveGM() || message.flags?.[ID]?.relief) return null;
-  const toks = await targetOf(message), rank = rankOf(message);
+/** Act on a cast card of one of these spells (active GM, queued). */
+export async function handleRelief(message, slug = reliefCardKind(message)) {
+  if (!isActiveGM() || !slug || message.flags?.[ID]?.relief) return null;
+  const def = RELIEF[slug], rank = rankOf(message), spell = message.item?.name ?? slug;
   const set = rec => message.update({ [`flags.${ID}.relief`]: rec }).then(() => rec);
-  if (toks.length !== 1) return set({ name: message.actor?.name, state: "gm", why: toks.length ? "more than one creature targeted" : "no creature targeted" });
-  const tok = toks[0], actor = tok.actor, base = { name: tok.name, token: tok.uuid, rank, hidden: !!tok.hidden };
-  if (restoredToday(actor.getFlag(ID, "restoredAt"), game.time.worldTime)) return set({ ...base, state: "today" });
-  const opts = optionsFor(actor, rank);
-  if (!opts.length) return set({ ...base, state: "nothing" });
-  await set({ ...base, state: "choose", options: opts.map(o => ({ key: o.key, label: o.label, toxin: o.toxin ? { stage: o.toxin.stage ?? null } : null })) });
+  const self = message.token ?? message.actor?.getActiveTokens?.(false, true)?.[0]?.document ?? null;
+  const toks = def.self ? (self ? [self] : []) : await targetOf(message);
+  if (toks.length !== 1) return set({ spell, slug, name: message.actor?.name, state: "gm", why: toks.length ? "more than one creature targeted" : "no creature targeted" });
+  const tok = toks[0], actor = tok.actor, base = { spell, slug, name: tok.name, token: tok.uuid, rank, hidden: !!tok.hidden };
+  if (def.living && (actor.traits?.has?.("undead") || actor.modeOfBeing === "undead")) return set({ ...base, state: "gm", why: "an undead target (the spell harms it instead)" });
+  if (def.daily && restoredToday(actor.getFlag(ID, def.daily), game.time.worldTime)) return set({ ...base, state: "today" });
+  /* Restorative Moment also lets the creature save at once against each affliction with a stage of a day or less: the GM's to call */
+  const note = slug === "restorative-moment" && affsOf(actor).length ? `It may also roll a save now against: ${affsOf(actor).map(a => a.name).join(", ")} (each with a stage of a day or less).` : null;
+  const opts = optionsFor(actor, rank, slug);
+  if (!opts.length) return set({ ...base, state: "nothing", note });
+  await set({ ...base, state: "choose", note, options: opts.map(o => ({ key: o.key, label: o.label, toxin: o.toxin ? { stage: o.toxin.stage ?? null } : null })) });
   return opts.length === 1 ? pick(message, opts[0].key) : message.flags[ID].relief;
 }
 
 /** Do the chosen option (active GM). */
 export async function pick(message, key) {
   const rec = message.flags?.[ID]?.relief; if (!isActiveGM() || rec?.state !== "choose") return null;
+  const slug = rec.slug ?? "restoration", def = RELIEF[slug] ?? {};
   const actor = (await fromUuid(rec.token).catch(() => null))?.actor; if (!actor) return null;
-  if (restoredToday(actor.getFlag(ID, "restoredAt"), game.time.worldTime)) return message.update({ [`flags.${ID}.relief.state`]: "today" });
-  const opt = optionsFor(actor, rankOf(message)).find(o => o.key === key); if (!opt) return null;
+  if (def.daily && restoredToday(actor.getFlag(ID, def.daily), game.time.worldTime)) return message.update({ [`flags.${ID}.relief.state`]: "today" });
+  const opt = optionsFor(actor, rankOf(message), slug).find(o => o.key === key); if (!opt) return null;
   const changes = [], conds = lowerable(actor);
   for (const r of opt.reduce) {
     const c = conds[r.slug]; if (!c) continue;
@@ -67,15 +77,19 @@ export async function pick(message, key) {
     changes.push({ what: r.slug, slug: r.slug, from: c.value, to });
   }
   if (opt.toxin) {
-    const e = actor.items.get(opt.toxin.id), done = e ? await lowerStage(actor, e, opt.toxin.by) : null;
+    const e = actor.items.get(opt.toxin.id), done = e ? await lowerStage(actor, e, opt.toxin.by, opt.toxin.mark ?? "restored") : null;
     if (done) changes.push({ what: opt.toxin.name, toxin: opt.toxin.id, from: done.was.stage, to: done.to, was: done.was });
   }
+  if (opt.end) {
+    const e = actor.items.get(opt.end.id);
+    if (e) { const kept = e.toObject(); await actor.deleteEmbeddedDocuments("Item", [e.id]); changes.push({ what: opt.end.what, ended: true, kept }); }
+  }
   if (!changes.length) {   /* review 3: nothing changed (it was lowered meanwhile): no day used; the choices as they are now */
-    const now = optionsFor(actor, rankOf(message));
+    const now = optionsFor(actor, rankOf(message), slug);
     return message.update({ [`flags.${ID}.relief`]: now.length ? { ...rec, options: now.map(o => ({ key: o.key, label: o.label, toxin: o.toxin ? {} : null })) } : { ...rec, state: "nothing", options: null } });
   }
-  const before = actor.getFlag(ID, "restoredAt") ?? null;
-  await actor.setFlag(ID, "restoredAt", game.time.worldTime);
+  const before = def.daily ? actor.getFlag(ID, def.daily) ?? null : null;
+  if (def.daily) await actor.setFlag(ID, def.daily, game.time.worldTime);
   return message.update({ [`flags.${ID}.relief`]: { ...rec, state: "done", picked: key, changes, before, options: null } });
 }
 
@@ -85,12 +99,14 @@ export async function undoRelief(message) {
   const actor = (await fromUuid(rec.token).catch(() => null))?.actor; if (!actor) return false;   /* review 4: nothing marked undone that wasn't */
   await message.update({ [`flags.${ID}.relief.undone`]: true });
   for (const c of rec.changes ?? []) {
+    if (c.ended) { if (c.kept) await actor.createEmbeddedDocuments("Item", [c.kept], { keepId: !actor.items.get(c.kept._id) }); continue; }
     if (c.toxin) { const e = actor.items.get(c.toxin); if (e && afflictionOf(e)?.stage === c.to) await restoreStage(actor, e, c.was); continue; }
     const now = lowerable(actor)[c.slug];
     if (c.to === 0 && !now) await actor.increaseCondition(c.slug, { value: c.from });
     else if (now && now.value === c.to) await game.pf2e.ConditionManager.updateConditionValue(now.id, actor, c.from);
   }
-  if (rec.before == null) await actor.unsetFlag(ID, "restoredAt"); else await actor.setFlag(ID, "restoredAt", rec.before);
+  const daily = RELIEF[rec.slug ?? "restoration"]?.daily;
+  if (daily) { if (rec.before == null) await actor.unsetFlag(ID, daily); else await actor.setFlag(ID, daily, rec.before); }
   return true;
 }
 
@@ -100,7 +116,7 @@ const mayPick = (message, user) => !!user?.isGM || !!message.actor?.testUserPerm
 /** A pick from this page: done here on the active GM's page, else sent to it as a whispered card. */
 async function ask(message, key) {
   if (isActiveGM()) return later(() => pick(message, key));
-  return ChatMessage.create({ content: "<p>Restoration: a choice for the GM's page.</p>", whisper: game.users.filter(u => u.isGM).map(u => u.id),
+  return ChatMessage.create({ content: "<p>A spell's choice, for the GM's page.</p>", whisper: game.users.filter(u => u.isGM).map(u => u.id),
     flags: { [ID]: { reliefPick: { card: message.id, key } } } });
 }
 
@@ -120,7 +136,7 @@ export function reliefHooks() {
 const button = (label, fn) => {
   const b = document.createElement("button"); b.type = "button"; b.textContent = label;
   b.style.cssText = "margin:4px 4px 0 0;width:auto;line-height:20px;padding:0 10px;";
-  b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); b.disabled = true; Promise.resolve(fn()).catch(e => { console.error(`${ID} | restoration`, e); b.disabled = false; }); });
+  b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); b.disabled = true; Promise.resolve(fn()).catch(e => { console.error(`${ID} | relief`, e); b.disabled = false; }); });
   return b;
 };
 

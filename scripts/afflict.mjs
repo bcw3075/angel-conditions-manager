@@ -136,13 +136,13 @@ async function enterStage(actor, effect, aff, stage, { at = now(), damage = true
   return { aff, hurt: hurt.words, undo: hurt.undo };
 }
 
-/** Lower a poison by stages (Restoration, 0.12.1): never below stage 1 and no damage; the exposure is marked as restored once. Answers
+/** Lower an affliction by stages (Restoration, Cleanse Affliction: 0.12.1): never below stage 1 and no damage; marked (`restored`, `cleansed`) so it happens once. Answers
     { was, to } (the affliction as it was, for the Undo), or null. */
-export async function lowerStage(actor, effect, by) {
-  const aff = afflictionOf(effect); if (!actor || !aff?.stage || aff.stage <= 1 || aff.restored) return null;
+export async function lowerStage(actor, effect, by, mark = "restored") {
+  const aff = afflictionOf(effect); if (!actor || !aff?.stage || aff.stage <= 1 || aff[mark]) return null;
   const was = foundry.utils.deepClone(aff), to = Math.max(1, aff.stage - by);
   const done = await enterStage(actor, effect, aff, to, { damage: false });
-  await writeAff(effect, { ...done.aff, restored: true });
+  await writeAff(effect, { ...done.aff, [mark]: true });
   return { was, to };
 }
 
@@ -151,7 +151,7 @@ export async function restoreStage(actor, effect, was) {
   if (!actor || !effect || !was?.stage) return;
   /* review: the stage starts again from now (as lowerStage did), so an old next-save time in the past doesn't fire at once */
   const done = await enterStage(actor, effect, was, was.stage, { damage: false });
-  await writeAff(effect, { ...done.aff, restored: !!was.restored });
+  await writeAff(effect, { ...done.aff, restored: !!was.restored, cleansed: !!was.cleansed });
 }
 
 /** The exposures already acted on, by the save's key (a reload reading a card's rows again changes nothing), with the card that
@@ -194,7 +194,7 @@ export async function afflict(actor, item, { degree = 1, dc = null, stat = null,
     const to = exposeAgain(a.stage, degree, { maxStage: maxStage(a), poison });
     if (to === a.stage) { await keep("already", same); return { state: "already", effect: same }; }
     const kept = same.toObject();
-    const { aff, hurt, undo } = await enterStage(actor, same, { ...a, restored: false }, to, { damage: true });   /* a new exposure: Restoration may lessen it again (0.12.1) */
+    const { aff, hurt, undo } = await enterStage(actor, same, { ...a, restored: false }, to, { damage: true });   /* a new exposure: Restoration may lessen it again (0.12.1); Cleanse Affliction's mark stays for the case */
     const card = await postCard(actor, same, "again", { source: aff.source, from: a.stage, to, aff, hurt }, { kept, hurt, undo });
     await keep("again", same, card);
     return { state: "again", effect: same };

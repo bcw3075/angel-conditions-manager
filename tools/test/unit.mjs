@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { degreeTexts, durationOf, spellDuration, readResult, readResults, spellSaveWords } from "../../scripts/spellsavelogic.mjs";
 import { ONE_STRIKE, strikeStep, weaponOf, oneStrikeAction, oneStrikeWords } from "../../scripts/onestrikelogic.mjs";
 import { understands } from "../../scripts/logic.mjs";
-import { restorationOptions, restoredToday, reliefWords } from "../../scripts/relieflogic.mjs";
+import { restorationOptions, restoredToday, reliefWords, reliefOptions, RELIEF } from "../../scripts/relieflogic.mjs";
 import { optionValues, bhUnderstands, wronglyLeftOut, bhRange, songSide, gapWords } from "../../scripts/bardgaplogic.mjs";
 import { isCastCard, spellEffectLinks, effectWords, buffShape, heldItemTarget, ownedItemChoices, noTargetFallback, areaIncludesCaster, feetBetween, spaceOf, cardWords, onlyForOthers, undeadDiffers, harmingParts } from "../../scripts/logic.mjs";
 import { targetFlat, actionFlats, flatKind, damageFromAttackOrSpell, flatWords, otherPreciseSense } from "../../scripts/flatlogic.mjs";
@@ -924,6 +924,25 @@ t("restoration: once a day, and the card's words", () => {
   assert.deepEqual(reliefWords({ name: "Ann", state: "gm", why: "no creature targeted" }), []);
   assert.deepEqual(reliefWords({ name: "Ann", state: "gm", why: "no creature targeted" }, { gm: true }), ["Restoration left to the GM: no creature targeted."]);
   assert.deepEqual(reliefWords({ name: "Ann", state: "done", undone: true }), ["Undone: Ann's restoration was taken back."]);
+});
+
+t("relief: the other spells that lower or clear conditions", () => {
+  assert.deepEqual(Object.keys(RELIEF).sort(), ["cleanse-affliction", "halcyon-mists", "restoration", "restorative-moment", "soothing-mist", "stabilize", "veil-of-confidence"]);
+  assert.deepEqual(reliefOptions("restoration", { rank: 2, conds: { enfeebled: 1 } }).map(o => o.key), ["two:enfeebled"]);
+  const affs = [{ id: "a", name: "Rot", stage: 2 }, { id: "b", name: "Pox", stage: 1 }, { id: "c", name: "Hex", stage: 3, cleansed: true }];
+  assert.deepEqual(reliefOptions("cleanse-affliction", { afflictions: affs }).map(o => [o.key, o.toxin.by, o.toxin.mark]), [["aff:a", 1, "cleansed"]]);
+  assert.deepEqual(reliefOptions("restorative-moment", { conds: { doomed: 2, drained: 1, clumsy: 1 } })[0].reduce, [{ slug: "doomed", by: 1 }, { slug: "drained", by: 1 }]);
+  assert.deepEqual(reliefOptions("restorative-moment", { conds: { clumsy: 1 } }), []);
+  assert.deepEqual(reliefOptions("stabilize", { conds: { dying: 3 } })[0].reduce, [{ slug: "dying", by: 3 }]);
+  assert.deepEqual(reliefOptions("stabilize", { conds: {} }), []);
+  assert.deepEqual(reliefOptions("veil-of-confidence", { conds: { frightened: 2 } })[0].reduce, [{ slug: "frightened", by: 1 }]);
+  const pd = [{ id: "x", type: "bleed" }, { id: "y", type: "cold" }, { id: "z", type: "fire" }];
+  assert.deepEqual(reliefOptions("halcyon-mists", { persistent: pd }).map(o => o.key), ["end:x", "end:z"]);   /* cold isn't on the list */
+  assert.deepEqual(reliefOptions("soothing-mist", { persistent: pd }).map(o => o.end.what), ["persistent bleed damage", "persistent fire damage"]);
+  assert.deepEqual(reliefOptions("fireball", {}), []);
+  assert.deepEqual(reliefWords({ spell: "Stabilize", name: "Ann", state: "done", changes: [{ what: "dying", from: 2, to: 0 }] }), ["Stabilize: Ann's dying 2 removed."]);
+  assert.deepEqual(reliefWords({ spell: "Soothing Mist", name: "Ann", state: "done", changes: [{ what: "persistent fire damage", ended: true }] }), ["Soothing Mist: Ann's persistent fire damage ended."]);
+  assert.deepEqual(reliefWords({ spell: "Restorative Moment", name: "Ann", state: "nothing", note: "N." }, { gm: true }), ["Ann has nothing Restorative Moment can lower or end.", "N."]);
 });
 
 console.log(`unit: ${n} groups passed`);
