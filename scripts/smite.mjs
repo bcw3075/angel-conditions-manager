@@ -15,6 +15,7 @@ const isSmite = e => e?.type === "effect" && sourceOf(e) === SMITE_EFFECT;
 const markOf = e => (e?.system?.rules ?? []).find(r => r.key === "TokenMark")?.uuid ?? null;
 const stateOf = e => e?.flags?.[ID]?.smite ?? null;
 const esc = s => foundry.utils.escapeHTML?.(s) ?? s;
+const restoring = new Set();   /* effects an Undo is putting back: not a new use of Smite (review 1) */
 
 /** Every Smite effect on the encounter's creatures, with its champion and marked enemy. */
 function smites(combat) {
@@ -68,6 +69,7 @@ export async function smiteHostile(message) {
   const act = await hostileAct(message); if (!act?.by) return;
   for (const s of list) {
     if (!hostileToSmiter(act, { enemy: s.enemy.uuid, champion: { id: s.champion.uuid, alliance: s.champion.alliance ?? null } })) continue;
+    if (!s.champion.items.get(s.effect.id) || s.effect.isExpired) continue;   /* review 3: gone or run out while this waited */
     const enemyTurn = combat.combatant?.id === s.enemyCombatant.id, enemyActed = !enemyTurn && combat.turns.indexOf(s.enemyCombatant) < (combat.turn ?? 0);
     const r = onHostile(stateOf(s.effect), { round: combat.round, enemyTurn, enemyActed });
     if (r.extended) {   /* the module takes the clock over: PF2e would end it at the start of the champion's turn */
@@ -106,21 +108,32 @@ export async function smiteSweep(combat) {
 export async function undoSmite(message) {
   const d = message?.flags?.[ID]?.smiteCard; if (!game.user.isGM || !d || d.undone) return false;
   const doc = await fromUuid(d.actor).catch(() => null), actor = doc?.actor ?? doc; if (!actor) return false;
-  await message.update({ [`flags.${ID}.smiteCard.undone`]: true });
-  if (d.kept) { if (!actor.items.get(d.kept._id)) await restoreCopies(actor, [d.kept]); }
-  else if (d.was) { const e = actor.items.get(d.effect); if (e) await e.update({ "system.duration": d.was.duration, "system.start": d.was.start, [`flags.${ID}.smite`]: Forced(null) }); }
+  if (d.kept) { if (!actor.items.get(d.kept._id)) { restoring.add(d.kept._id); try { await restoreCopies(actor, [d.kept]); } finally { restoring.delete(d.kept._id); } } }
+  else if (d.was) { const e = actor.items.get(d.effect); if (!e) return false; await e.update({ "system.duration": d.was.duration, "system.start": d.was.start, [`flags.${ID}.smite`]: Forced(null) }); }
+  await message.update({ [`flags.${ID}.smiteCard.undone`]: true });   /* review 7: marked once done */
   return true;
 }
 
 export function smiteHooks() {
-  Hooks.on("createChatMessage", message => { if (isActiveGM() && on()) { later(() => smiteHostile(message)); later(() => hostileEndsEffects(message)); } });
+  Hooks.on("createChatMessage", message => { if (isActiveGM() && on() && !message.flags?.[ID]?.handled && message.flags?.pf2e?.context?.type) { later(() => smiteHostile(message)); later(() => hostileEndsEffects(message)); } });
   Hooks.on("pf2e.endTurn", combatant => { if (isActiveGM() && on()) later(() => smiteTurnEnd(combatant)); });
   Hooks.on("pf2e.startTurn", combatant => { if (isActiveGM() && on()) later(() => smiteSweep(combatant?.parent)); });
   /* Smite used again: the earlier one ends ("Your current Smite ends if you use the Smite action again") */
   Hooks.on("createItem", item => {
-    if (!isActiveGM() || !on() || !isSmite(item) || !item.actor) return;
-    later(async () => { const old = item.actor.itemTypes.effect.filter(e => isSmite(e) && e.id !== item.id).map(e => e.id);
-      if (old.length) await item.actor.deleteEmbeddedDocuments("Item", old); });
+    if (!isActiveGM() || !on() || !isSmite(item) || !item.actor || restoring.has(item.id)) return;
+    later(async () => {
+      const actor = item.actor, tok = actor.token ?? actor.getActiveTokens?.(false, true)?.[0] ?? null;
+      for (const e of actor.itemTypes.effect.filter(x => isSmite(x) && x.id !== item.id && (x._stats?.createdTime ?? 0) <= (item._stats?.createdTime ?? Infinity))) {
+        const mark = markOf(e), enemyTok = mark ? fromUuidSync(mark) : null;
+        await end("replaced", { effect: e, champion: actor, championTok: tok, enemyTok });   /* review 2: a card, with the Undo */
+      }
+    });
+  });
+  /* a champion taken out of the encounter: its extended Smite has no clock left */
+  Hooks.on("deleteCombatant", combatant => {
+    if (!isActiveGM() || !on()) return;
+    later(async () => { const ids = (combatant.actor?.itemTypes?.effect ?? []).filter(e => isSmite(e) && stateOf(e)?.through != null).map(e => e.id);
+      if (ids.length) await combatant.actor.deleteEmbeddedDocuments("Item", ids).catch(() => null); });
   });
   /* the encounter ends: an extended Smite (no clock of its own any more) ends with it */
   Hooks.on("deleteCombat", combat => {
