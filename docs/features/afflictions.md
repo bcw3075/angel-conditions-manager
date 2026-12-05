@@ -34,7 +34,7 @@ Poisons and diseases run by themselves: a failed save against one puts it on as 
 - The Timers list shows each affliction: its stage, the time to its next save (or to the onset's end), "the save is waiting" while a player's Save is due.
 - API: `afflict(target, item, { degree })`, `afflictionsOf(actor)`, `stageSave(actor, effectId)`, `handleStageSave(cardId)`, `undoAfflict(cardId)`, `sweep()`.
 
-Restoration (restoration feature, 0.12.1) lessens a poison through `lowerStage` (never below stage 1, no damage, the exposure marked `restored` so it can't be lessened by restoration again) and its Undo puts the affliction back whole through `restoreStage`.
+Restoration (restoration feature, 0.12.1) lessens a poison through `lowerStage` (never below stage 1, no damage, the exposure marked `restored` so it can't be lessened by restoration again) and its Undo puts the stage back through `restoreStage` (timed from now). A new exposure that raises the stage clears `restored`.
 
 ## Checks
 - (af-1) {live} A creature ability with a poison (Giant Centipede Venom): Test Hero fails its save (Toolbelt's row, real click): the affliction goes on at stage 1 with its card; its damage is applied (PF2e's damage-taken card); in an encounter the save comes at the end of Test Hero's next turn as a card with a Save button (Test Player's real click); failure raises it to stage 2 with off-guard; success lowers it; it ends below stage 1, its conditions with it.

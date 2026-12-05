@@ -146,11 +146,12 @@ export async function lowerStage(actor, effect, by) {
   return { was, to };
 }
 
-/** The Undo of lowerStage: the affliction as it was, with its stage's conditions. */
+/** The Undo of lowerStage: the stage it was at, with its conditions, timed from now. */
 export async function restoreStage(actor, effect, was) {
-  if (!actor || !effect || !was) return;
-  await writeAff(effect, was);
-  await stageConditions(actor, effect, was);
+  if (!actor || !effect || !was?.stage) return;
+  /* review: the stage starts again from now (as lowerStage did), so an old next-save time in the past doesn't fire at once */
+  const done = await enterStage(actor, effect, was, was.stage, { damage: false });
+  await writeAff(effect, { ...done.aff, restored: !!was.restored });
 }
 
 /** The exposures already acted on, by the save's key (a reload reading a card's rows again changes nothing), with the card that
@@ -193,7 +194,7 @@ export async function afflict(actor, item, { degree = 1, dc = null, stat = null,
     const to = exposeAgain(a.stage, degree, { maxStage: maxStage(a), poison });
     if (to === a.stage) { await keep("already", same); return { state: "already", effect: same }; }
     const kept = same.toObject();
-    const { aff, hurt, undo } = await enterStage(actor, same, a, to, { damage: true });
+    const { aff, hurt, undo } = await enterStage(actor, same, { ...a, restored: false }, to, { damage: true });   /* a new exposure: Restoration may lessen it again (0.12.1) */
     const card = await postCard(actor, same, "again", { source: aff.source, from: a.stage, to, aff, hurt }, { kept, hurt, undo });
     await keep("again", same, card);
     return { state: "again", effect: same };

@@ -25,6 +25,11 @@ function lowerable(actor) {
   return out;
 }
 
+/** The choices on this creature now, worked out on the GM's page (review 1: never read back from the card). */
+const optionsFor = (actor, rank) => { const conds = lowerable(actor);
+  return restorationOptions({ rank, conds: Object.fromEntries(Object.entries(conds).map(([k, v]) => [k, v.value])), toxins: toxinsOf(actor), doomed: conds.doomed?.value ?? 0 }); };
+const rankOf = message => Number(message.flags?.pf2e?.origin?.castRank) || Number(message.item?.rank) || 2;
+
 const toxinsOf = actor => afflictionsOf(actor).map(e => ({ e, a: afflictionOf(e) })).filter(x => (x.a.traits ?? []).includes("poison"))
   .map(x => ({ id: x.e.id, name: x.a.source, stage: x.a.stage, restored: !!x.a.restored }));
 
@@ -37,23 +42,23 @@ async function targetOf(message) {
 /** Act on a Restoration cast card (active GM, queued). */
 export async function handleRelief(message) {
   if (!isActiveGM() || message.flags?.[ID]?.relief) return null;
-  const toks = await targetOf(message), rank = Number(message.flags?.pf2e?.origin?.castRank) || 2;
+  const toks = await targetOf(message), rank = rankOf(message);
   const set = rec => message.update({ [`flags.${ID}.relief`]: rec }).then(() => rec);
   if (toks.length !== 1) return set({ name: message.actor?.name, state: "gm", why: toks.length ? "more than one creature targeted" : "no creature targeted" });
   const tok = toks[0], actor = tok.actor, base = { name: tok.name, token: tok.uuid, rank, hidden: !!tok.hidden };
   if (restoredToday(actor.getFlag(ID, "restoredAt"), game.time.worldTime)) return set({ ...base, state: "today" });
-  const conds = lowerable(actor), opts = restorationOptions({ rank, conds: Object.fromEntries(Object.entries(conds).map(([k, v]) => [k, v.value])), toxins: toxinsOf(actor), doomed: conds.doomed?.value ?? 0 });
+  const opts = optionsFor(actor, rank);
   if (!opts.length) return set({ ...base, state: "nothing" });
-  if (opts.length === 1) { await set({ ...base, state: "choose", options: opts }); return pick(message, opts[0].key); }
-  return set({ ...base, state: "choose", options: opts });
+  await set({ ...base, state: "choose", options: opts.map(o => ({ key: o.key, label: o.label, toxin: o.toxin ? { stage: o.toxin.stage ?? null } : null })) });
+  return opts.length === 1 ? pick(message, opts[0].key) : message.flags[ID].relief;
 }
 
 /** Do the chosen option (active GM). */
 export async function pick(message, key) {
   const rec = message.flags?.[ID]?.relief; if (!isActiveGM() || rec?.state !== "choose") return null;
-  const opt = (rec.options ?? []).find(o => o.key === key); if (!opt) return null;
   const actor = (await fromUuid(rec.token).catch(() => null))?.actor; if (!actor) return null;
   if (restoredToday(actor.getFlag(ID, "restoredAt"), game.time.worldTime)) return message.update({ [`flags.${ID}.relief.state`]: "today" });
+  const opt = optionsFor(actor, rankOf(message)).find(o => o.key === key); if (!opt) return null;
   const changes = [], conds = lowerable(actor);
   for (const r of opt.reduce) {
     const c = conds[r.slug]; if (!c) continue;
@@ -65,6 +70,10 @@ export async function pick(message, key) {
     const e = actor.items.get(opt.toxin.id), done = e ? await lowerStage(actor, e, opt.toxin.by) : null;
     if (done) changes.push({ what: opt.toxin.name, toxin: opt.toxin.id, from: done.was.stage, to: done.to, was: done.was });
   }
+  if (!changes.length) {   /* review 3: nothing changed (it was lowered meanwhile): no day used; the choices as they are now */
+    const now = optionsFor(actor, rankOf(message));
+    return message.update({ [`flags.${ID}.relief`]: now.length ? { ...rec, options: now.map(o => ({ key: o.key, label: o.label, toxin: o.toxin ? {} : null })) } : { ...rec, state: "nothing", options: null } });
+  }
   const before = actor.getFlag(ID, "restoredAt") ?? null;
   await actor.setFlag(ID, "restoredAt", game.time.worldTime);
   return message.update({ [`flags.${ID}.relief`]: { ...rec, state: "done", picked: key, changes, before, options: null } });
@@ -73,8 +82,8 @@ export async function pick(message, key) {
 /** The GM's Undo: each change put back if nothing has moved it since; the day's restoration given back. */
 export async function undoRelief(message) {
   const rec = message?.flags?.[ID]?.relief; if (!game.user.isGM || rec?.state !== "done" || rec.undone) return false;
+  const actor = (await fromUuid(rec.token).catch(() => null))?.actor; if (!actor) return false;   /* review 4: nothing marked undone that wasn't */
   await message.update({ [`flags.${ID}.relief.undone`]: true });
-  const actor = (await fromUuid(rec.token).catch(() => null))?.actor; if (!actor) return false;
   for (const c of rec.changes ?? []) {
     if (c.toxin) { const e = actor.items.get(c.toxin); if (e && afflictionOf(e)?.stage === c.to) await restoreStage(actor, e, c.was); continue; }
     const now = lowerable(actor)[c.slug];
@@ -96,6 +105,11 @@ async function ask(message, key) {
 }
 
 export function reliefHooks() {
+  /* review 7: a pick sent while no GM was on is answered when one comes */
+  Hooks.once("ready", () => { if (!isActiveGM()) return;
+    for (const m of game.messages.contents.slice(-50)) { const p = m.flags?.[ID]?.reliefPick; if (!p) continue;
+      const card = game.messages.get(p.card), user = m.author;
+      later(async () => { if (card && mayPick(card, user)) await pick(card, p.key); await m.delete().catch(() => null); }); } });
   Hooks.on("createChatMessage", (m, _o, userId) => {
     const p = m.flags?.[ID]?.reliefPick; if (!p || !isActiveGM()) return;
     const card = game.messages.get(p.card), user = game.users.get(userId);
@@ -119,8 +133,9 @@ export function renderRelief(message, html) {
   const box = document.createElement("div"); box.className = "acm-relief";
   box.style.cssText = "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
   const p = document.createElement("p"); p.style.margin = "0"; p.textContent = words.join(" "); box.append(p);
-  if (rec.state === "choose" && mayPick(message, game.user)) for (const o of rec.options ?? []) box.append(button(o.label, () => ask(message, o.key)));
-  if (rec.state === "done" && !rec.undone && game.user.isGM) box.append(button("Undo", () => undoRelief(message)));
+  if (rec.state === "choose" && mayPick(message, game.user)) for (const o of rec.options ?? [])
+    box.append(button(o.toxin && !game.user.isGM ? "Lessen the poison" : o.label, () => ask(message, o.key)));   /* review 2: a poison's name is the GM's */
+  if (rec.state === "done" && !rec.undone && game.user.isGM) box.append(button("Undo", () => later(() => undoRelief(message))));
   const content = html.querySelector(".message-content");
   if (content) content.after(box); else html.append(box);
 }

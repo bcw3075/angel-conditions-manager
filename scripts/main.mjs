@@ -72,9 +72,9 @@ Hooks.on("createChatMessage", (message) => {
   const flats = game.settings.get(ID, "flatChecks") ? flatCardKind(message) : null, buffs = game.settings.get(ID, "buffs") && isCastCard(message);
   const after = game.settings.get(ID, "afterEffects") ? afterCardKind(message) : null, move = maneuverCardKind(message);
   const strike = game.settings.get(ID, "afterEffects") ? oneStrikeKind(message) : null;   /* 0.12.1: Weapon Surge ends with its Strike */
-  const bard = bardCardKind(message);   /* 0.12.1: PF2e Bard Helper's composition card (it waits for Bard Helper's effects outside the queue) */
+  let bard = null; try { bard = bardCardKind(message); } catch (e) { console.error(`${ID} | Bard Helper gap`, e); }   /* 0.12.1: PF2e Bard Helper's composition card (it waits for Bard Helper's effects outside the queue) */
   if (bard) onBardCard(message, bard).catch(e => console.error(`${ID} | Bard Helper gap`, e));
-  const relief = reliefCardKind(message);   /* 0.12.1: Restoration */
+  let relief = null; try { relief = reliefCardKind(message); } catch (e) { console.error(`${ID} | restoration`, e); }   /* 0.12.1: Restoration; review 9: a throw here stops nothing else */
   if (!flats && !buffs && !after && !move && !strike && !relief) return;
   const at = move ? (game.combats?.find(c => c.started && c.combatants.some(x => x.tokenId === message.speaker?.token))?.combatant?.tokenId ?? null) : null;   /* the turn as the card posted (0.10.0 review 9) */
   /* the flat checks first: a lost spell or action, or a target whose check failed, gets no buff and leaves nothing behind */
