@@ -39,5 +39,6 @@ Users: turns (frightened's turn-end drop), dcs (Retch, a new save), restoration 
 - `readHolds` must read ties from the whole sentence: "while they remain in the area" can come before or after the "can't reduce" clause.
 
 ## Open items
+- Out of combat the world clock doesn't move, so a 1-round spell stays running (and a hold tied to it stands) until the clock moves or a fight's rounds pass; the area tie still ends it when the creature leaves.
 - Counteract, and conditions ending with their spell, are 0.13.1.
 - An equipment activation (Fearless Sash, Vambrace) posts the same card as showing it in chat: left to the GM.
