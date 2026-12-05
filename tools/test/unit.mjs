@@ -179,6 +179,7 @@ t("linguistic: a shared language (0.12.1, an animal companion)", () => {
   assert.equal(understands(undefined, ["common"]), true);
   assert.equal(understands(["common"], [], "understands Common but can't speak"), true);
   assert.equal(spellSaveWords([{ state: "immune", name: "Wolf", cond: "frightened", why: "linguistic" }])[0], "Wolf doesn't understand the spell (no shared language): no frightened.");
+  assert.deepEqual(spellSaveWords([{ state: "immune", name: "Bones", cond: "frightened", why: "mental" }, { state: "immune", name: "Bones", cond: "fleeing", why: "mental" }]), ["Bones is immune to mental effects."]);
   assert.equal(spellSaveWords([{ state: "immune", name: "Golem", cond: "frightened", why: "mental" }])[0], "Golem is immune to mental effects.");
 });
 t("a target line of 'you' alone is the caster", () => { assert.equal(buffShape({ damage: 0, links: one, targetText: "you" }).mode, "self"); assert.equal(buffShape({ damage: 0, links: one, targetText: "You" }).mode, "self"); });

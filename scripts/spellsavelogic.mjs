@@ -144,6 +144,7 @@ export function spellSaveWords(rows, { undone = false, gm = true } = {}) {
     else if (gm && r.state === "gm") out.push(`${r.name}: left to you (${r.text}).`);
     else if (gm && r.state === "rest") out.push(`${r.name}: the rest of the result is left to you (${r.text}).`);
   }
-  if (out.length && undone) out.push("(Undone by the GM.)");
-  return out;
+  const said = [...new Set(out)];   /* 0.12.1 live test: two conditions the creature is immune to for one reason said it twice */
+  if (said.length && undone) said.push("(Undone by the GM.)");
+  return said;
 }

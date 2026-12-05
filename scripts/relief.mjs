@@ -57,6 +57,9 @@ export async function handleRelief(message, slug = reliefCardKind(message)) {
   const self = message.token ?? message.actor?.getActiveTokens?.(false, true)?.[0]?.document ?? null;
   const toks = def.self ? (self ? [self] : []) : await targetOf(message);
   if (toks.length !== 1) return set({ spell, slug, name: message.actor?.name, state: "gm", why: toks.length ? "more than one creature targeted" : def.self ? "the caster has no token on a scene" : "no creature targeted" });
+  /* 0.12.1 live test: a target the spell's targeting flat check failed against gets nothing (the flat check's line says so); nothing is
+     written, so the GM's Void of that check runs this again */
+  if (!def.self && (message.flags?.[ID]?.flat?.blocked ?? []).includes(toks[0].uuid)) return null;
   const tok = toks[0], actor = tok.actor, base = { spell, slug, name: tok.name, token: tok.uuid, rank, hidden: !!tok.hidden };
   if (def.living && (actor.traits?.has?.("undead") || (actor.modeOfBeing && actor.modeOfBeing !== "living"))) return set({ ...base, state: "gm", why: "the target isn't a living creature" });
   if (def.daily && restoredToday(actor.getFlag(ID, def.daily), game.time.worldTime)) return set({ ...base, state: "today" });

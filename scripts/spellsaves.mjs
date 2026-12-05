@@ -21,6 +21,10 @@ const localized = html => String(html ?? "").replace(/@Localize\[([^\]]+)\]/g, (
 export async function onSpellSave(saver, save, message, slot) {
   if (!spellSavesOn() || save?.degree == null || !message) return null;
   const actor = saver?.actor ?? saver, token = saver?.actor ? saver : tokenOfActor(actor); if (!actor) return null;
+  /* 0.12.1 live test: a spell lost to a flat check, or a target its targeting flat check failed against, takes nothing from the spell
+     (the cast card says so); read from the card the save is on (a Toolbelt row sits on the cast card) */
+  const flat = message.flags?.[ID]?.flat;
+  if (flat?.lost || (token?.uuid && (flat?.blocked ?? []).includes(token.uuid))) return null;
   /* review 6: a row this card already answered for this key and result (a reload, a new active GM, a later Toolbelt write) */
   const had = message.flags?.[ID]?.spellSaves?.[slot];
   if (had && had.key === save.key && had.degree === save.degree && had.value === (save.value ?? null)) return null;
