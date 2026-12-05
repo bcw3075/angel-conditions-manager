@@ -1,0 +1,33 @@
+---
+feature: smite
+files: [scripts/smite.mjs, scripts/smitelogic.mjs]
+functions: []
+dependsOn: [effects, maneuvers, module]
+since: 0.12.1
+---
+Durations that depend on hostile actions: a champion's Smite keeps going while the marked enemy stays hostile, and effects that last only while someone stays peaceful end on the hostile action. Each change has a card with the GM's Undo.
+
+## Decisions
+- **Smite by its text** (Rhea, 2026-12-05 4:03 PM Eastern: "I want to make sure the mod will handle how it works and how it extects any all that"; Player Core 2, AoN Feats ID 5901). PF2e does the first part: the feat's own effect goes on the champion, marks the enemy (its TokenMark rule), gives the damage bonus and ends at the start of the champion's next turn. This module adds the rest: a hostile action by the marked enemy against the champion or an ally extends it to the end of that enemy's next turn, and again each turn the enemy stays hostile; using Smite again ends the earlier one.
+- **What a hostile action is** (Angel's call): what the module already reads for fascinated (maneuvers' `hostileAct`): the enemy's attack roll, a hostile check (Grapple, Trip, Shove, Disarm, Feint, Demoralize, Reposition, anything with the attack trait) against a creature, or a save a creature rolls against the enemy's effect. Damage with no roll and no save isn't seen.
+- **"Next turn"** (Angel's call): a hostile action on the enemy's own turn, or after it this round, extends to the end of its turn next round; one before its turn this round (a reaction) extends to the end of its turn this round. Hostile actions in the turn that first extended it don't count again for the turn after.
+- **The module takes the clock over once extended**: the effect's duration becomes unlimited and the module ends it (PF2e would end it at the champion's turn start). An extended Smite also ends when its enemy is defeated or leaves the encounter, and when the encounter ends. Only in an encounter.
+- **Everything that works like Smite** (Rhea, 4:05 PM: "I want all spells or effects that work like smite to also be included, not just that one power"). A sweep of every PF2e spell, feat, action and class feature (read live) found three kinds. Built here, where PF2e has an effect to act on: Juvenile Companion (ends when its bearer uses a hostile action) and Bind Undead (ends when its caster or an ally uses one against the bearer), in the table `ENDS_ON_HOSTILE`. Not built, because PF2e gives them no effect and the module doesn't yet know the spell is running: Invisibility at ranks 2 and 3 and its family (Shared Invisibility, Invisibility Cloak, Shroud of the Mantis, Burglar's Blind, Invisibility Curtain), Sanctuary, Clear as Air, Part the Veil, Multisensory Mask, Kiss the Ring, Trickster's Twin, Glimmer of Charm, Pied Piping, Command Elemental, Glacial Prison, Focus Beauty, Feign Innocence, Dream Logic, Fated Healing; and the extenders Vengeful Remnant (its own trigger) and Martial Performance (PF2e Bard Helper does it). These are gap 11 of the conditions audit (the audit doc beside the plan in the private repo).
+- Under the after-effects setting.
+
+## How it works
+`smiteHooks` (active GM): every new card goes to `smiteHostile` (in a started encounter: each Smite effect on a combatant, by compendium source, with its marked token from the TokenMark rule's `uuid`; `hostileToSmiter` on `hostileAct`'s answer; `onHostile` gives the record kept on the effect under the module's flag `smite`: `through`, the round whose enemy turn ends it, and `hostile`) and to `hostileEndsEffects` (any scene: effects in `ENDS_ON_HOSTILE`, `hostileEnds`). The first extension sets the duration to unlimited, keeps the old duration and start on its card for the Undo, and posts the card. `smiteTurnEnd` (pf2e.endTurn of the marked enemy): `onEnemyTurnEnd` keeps, extends or ends. `smiteSweep` (any turn's start) ends an extended Smite whose enemy is defeated or gone. createItem ends an earlier Smite; deleteCombat ends extended ones. Cards are whispered to the GMs when the enemy's token or name is hidden from players. `undoSmite` puts an ended effect back (effects' `restoreCopies`) or an extension's duration and start back.
+
+## Checks
+- (sm-1) {live} {player} A champion uses Smite on an enemy in an encounter (PF2e's effect, the enemy marked): its Strike damage carries the bonus. The enemy Strikes an ally on its turn: a card says Smite is extended; at the start of the champion's next turn the effect is still on and the bonus still applies.
+- (sm-2) {live} The enemy's next turn with no hostile action: at its end the effect is gone and the card says so; the GM's Undo puts it back. With a hostile action that turn instead: it stays another round.
+- (sm-3) {live} With no hostile action at all, PF2e ends Smite at the start of the champion's turn and the module posts nothing. Using Smite again on another enemy leaves one effect. An extended Smite ends when its enemy is defeated, and when the encounter ends.
+- (sm-4) {live} Juvenile Companion on a companion that then Strikes: the effect ends with a card; Bind Undead on an undead that its caster then Strikes: the effect ends; a Strike on the bound undead by a foe of the caster leaves it.
+- (sm-5) {unit} `nextTurnRound`, `onHostile`, `onEnemyTurnEnd`, `hostileToSmiter`, `hostileEnds`, `smiteWords`.
+
+## Traps
+- PF2e ends an effect at its own expiry whatever a module wants, so an extension has to take the duration over (unlimited) and end it itself.
+
+## Open items
+- Legacy Smite Evil and Smite Good (their own effects) are not covered.
+- The rest of the family (above) waits on the audit.

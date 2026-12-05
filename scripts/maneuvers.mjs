@@ -294,7 +294,7 @@ async function feintUsed(message) {
 
 /** What a card does against whom, for fascinated: an attack, a hostile check, damage taken (not persistent, not healing), a save
     against another creature's effect. Answers { by, against: [{ id, alliance }] } or null. */
-async function hostileAct(message) {
+export async function hostileAct(message) {
   const ctx = message.flags?.pf2e?.context; if (!ctx?.type) return null;
   const who = a => a ? { id: a.uuid, alliance: a.alliance ?? null } : null;
   if (ctx.type === "attack-roll" || (/check$/.test(ctx.type) && hostileCheck(ctx.options))) {

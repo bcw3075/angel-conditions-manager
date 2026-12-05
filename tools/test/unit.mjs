@@ -4,6 +4,7 @@ import { degreeTexts, durationOf, spellDuration, readResult, readResults, spellS
 import { ONE_STRIKE, strikeStep, weaponOf, oneStrikeAction, oneStrikeWords } from "../../scripts/onestrikelogic.mjs";
 import { understands } from "../../scripts/logic.mjs";
 import { restorationOptions, restoredToday, reliefWords, reliefOptions, RELIEF } from "../../scripts/relieflogic.mjs";
+import { ENDS_ON_HOSTILE, hostileEnds, SMITE_EFFECT, nextTurnRound, onHostile, onEnemyTurnEnd, hostileToSmiter, smiteWords } from "../../scripts/smitelogic.mjs";
 import { optionValues, bhUnderstands, wronglyLeftOut, bhRange, songSide, gapWords } from "../../scripts/bardgaplogic.mjs";
 import { isCastCard, spellEffectLinks, effectWords, buffShape, heldItemTarget, ownedItemChoices, noTargetFallback, areaIncludesCaster, feetBetween, spaceOf, cardWords, onlyForOthers, undeadDiffers, harmingParts } from "../../scripts/logic.mjs";
 import { targetFlat, actionFlats, flatKind, damageFromAttackOrSpell, flatWords, otherPreciseSense } from "../../scripts/flatlogic.mjs";
@@ -945,6 +946,42 @@ t("relief: the other spells that lower or clear conditions", () => {
   assert.deepEqual(reliefWords({ spell: "Stabilize", name: "Ann", state: "done", changes: [{ what: "dying", stabilized: true, from: 2, to: 0 }] }), ["Stabilize: Ann's dying ended (see the card below)."]);
   assert.deepEqual(reliefWords({ spell: "Soothing Mist", name: "Ann", state: "done", changes: [{ what: "persistent fire damage", ended: true }] }), ["Soothing Mist: Ann's persistent fire damage ended."]);
   assert.deepEqual(reliefWords({ spell: "Restorative Moment", name: "Ann", state: "nothing", note: "N." }, { gm: true }), ["Ann has nothing Restorative Moment can lower or end.", "N."]);
+});
+
+/* 0.12.1: Smite */
+t("smite: the extension while the enemy stays hostile", () => {
+  assert.equal(nextTurnRound({ round: 2, enemyTurn: true }), 3); assert.equal(nextTurnRound({ round: 2, enemyActed: true }), 3); assert.equal(nextTurnRound({ round: 2 }), 2);
+  /* the enemy attacks on its own turn in round 2: Smite runs to the end of its turn in round 3 */
+  let r = onHostile(null, { round: 2, enemyTurn: true }); assert.equal(r.extended, true); assert.deepEqual(r.state, { through: 3, hostile: false });
+  r = onHostile(r.state, { round: 2, enemyTurn: true }); assert.equal(r.extended, false); assert.equal(r.state.hostile, true);   /* a second attack the same turn */
+  let e = onEnemyTurnEnd(r.state, 2); assert.equal(e.action, "keep"); assert.equal(e.state.hostile, false);   /* that turn's attacks don't count for the next */
+  assert.equal(onEnemyTurnEnd(e.state, 3).action, "end");   /* a peaceful round 3: it ends */
+  const h = onHostile(e.state, { round: 3, enemyTurn: true }).state; e = onEnemyTurnEnd(h, 3);
+  assert.equal(e.action, "extend"); assert.deepEqual(e.state, { through: 4, hostile: false });   /* hostile again in round 3: on to round 4 */
+  /* a reaction before its turn in round 2: its next turn is this round's */
+  r = onHostile(null, { round: 2 }); assert.equal(r.state.through, 2); assert.equal(onEnemyTurnEnd(r.state, 2).action, "end");
+  assert.equal(onEnemyTurnEnd(null, 2).action, "keep");   /* not extended: PF2e's own clock */
+});
+t("smite: whose hostile action counts, and the words", () => {
+  const smite = { enemy: "E", champion: { id: "C", alliance: "party" } };
+  assert.equal(hostileToSmiter({ by: "E", against: [{ id: "C", alliance: "party" }] }, smite), true);
+  assert.equal(hostileToSmiter({ by: "E", against: [{ id: "A", alliance: "party" }] }, smite), true);   /* an ally */
+  assert.equal(hostileToSmiter({ by: "E", against: [{ id: "X", alliance: "opposition" }] }, smite), false);
+  assert.equal(hostileToSmiter({ by: "Z", against: [{ id: "C", alliance: "party" }] }, smite), false);   /* another enemy */
+  assert.equal(hostileToSmiter({ by: null, against: [{ id: "C", alliance: "party" }] }, smite), false);
+  assert.match(SMITE_EFFECT, /^Compendium\.pf2e\.feat-effects\.Item\./);
+  assert.match(smiteWords({ kind: "extended", champion: "Ann", enemy: "Ogre" }), /^Ogre took a hostile action against Ann or an ally: Ann's Smite now lasts to the end of Ogre's next turn/);
+  assert.equal(smiteWords({ kind: "ended", champion: "Ann", enemy: "Ogre" }), "Ogre took no hostile action against Ann or an ally this turn: Ann's Smite ends.");
+  assert.equal(smiteWords({ kind: "ended", champion: "Ann", undone: true }), "Undone: Ann's Smite is as it was.");
+  assert.deepEqual(Object.values(ENDS_ON_HOSTILE).sort(), ["against", "own"]);
+  assert.equal(hostileEnds({ by: "B", against: [{ id: "X" }] }, { mode: "own", bearer: "B" }), true);
+  assert.equal(hostileEnds({ by: "Z", against: [{ id: "B" }] }, { mode: "own", bearer: "B" }), false);
+  const bound = { mode: "against", bearer: "U", origin: "C", originAlliance: "party" };
+  assert.equal(hostileEnds({ by: "C", byAlliance: "party", against: [{ id: "U" }] }, bound), true);
+  assert.equal(hostileEnds({ by: "A", byAlliance: "party", against: [{ id: "U" }] }, bound), true);   /* the caster's ally */
+  assert.equal(hostileEnds({ by: "F", byAlliance: "opposition", against: [{ id: "U" }] }, bound), false);   /* a foe of the caster */
+  assert.equal(hostileEnds({ by: "C", byAlliance: "party", against: [{ id: "Other" }] }, bound), false);
+  assert.equal(smiteWords({ kind: "hostile-own", champion: "Pup", effect: "Juvenile Companion" }), "Pup used a hostile action: Juvenile Companion ends.");
 });
 
 console.log(`unit: ${n} groups passed`);

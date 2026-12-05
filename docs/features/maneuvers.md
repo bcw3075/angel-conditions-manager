@@ -32,6 +32,8 @@ Basic actions' results and fascinated: Grapple, Trip, Shove, Disarm, Feint and E
 - `maneuverHooks()`: `pf2e.startTurn` / `pf2e.endTurn` run `turnEdge` (an effect whose `ends` names this creature's turn goes, a skipped edge counts down), `moveToken` with a real change of place runs `grapplerMoved` (every grip by that token ends), `createChatMessage` uses up a Feint's one-attack effect on a melee attack roll at its target and runs `fascinationCheck` on every card, and `updateChatMessage` carries a non-active GM's click (`maneuverAsk`).
 - API (`game.modules.get("angel-conditions-manager").api`): `handleManeuver(id, { force })`, `undoManeuver(id)`, `maneuverChoice(id, "grab" | "prone")`, `grip(grapplerToken, targetToken, "grabbed" | "restrained")`, `holdersOf(actor)` (0.11.0: the token ids whose grips hold it), `turnEdge(combatant, "start" | "end")`. The world setting `maneuvers` (on by default) switches it all off.
 
+`hostileAct` is exported since 0.12.1: the smite feature reads the same hostile actions.
+
 ## Checks
 - (mv-1) {live} {player} Test Player Grapples a goblin (success, then critical success): grabbed, then restrained replacing it, by Test Hero; the card says so; the grip ends at the end of Test Hero's next turn (not the current one), and at once when Test Hero's token moves; the GM's Undo puts it back as it was.
 - (mv-2) {live} A Grapple's failure lets an existing grip go; a critical failure shows the GM's two buttons: "Target grabs back" grabs the grappler, "Knock prone" knocks it prone; a player sees no buttons.

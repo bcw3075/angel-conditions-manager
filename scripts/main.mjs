@@ -16,6 +16,7 @@ import { renderSpellSaves } from "./spellsaves.mjs";
 import { oneStrikeKind, handleOneStrike, renderOneStrike } from "./onestrike.mjs";
 import { bardCardKind, onBardCard, bardGapHooks, useBardQueue, undoBardGap, renderBardGap } from "./bardgaps.mjs";
 import { reliefCardKind, handleRelief, reliefHooks, useReliefQueue, undoRelief, renderRelief, pick as reliefPick } from "./relief.mjs";
+import { smiteHooks, useSmiteQueue, undoSmite, renderSmite } from "./smite.mjs";
 import { triggerHooks, useTriggerQueue, wrapApplyDamage, stampDealt, renderTrigger, abilitiesOf, fireAbility, onDamageTaken, onTriggerSave, askUndo, rollTriggerSave } from "./triggers.mjs";
 
 const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
@@ -32,10 +33,11 @@ useManeuverQueue(later);
 useTriggerQueue(later);
 useBardQueue(later);
 useReliefQueue(later);
+useSmiteQueue(later);
 
 Hooks.once("init", () => {
   game.settings.register(ID, "flatChecks", { name: "Roll flat checks by themselves", hint: "For the party's and the GM's own actions: targeting a concealed, hidden or undetected creature, attacking while blinded or dazzled, casting while stupefied, a manipulate action while grabbed, an auditory action while deafened, and confused's recovery check on taking damage from an attack or spell. The check goes on its own card, with a Void for the GM.", scope: "world", config: true, type: Boolean, default: true });
-  game.settings.register(ID, "afterEffects", { name: "Put after-effects on by themselves", hint: "What an action leaves behind: Treat Wounds and Battle Medicine immunity on the patient (PF2e's own action or PF2e Workbench's macro), Shield Immunity after a Shield Block with the Shield spell (the spell ends), Guidance's hour of immunity, Demoralize's frightened and its 10 minutes of immunity, and Treat Poison's and Treat Disease's bonus to the next save, and a buff that lasts one Strike (Weapon Surge) taken off once that Strike is done. The card says what went on, with an Undo for the GM.", scope: "world", config: true, type: Boolean, default: true });
+  game.settings.register(ID, "afterEffects", { name: "Put after-effects on by themselves", hint: "What an action leaves behind: Treat Wounds and Battle Medicine immunity on the patient (PF2e's own action or PF2e Workbench's macro), Shield Immunity after a Shield Block with the Shield spell (the spell ends), Guidance's hour of immunity, Demoralize's frightened and its 10 minutes of immunity, and Treat Poison's and Treat Disease's bonus to the next save, a buff that lasts one Strike (Weapon Surge) taken off once that Strike is done, and a champion's Smite kept going while the marked enemy takes hostile actions against the champion or an ally each turn. The card says what went on, with an Undo for the GM.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(ID, "dcs", { name: "Remember save DCs, with Retch and new-save buttons", hint: "A condition put on after a save (sickened from a failed Fortitude save, a spell's slowed) keeps that save's DC. Sickened gets a Retch button (a Fortitude save against it: success -1, critical success -2), on its card and at the start of each of the creature's turns; a condition whose source lets it try a new save at the end of its turns gets a Save button then. The GM can set a DC when none is known, and Undo a Retch.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(ID, "buffs", { name: "Put buff spell effects on by themselves", hint: "When a player or the GM casts a spell with no damage, save or attack whose text links one spell effect (Shield, Heroism, Haste, Bless, Courageous Anthem...), put it on its target, the caster, or the allies its emanation catches. The cast card says who got it and has an Undo for the GM. With PF2e Bard Helper, its songs stay its own, and an ally it leaves out only for sharing no language with the bard (an animal companion) gets the song too.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(ID, "replaceToolbelt", { name: "Switch off PF2e Toolbelt's Condition Manager", hint: "This module's timed-condition tool (the hourglass on the token HUD and the Timers list in the token controls) replaces it, so the two never both answer one condition. While on, Toolbelt's Condition Manager is switched off for every user each time the world loads.", scope: "world", config: true, type: Boolean, default: true });
@@ -55,6 +57,7 @@ Hooks.once("init", () => {
   triggerHooks();
   bardGapHooks();
   reliefHooks();
+  smiteHooks();
   timerHooks();
   afflictHooks();
   turnHooks();
@@ -88,7 +91,7 @@ Hooks.on("createChatMessage", (message) => {
     if (move && !f?.lost && !message.flags?.[ID]?.flat?.lost) await handleManeuver(message, move, { at, blocked: message.flags?.[ID]?.flat?.blocked ?? f?.blocked ?? [] });
   });
 });
-Hooks.on("renderChatMessageHTML", (message, html) => { renderLine(message, html); renderFlat(message, html); renderAfter(message, html); renderDcs(message, html); renderAfflict(message, html); renderManeuver(message, html); renderTrigger(message, html); renderOneStrike(message, html); renderSpellSaves(message, html); renderBardGap(message, html); renderRelief(message, html); });
+Hooks.on("renderChatMessageHTML", (message, html) => { renderLine(message, html); renderFlat(message, html); renderAfter(message, html); renderDcs(message, html); renderAfflict(message, html); renderManeuver(message, html); renderTrigger(message, html); renderOneStrike(message, html); renderSpellSaves(message, html); renderBardGap(message, html); renderRelief(message, html); renderSmite(message, html); });
 
 Hooks.once("ready", () => {
   wrapApplyDamage();   /* 0.12.0: every page, since damage is applied where it is clicked */
@@ -133,6 +136,8 @@ Hooks.once("ready", () => {
     handleRelief: async id => { const m = game.messages.get(id); return m && reliefCardKind(m) && isActiveGM() ? later(() => handleRelief(m)) : null; },
     reliefPick: async (id, key) => { const m = game.messages.get(id); return m && isActiveGM() ? later(() => reliefPick(m, key)) : null; },
     undoRelief: async id => undoRelief(game.messages.get(id)),
+    /** Smite (0.12.1): the GM's Undo of an extension or ending card. */
+    undoSmite: async id => undoSmite(game.messages.get(id)),
     /** The flat check one creature's token needs to target another's (0.2.0): { dc, why, by }. */
     flatCheck: (attackerToken, targetToken) => flatToTarget(attackerToken?.actor, attackerToken, targetToken),
     /** The GM's Void on a flat card's check, by the card's id and the check's index. */
