@@ -137,3 +137,19 @@ export function holdWords(h) {
   return `${cap(h.slug)} ${what}${h.source ? ` (${h.source}${tie.length ? `, ${tie.join(", ")}` : ""})` : tie.length ? ` (${tie.join(", ")})` : ""}`;
 }
 const cap = s => String(s ?? "").charAt(0).toUpperCase() + String(s ?? "").slice(1).replace(/-/g, " ");
+
+/** The world time a turn end is judged at (0.13.3). now: the clock as the hook runs; closed: the turn was the last of its round (the
+    clock has already moved on by the fight's own advance); delta: core's getTimeDelta for that step, else rounds × roundTime. */
+export function turnEndAt(now, { closed = false, rounds = 1, delta = null, roundTime = 6 } = {}) {
+  if (!closed) return now;
+  const d = Number.isFinite(delta) ? delta : (Number(rounds) || 0) * (Number(roundTime) || 0);
+  return now - Math.max(0, d);
+}
+
+/** A spell of whole rounds in its own fight (0.13.3): still going at a place in the turn order? cast: { round, rounds, casterIdx };
+    here: { round, idx }. It ends at the start of its caster's turn `rounds` rounds after the cast. */
+export function roundsAlive({ round, rounds, casterIdx }, here = {}) {
+  const end = Number(round) + Number(rounds);
+  if (!Number.isFinite(end) || !Number.isFinite(here.round)) return false;
+  return here.round < end || (here.round === end && Number.isFinite(here.idx) && here.idx < casterIdx);
+}

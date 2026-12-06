@@ -1005,6 +1005,21 @@ t("sources: what stands, and the lowering plan", () => {
   assert.equal(SRC.tieStands({ k: "time", seconds: 60 }, { now: 100, at: 50 }), true);
   assert.equal(SRC.tieStands({ k: "time", seconds: 60 }, { now: 200, at: 50 }), false);
   assert.equal(SRC.tieStands({ k: "area" }, { inArea: false }), false);
+  /* 0.13.3: a turn end that closes the round is judged before the clock's advance (a 1-round Dirge of Doom cast at 0 still holds) */
+  assert.equal(SRC.turnEndAt(106, { closed: false }), 106);
+  assert.equal(SRC.turnEndAt(106, { closed: true, delta: 6 }), 100);
+  assert.equal(SRC.turnEndAt(106, { closed: true, delta: null, rounds: 1, roundTime: 6 }), 100);
+  assert.equal(SRC.turnEndAt(100, { closed: true, delta: -3 }), 100);
+  assert.equal(SRC.tieStands({ k: "time", seconds: 6 }, { now: SRC.turnEndAt(106, { closed: true, delta: 6 }), at: 100 }), true);
+  assert.equal(SRC.tieStands({ k: "time", seconds: 6 }, { now: 106, at: 100 }), false);
+  /* a 1-round spell cast in round 1 by the creature at index 2: going until its caster's turn starts in round 2 */
+  const dirge = { round: 1, rounds: 1, casterIdx: 2 };
+  assert.equal(SRC.roundsAlive(dirge, { round: 1, idx: 3 }), true);    /* the last turn of round 1 ends */
+  assert.equal(SRC.roundsAlive(dirge, { round: 2, idx: 0 }), true);    /* an earlier creature's turn in round 2 */
+  assert.equal(SRC.roundsAlive(dirge, { round: 2, idx: 2 }), false);   /* the caster's own turn starts: over */
+  assert.equal(SRC.roundsAlive(dirge, { round: 3, idx: 0 }), false);
+  assert.equal(SRC.roundsAlive({ round: 1, rounds: 10, casterIdx: 0 }, { round: 10, idx: 1 }), true);
+  assert.equal(SRC.roundsAlive(dirge, {}), false);
   assert.equal(SRC.tieStands({ k: "turn" }, { turnPassed: true }), false);
   const h = SRC.holdOn([{ kind: "floor", min: 1, standing: true }, { kind: "lock", except: "magic", standing: true }], { magic: true });
   assert.equal(h.floor, 1); assert.equal(h.lock, false);   /* magic opens "except by magic" */

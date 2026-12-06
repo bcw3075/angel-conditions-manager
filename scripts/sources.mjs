@@ -3,7 +3,7 @@
    feature that lowers or ends a condition goes through lowerCondition, so floors and locks count and every copy is lowered (Rules
    2456: "lowering a value lowers every copy"), the module's own timed copies included. Writes run on the active GM's page. */
 import { ID, restoreCopies } from "./effect.mjs";
-import { readHolds, tieStands, holdOn, lowerPlan, holdWords } from "./sourcelogic.mjs";
+import { readHolds, tieStands, holdOn, lowerPlan, holdWords, turnEndAt, roundsAlive } from "./sourcelogic.mjs";
 import { feetBetween, spaceOf, isCastCard } from "./logic.mjs";
 import { spellDuration } from "./spellsavelogic.mjs";
 
@@ -20,8 +20,35 @@ export const useSourceQueue = q => { later = q; };
 
 /** A caster's running spells: [{ key, uuid, name, slug, rank, dc, at, seconds, targets, token }]. */
 export const runningOf = actor => actor?.flags?.[ID]?.running ?? [];
-/** Is a running spell still going? (world time; a sustained spell counts its whole duration until 0.15.0 reads a missed Sustain) */
-export const runningAlive = (actor, key) => { const r = runningOf(actor).find(x => x.key === key); return !!r && (!Number.isFinite(r.seconds) || now() - r.at < r.seconds); };
+/** Is a running spell still going? In the fight it was cast in, a duration of whole rounds is counted by turns, as the rules time it
+    (0.13.3: it ends at the start of its caster's turn, N rounds on; the world clock moves only when a round changes, so a spell cast late in
+    a round read as over a turn early); otherwise by world time (a sustained spell counts its whole duration until 0.15.0 reads a missed
+    Sustain). at / pos: a turn end's own time and place (turnEndTime), else now. */
+export const runningAlive = (actor, key, at = now(), pos = null) => {
+  const r = runningOf(actor).find(x => x.key === key); if (!r) return false;
+  if (!Number.isFinite(r.seconds)) return true;
+  const rt = CONFIG.time?.roundTime || 6, combat = r.cast?.combat ? game.combats?.get(r.cast.combat) : null;
+  const casterIdx = combat ? combat.turns.findIndex(t => t.id === r.cast.who) : -1;
+  if (combat?.started && casterIdx >= 0 && r.seconds % rt === 0 && Number.isFinite(r.cast.round)) {
+    const here = pos?.combat === combat.id ? pos : { round: combat.round, idx: combat.turn };
+    return roundsAlive({ round: r.cast.round, rounds: r.seconds / rt, casterIdx }, here);
+  }
+  return at - r.at < r.seconds;
+};
+
+/** A turn end's own time and place (0.13.3), read in the pf2e.endTurn hook before anything awaits (`combat.previous` moves on):
+    { at: the world time before core's advance for this turn change (it sends the time before the fight's update, so a 1-round hold would
+    read as over before the turn that closes the round has ended), pos: { combat, round, idx } of the turn that ended }. */
+export function turnEndTime(combatant) {
+  const combat = combatant?.parent ?? combatant?.combat, p = combat?.previous;
+  const mine = !!combat && !!p && p.combatantId === combatant.id && Number.isFinite(p.round);
+  const closed = mine && (p.round < combat.round || (p.round === combat.round && Number.isFinite(p.turn) && p.turn < combat.turn));
+  let delta = null;
+  if (closed) { try { delta = combat.getTimeDelta(p.round, p.turn, combat.round, combat.turn); } catch (e) { delta = null; } }
+  const at = turnEndAt(now(), { closed, rounds: closed ? combat.round - p.round : 0, delta, roundTime: CONFIG.time?.roundTime ?? 6 });
+  const idx = mine ? combat.turns.findIndex(t => t.id === combatant.id) : -1;
+  return { at, pos: mine && idx >= 0 ? { combat: combat.id, round: p.round, idx } : null };
+}
 
 /** The turn a spell is cast in, when its caster is in a running encounter: { combat, round, who } (0.13.2: a sustained spell cast
     this turn lasts until the end of the next). */
@@ -71,13 +98,13 @@ function turnPassed(t) {
 }
 
 /** Whether each of a hold's ties stands, as tieStands reads it. */
-function stateFor(actor, h) {
-  const s = h.source ?? {}, st = { now: now(), at: h.at };
+function stateFor(actor, h, at = now(), pos = null) {
+  const s = h.source ?? {}, st = { now: at, at: h.at };
   const conds = (actor.itemTypes?.condition ?? []);
   st.conditions = conds.map(c => c.slug);
   st.persistentTypes = conds.filter(c => c.slug === "persistent-damage").map(c => c.system?.persistent?.damageType).filter(Boolean);
   if (s.effect) st.effectAlive = actor.items.has(s.effect);
-  if (s.running) { const caster = s.actor ? fromUuidSync(s.actor) : null; st.runningAlive = caster ? runningAlive(caster, s.running) : false; }
+  if (s.running) { const caster = s.actor ? fromUuidSync(s.actor) : null; st.runningAlive = caster ? runningAlive(caster, s.running, at, pos) : false; }
   if (s.affliction) st.afflictionAlive = actor.items.has(s.affliction);
   if (s.item) { const it = actor.items.get(s.item); st.itemKept = !!it && (it.isInvested ?? it.isEquipped ?? true) !== false; }
   if (h.turn) st.turnPassed = turnPassed(h.turn);
@@ -94,14 +121,14 @@ function stateFor(actor, h) {
 }
 
 /** Does a hold stand now? Every tie must; a tie the module can't test ("gm") stands while its condition does. */
-export function holdStands(actor, h) {
-  const st = stateFor(actor, h);
+export function holdStands(actor, h, { at, pos } = {}) {
+  const st = stateFor(actor, h, at ?? now(), pos ?? null);
   if (!st.conditions.includes(h.slug) && Date.now() - (h.made ?? 0) > 3000) return false;   /* nothing left to hold */
   return (h.ties ?? []).every(t => tieStands(t, st));
 }
 
 /** The holds on one condition, each marked standing or not (no write). */
-export const holdsOn = (actor, slug) => !holdsSettingOn() ? [] : holdsOf(actor).filter(h => h.slug === slug).map(h => ({ ...h, standing: holdStands(actor, h) }));
+export const holdsOn = (actor, slug, { at, pos } = {}) => !holdsSettingOn() ? [] : holdsOf(actor).filter(h => h.slug === slug).map(h => ({ ...h, standing: holdStands(actor, h, { at, pos }) }));
 
 /** Drop the holds that no longer stand (active GM). */
 export async function pruneHolds(actor) {
@@ -181,13 +208,13 @@ export function copiesOf(actor, slug) {
     turnEnd (the condition's own decline: a "steady" hold stops it), floor (a floor from outside: an aura at turn end), ignore (the
     holds a feature itself is ending), only: the ids of the copies to touch (ending one source's copy, not the others'). Answers { slug, from, to, rows: [{ id, from, to }], blocked, why, changes } where changes is
     what the Undo needs (restoreLowered). Active GM only. */
-export async function lowerCondition(actor, slug, by = 1, { magic = false, turnEnd = false, floor = 0, why = null, only = null } = {}) {
+export async function lowerCondition(actor, slug, by = 1, { magic = false, turnEnd = false, floor = 0, why = null, only = null, at, pos } = {}) {
   const out = { slug, from: 0, to: 0, rows: [], blocked: null, why: null, changes: [] };
   if (!actor) return { ...out, blocked: "none" };
   const copies = copiesOf(actor, slug).filter(c => !only || only.includes(c.id));   /* only: one source's copy (a new save ends that source's) */
   if (!copies.length) return { ...out, blocked: "none" };
   out.from = Math.max(...copiesOf(actor, slug).map(c => Number(c.value ?? 1) || 1));   /* review A4: from and to both over every copy */
-  const holds = holdsOn(actor, slug), hold = holdOn(holds, { magic });
+  const holds = holdsOn(actor, slug, { at, pos }), hold = holdOn(holds, { magic });   /* at, pos: a turn end's own time and place (turnEndTime) */
   if (slug === "frightened") hold.floor = Math.max(hold.floor, Number(actor.flags?.[WORKBENCH]?.condition?.frightened?.min) || 0);
   hold.floor = Math.max(hold.floor, Number(floor) || 0);
   const standing = hold.by;

@@ -6,7 +6,7 @@
 import { ID } from "./effect.mjs";
 import { WORKBENCH, DOUBLE_FRIGHT, stunPlan, stunFlag, stunReduced, stunWords, isPersistentDamage, isPersistentHealing } from "./turnlogic.mjs";
 import { takingOver, workbenchDoes } from "./takeover.mjs";
-import { lowerCondition } from "./sources.mjs";
+import { lowerCondition, turnEndTime } from "./sources.mjs";
 import { auraAtTurnEnd } from "./lowering.mjs";
 
 const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
@@ -37,7 +37,7 @@ function actorsOfTurn(combatant) {
 const hasFeat = (actor, slug) => (actor.itemTypes?.feat ?? []).some(f => f.slug === slug) || (actor.items ?? []).some?.(i => i.slug === slug);
 
 /** Frightened down at the end of the turn. Answers [{ name, from, to }]. */
-export async function reduceFrightened(combatant) {
+export async function reduceFrightened(combatant, end = {}) {
   const done = [];
   if (!isActiveGM() || !takingOver("turns") || workbenchDoes("decreaseFrightenedConditionEachTurn")) return done;
   const combat = combatant?.combat ?? combatant?.parent;
@@ -52,7 +52,7 @@ export async function reduceFrightened(combatant) {
        Calm and Centered or an ally's "by 2 instead of 1" aura */
     const aura = auraAtTurnEnd(actor);
     const by = Math.max(DOUBLE_FRIGHT.some(s => hasFeat(actor, s)) ? 2 : 1, aura.by ?? 1);
-    const res = await lowerCondition(actor, "frightened", by, { turnEnd: true, floor: aura.floor, why: aura.names.join(", ") || null });
+    const res = await lowerCondition(actor, "frightened", by, { turnEnd: true, floor: aura.floor, why: aura.names.join(", ") || null, at: end?.at, pos: end?.pos });
     if (!res.rows.length) continue;
     await actor.setFlag(ID, "frightAt", key);
     done.push({ name: actor.name, from: res.from, to: res.to, held: res.floor && res.to === res.floor ? res.floor : null });
@@ -169,7 +169,7 @@ export const stunReductionOf = (actor, combat = game.combat) => Math.max(stunRed
 export function turnHooks() {
   /* review 3: stunned straight away, not queued behind card jobs, so it is done before the Runner settles on the turn */
   Hooks.on("pf2e.startTurn", (combatant) => { if (isActiveGM()) reduceStunned(combatant).catch(e => console.error(`${ID} | stunned`, e)); });
-  Hooks.on("pf2e.endTurn", (combatant) => { if (isActiveGM()) later(() => reduceFrightened(combatant)); });
+  Hooks.on("pf2e.endTurn", (combatant) => { if (!isActiveGM()) return; const end = turnEndTime(combatant); later(() => reduceFrightened(combatant, end)); });   /* 0.13.3: the time read before the queue */
   Hooks.on("createChatMessage", (message) => {
     if (!isActiveGM()) return;
     const kind = turnCardKind(message); if (!kind) return;

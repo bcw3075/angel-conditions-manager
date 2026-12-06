@@ -23,6 +23,7 @@ Turn start and end: stunned lowers the actions a creature regains, frightened go
 - `createChatMessage` (active GM): `turnCardKind` (a damage roll with persistent instances to evaluate and a condition as origin; or a healing roll whose flavor is PF2e's fast healing or regeneration line) and `handleTurnCard`: `applyDamage` with the condition as item, then `rollRecovery`; healing as negative damage with IWR skipped. `flags.<id>.turnApplied` on the card.
 - `syncWorkbench()` (takeover.mjs) at `ready` and when `turns`, `dying` (0.8.0) or `replaceWorkbench` changes: for each part in `WORKBENCH_PARTS`, its world settings on the active GM's page and its client settings on every page, off (old value kept) or put back; `offValue(current, key)` gives a list setting its own off choice (0.8.0: "noAutomation" for `enableAutomaticMove`, "none" for `handleDyingRecoveryRollAllow`, "no" for the rest).
 - API: `stunReductionOf(actor, combat)`, `reduceStunned(combatant)`, `reduceFrightened(combatant)`, `handleTurnCard(id)`, `undoStun(id)`, `syncWorkbench()`.
+- **The turn end's own time** (0.13.3): frightened's drop passes `turnEndTime` (read in the hook) to `lowerCondition`, so a hold tied to a 1-round spell still stands at the end of the turn that closes the round (sources).
 
 ## Checks
 - (tn-1) {live} Stunned 2 on a goblin in an encounter: at its turn start it loses 2 actions, stunned is gone, the card says so, `api.stunReductionOf` answers 2 this round and 0 the next; stunned 5 on a quickened creature loses 4 and keeps 1. Undo puts the value back.

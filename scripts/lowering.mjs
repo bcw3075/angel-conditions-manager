@@ -9,7 +9,7 @@ import { isCastCard, feetBetween, spaceOf } from "./logic.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { readOnGain, readWouldGain, readTurnAura, readUse, lowerWords } from "./lowerlogic.mjs";
 import { readHolds, sentences } from "./sourcelogic.mjs";
-import { holdsSettingOn, lowerCondition, restoreLowered, addHolds, dropHolds, runningOf, recordRunning, copiesOf } from "./sources.mjs";
+import { holdsSettingOn, lowerCondition, turnEndTime, restoreLowered, addHolds, dropHolds, runningOf, recordRunning, copiesOf } from "./sources.mjs";
 import { plainText } from "./dclogic.mjs";
 import { counteracts } from "./counteract.mjs";
 
@@ -258,13 +258,13 @@ export function auraAtTurnEnd(actor) {
 }
 
 /** At the end of a creature's own turn: its auras that lower its allies' conditions (Aura of Courage). Active GM. */
-export async function auraTurnEnd(combatant) {
+export async function auraTurnEnd(combatant, end = {}) {
   const actor = combatant?.actor; if (!isActiveGM() || !actor || !loweringOn()) return null;
   const rules = ownRules(actor).auras.lower.filter(l => l.when === "own-turn-end"); if (!rules.length) return null;
   const tok = combatant.token ?? tokenOf(actor), rows = [];
   for (const l of rules) for (const t of near(tok, l.feet, a => a.isAllyOf?.(actor))) {
     if (!t.actor.getCondition?.(l.slug)) continue;
-    const res = await lowerCondition(t.actor, l.slug, l.by);
+    const res = await lowerCondition(t.actor, l.slug, l.by, { at: end?.at, pos: end?.pos });
     rows.push({ name: t.name, actor: t.actor.uuid, slug: l.slug, from: res.from, to: res.to, blocked: res.blocked, why: res.why, floor: res.floor, hidden: !!t.hidden, changes: res.changes, src: l.name });
   }
   if (!rows.length) return null;
@@ -376,7 +376,7 @@ export function loweringHooks() {
   Hooks.on("preUpdateItem", preUpdate);
   Hooks.on("createItem", (item, options) => {   /* review A2: an Undo's write (options raw, or asRaw on this page) is never checked again */
     if (isActiveGM() && item.type === "condition" && !options?.[ID]?.raw && !raw.has(item.actor?.uuid)) later(() => wouldGain(item)).catch(e => console.error(`${ID} | lowering`, e)); });
-  Hooks.on("pf2e.endTurn", (combatant) => { if (isActiveGM()) later(() => auraTurnEnd(combatant)); });
+  Hooks.on("pf2e.endTurn", (combatant) => { if (!isActiveGM()) return; const end = turnEndTime(combatant); later(() => auraTurnEnd(combatant, end)); });   /* 0.13.3 */
   Hooks.once("ready", () => { if (!isActiveGM()) return;
     for (const m of game.messages.contents.slice(-50)) { const p = m.flags?.[ID]?.lowerPick; if (!p) continue;
       const card = game.messages.get(p.card), user = m.author;

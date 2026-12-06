@@ -18,6 +18,7 @@ The source record: what holds each condition (a floor, a lock, a stop on its own
 - **Setting** "Remember what holds a condition" (on by default): off, no hold is made and none counts (an affliction's own "can't be reduced" still locks its copy, as since 0.6.0).
 
 - **A hold in one labelled case is not the effect's** (live test, 2026-12-05): Fungal Rot's effect quotes "can't reduce ... below 1 for 1 hour" in its Severe Backlash paragraph, but the same effect is used for a moderate backlash; a paragraph that opens with a bold label is one case of several and is left out of an effect's holds (the GM's). The same hold read twice (the effect and its source both quote it) is made once.
+- **A running spell of whole rounds is timed by turns in its own fight, and a turn end is judged at its own time and place** (0.13.3, found live 2026-12-06: Dirge of Doom's floor failed at the turn end of a goblin that was last in the round). The world clock moves only when a round changes, and core sends that move before the fight's own update, so a 1-round spell read as over at the end of the turn that closed its round, and (the review's finding) a spell cast late in a round would read as over during the next round's earlier turns. By the rules a duration in rounds ends at the start of its caster's turn N rounds on: `runningAlive` now counts that from the running record's `cast` turn while its fight is started (`roundsAlive`), and falls back to the clock otherwise. Frightened's turn-end drop and the turn-end auras pass the turn end's own time and place (`turnEndTime`, read in the hook before the queue) to `lowerCondition` (`at`, `pos`), so time ties are judged before the clock's advance too. Rejected: a fixed one-round grace on every time tie (it would keep holds that should end).
 
 ## How it works
 `sourcelogic.mjs` is pure. `readHolds(text, { given })` reads "can't reduce ... below N" (floor), "can't reduce / can't be removed [except by magic]" (lock) and "doesn't decrease" (steady, frightened) sentence by sentence; `tiesOf(words)` reads what the whole sentence ties it to. `tieStands(tie, state)`, `holdOn(holds, { magic })` (the floor, lock and steady that stand) and `lowerPlan(copies, by, hold)` (rows per copy, or blocked by lock or floor) decide; `holdWords` writes a line.
@@ -35,10 +36,12 @@ Users: turns (frightened's turn-end drop), dcs (Retch, a new save), restoration 
 - (src-6) {live} With the setting off, no hold is made by any path and none counts.
 
 - **Every real cast is a running spell** (0.13.2): `recordRunning` is called for every real cast card that isn't another module's (main.mjs, first in the queue), with the turn it was cast in (`castTurn`) and `kept: null`; a second call for the same card answers the first record. `spell-ending.md` ends what hangs on it.
+- (src-7) {live} A 1-round Dirge of Doom cast by Test Player's character on its turn, the enemy last in the round (an Encounter Runner monster with frightened 1): at that monster's turn end frightened stays 1 (the floor stands), Runner steps apply once; at the next turn end after the spell is over it drops.
 
 ## Traps
 - A hold made just before its condition would be dropped at once as "condition gone": `holdStands` waits 3 seconds of real time first (world time may not move out of combat).
 - `readHolds` must read ties from the whole sentence: "while they remain in the area" can come before or after the "can't reduce" clause.
+- At a turn end that closes the round the world clock is already one round on (core sends `worldTime` before the fight's update; seen live 2026-12-06): judge time and running-spell ties at `turnEndTime(combatant)`, read in the `pf2e.endTurn` hook before anything awaits.
 
 ## Open items
 - Out of combat the world clock doesn't move, so a 1-round spell stays running (and a hold tied to it stands) until the clock moves or a fight's rounds pass; the area tie still ends it when the creature leaves.
