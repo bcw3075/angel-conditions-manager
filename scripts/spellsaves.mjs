@@ -9,6 +9,8 @@ import { putTimed } from "./timers.mjs";
 import { readResults, readResult, degreeTexts, spellSaveWords } from "./spellsavelogic.mjs";
 import { readHolds } from "./sourcelogic.mjs";
 import { addHolds, dropHolds, runningOf } from "./sources.mjs";
+import { readInteract } from "./helplogic.mjs";
+import { helpsOn } from "./helps.mjs";
 
 const EB = "lythara-encounter-builder";
 const REROLL_WITHIN = 300000;
@@ -78,6 +80,8 @@ export async function onSpellSave(saver, save, message, slot) {
           for (const h of holds) restText = restText.replace(h.words, " ");
         }
       } catch (e) { console.error(`${ID} | holds`, e); }
+      /* 0.13.1 (D7): "the creature can spend an Interact action rubbing its eyes to end the blinded condition": a button on this row */
+      if (helpsOn()) for (const x of readInteract(text)) { const row = rows.find(y => y.state === "on" && y.cond === x.slug && !y.interact); if (row) row.interact = { n: x.n, to: x.to, by: x.by, endsSpell: x.endsSpell, done: 0 }; }
       if (r.rest && r.conds.length && (!holds.length || readResult(restText).rest)) rows.push({ state: "rest", name, text: holds.length ? restText.replace(/\s+/g, " ").trim() : text, hidden: true });
       else if (r.rest && !r.conds.length && /Spell Effect:/i.test(text)) rows.push({ state: "gm", name, text, hidden: true });   /* a linked effect by degree */
     }
@@ -89,12 +93,16 @@ export async function onSpellSave(saver, save, message, slot) {
   return rows;
 }
 
+/** A spell's cast rank for a save against it: the card's, else the spell's own (0.13.1, counteract). */
+const castRank = (spell, save) => Number(game.messages.get(save.card)?.flags?.pf2e?.origin?.castRank) || Number(save.castRank) || Number(spell?.rank) || null;
+
 /** Put one condition on: with a duration, the module's timed effect (Undo deletes it); without, the plain condition at that value. */
 async function putOn(actor, token, c, { caster, casterToken, spell, save, name, hidden }) {
   const row = { state: "on", name, cond: c.slug, value: c.value, duration: c.duration, hidden, actor: actor.uuid };
   if (c.duration) {
     const origin = c.duration.whose === "caster" && caster && caster.uuid !== actor.uuid ? { actor: caster, token: casterToken } : null;
-    const eff = await putTimed(token ?? actor, { slug: c.slug, value: c.value ?? 1, duration: { value: c.duration.value, unit: c.duration.unit, expiry: c.duration.expiry }, origin, dc: save.dc, stat: save.stat, source: spell.name });
+    const eff = await putTimed(token ?? actor, { slug: c.slug, value: c.value ?? 1, duration: { value: c.duration.value, unit: c.duration.unit, expiry: c.duration.expiry }, origin, dc: save.dc, stat: save.stat, source: spell.name,
+      counter: { rank: castRank(spell, save), spell: true, item: spell.uuid ?? null, running: caster ? runningOf(caster).filter(x => x.uuid === spell.uuid).at(-1)?.key ?? null : null, traits: spell.system?.traits?.value ?? [] } });
     if (!eff) return { ...row, state: "gm", text: `${c.slug}: could not be made`, hidden: true };
     return { ...row, effect: eff.id };
   }

@@ -65,7 +65,7 @@ export function timedName({ label = "", condition = "", value = null, valued = f
 /** The effect source the tool makes: PF2e's timed effect granting the condition (as PF2e Toolbelt's does), its value by the grant's
     badge alteration, the origin for whose turn it ends on, hidden from players as "unidentified", and what the tool knew of its
     source and DC under the module's flag. id: the module id. */
-export function timedEffectData(id, { condition, value = 1, duration, origin = null, hidden = false, label = "", dc = null, stat = null, source = "", by = null } = {}) {
+export function timedEffectData(id, { condition, value = 1, duration, origin = null, hidden = false, label = "", dc = null, stat = null, source = "", by = null, counter = null } = {}) {
   if (!condition?.uuid || NOT_TIMED.has(condition.slug)) return null;
   const d = cleanDuration(duration);
   const v = condition.valued ? Math.max(1, Math.floor(Number(value) || 1)) : null;
@@ -77,7 +77,9 @@ export function timedEffectData(id, { condition, value = 1, duration, origin = n
   return {
     type: "effect", img: condition.img ?? null, system,
     name: timedName({ label, condition: condition.name, value: v, valued: condition.valued, origin: origin?.name ?? null }),
-    flags: { [id]: { timed: { slug: condition.slug, value: v, dc: goodDC, stat: goodDC ? (["fortitude", "reflex", "will"].includes(stat) ? stat : "fortitude") : null, source: String(source ?? "").trim() || null, by, hidden: !!hidden } } },
+    flags: { [id]: { timed: { slug: condition.slug, value: v, dc: goodDC, stat: goodDC ? (["fortitude", "reflex", "will"].includes(stat) ? stat : "fortitude") : null, source: String(source ?? "").trim() || null, by, hidden: !!hidden,
+      /* 0.13.1: what a counteract needs of its source: { rank, spell, item, running, traits } */
+      ...(counter ? { rank: Number(counter.rank) || null, spell: !!counter.spell, item: counter.item ?? null, running: counter.running ?? null, traits: counter.traits ?? [] } : {}) } } },
   };
 }
 

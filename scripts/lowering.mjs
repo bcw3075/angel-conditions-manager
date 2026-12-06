@@ -11,6 +11,7 @@ import { readOnGain, readWouldGain, readTurnAura, readUse, lowerWords } from "./
 import { readHolds, sentences } from "./sourcelogic.mjs";
 import { holdsSettingOn, lowerCondition, restoreLowered, addHolds, dropHolds, runningOf, recordRunning, copiesOf } from "./sources.mjs";
 import { plainText } from "./dclogic.mjs";
+import { counteracts } from "./counteract.mjs";
 
 const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 export const loweringOn = () => { try { return game.settings.get(ID, "lowering"); } catch { return false; } };
@@ -187,6 +188,7 @@ export async function handleUse(message, kind = useCardKind(message)) {
   let item = message.item;
   if (!item) { const o = message.flags.pf2e.origin; item = await fromUuid(o.uuid).catch(() => null) ?? (o.sourceId ? await fromUuid(o.sourceId).catch(() => null) : null); }
   if (!item) return null;
+  if (counteracts(item)) return null;   /* 0.13.1: Treat Condition, a Surging Serum: counteracted, not lowered (counteract.mjs) */
   const read = readUse(item.system?.description?.value ?? ""); if (!read.rows.length) return null;
   const magic = (item.system?.traits?.value ?? []).some(t => MAGIC.has(t));
   const rows = [], picks = [];

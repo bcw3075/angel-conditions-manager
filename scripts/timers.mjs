@@ -21,7 +21,7 @@ const conditionOf = slug => conditionList().find(c => c.slug === slug) ?? null;
 const shape = c => c ? { uuid: c.uuid, slug: c.slug, name: c.name, img: c.img, valued: !!c.system?.value?.isValued } : null;
 
 /** Put a condition on for a time, with no window (the tool's Create, and the API). target: an actor or a token. Answers the effect. */
-export async function putTimed(target, { slug, value = 1, duration = { value: 1, unit: "rounds", expiry: "turn-start" }, origin = null, hidden = false, label = "", dc = null, stat = null, source = "" } = {}) {
+export async function putTimed(target, { slug, value = 1, duration = { value: 1, unit: "rounds", expiry: "turn-start" }, origin = null, hidden = false, label = "", dc = null, stat = null, source = "", counter = null } = {}) {
   const actor = target?.actor ?? target; if (!actor?.createEmbeddedDocuments) return null;
   if (!actor.isOwner) { ui.notifications?.warn(`You don't own ${actor.name}.`); return null; }
   const condition = shape(conditionOf(slug)); if (!condition) return null;
@@ -33,7 +33,7 @@ export async function putTimed(target, { slug, value = 1, duration = { value: 1,
     const seen = (ot?.document ?? ot)?.playersCanSeeName ?? true;
     if (oa?.uuid && oa.uuid !== actor.uuid) o = { actor: oa.uuid, token: ot?.uuid ?? ot?.document?.uuid ?? null, name: seen ? (ot?.name ?? oa.name) : null };
   }
-  const data = timedEffectData(ID, { condition, value, duration, origin: o, hidden: game.user.isGM && hidden, label, dc, stat, source, by: game.user.id });
+  const data = timedEffectData(ID, { condition, value, duration, origin: o, hidden: game.user.isGM && hidden, label, dc, stat, source, by: game.user.id, counter });
   if (!data) return null;
   const [eff] = await actor.createEmbeddedDocuments("Item", [data]);
   return eff ?? null;

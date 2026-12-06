@@ -52,7 +52,9 @@ export async function recordSave(actor, { dc, stat, degree = null, origin, card 
   const had = (actor.flags?.[ID]?.saves ?? []).find(p => p.key === k);
   if (had && had.dc === dc && had.degree === degree) return had;
   stat = stat || item.system?.defense?.save?.statistic || null;   /* review 9 */
-  const rec = { key: k, dc, stat, degree, origin, source: item.name, by: item.actor?.uuid ?? null, names: [...new Set([...conditionsNamed(text), ...inflicted(item.system?.description?.value)])], how: newSaveRule(text), at: had?.at ?? now, card };
+  /* 0.13.1 (counteract): a spell's cast rank, from the card the save came from */
+  const m = card ? game.messages.get(card) : null, rank = Number(m?.flags?.pf2e?.origin?.castRank) || Number(m?.flags?.pf2e?.context?.origin?.castRank) || null;
+  const rec = { key: k, dc, stat, degree, origin, rank, source: item.name, by: item.actor?.uuid ?? null, names: [...new Set([...conditionsNamed(text), ...inflicted(item.system?.description?.value)])], how: newSaveRule(text), at: had?.at ?? now, card };
   await actor.update({ [`flags.${ID}.saves`]: keepSaves(actor.flags?.[ID]?.saves, rec, { now, within: WITHIN }) });
   /* a condition already put on just before the save was rolled (the GM was quick) takes it too */
   for (const c of actor.itemTypes?.condition ?? []) {
@@ -66,7 +68,7 @@ export async function recordSave(actor, { dc, stat, degree = null, origin, card 
 /** Write a save's DC on a condition and post the small card saying so. */
 async function remember(item, p, { quiet = false } = {}) {
   const how = item.slug === RETCH.slug ? "retch" : p.how ?? null;
-  const rec = { dc: p.dc, stat: item.slug === RETCH.slug ? RETCH.stat : p.stat, source: p.source ?? null, by: p.by ?? null, origin: p.origin ?? null, card: p.card ?? null, how, set: p.set ?? "save", value: item.value ?? null, at: Date.now(), ...(p.hidden ? { hidden: true } : {}) };
+  const rec = { dc: p.dc, stat: item.slug === RETCH.slug ? RETCH.stat : p.stat, rank: p.rank ?? null, source: p.source ?? null, by: p.by ?? null, origin: p.origin ?? null, card: p.card ?? null, how, set: p.set ?? "save", value: item.value ?? null, at: Date.now(), ...(p.hidden ? { hidden: true } : {}) };
   await item.update({ [`flags.${ID}.dc`]: rec });
   if (!quiet && how) await postCard("remembered", item);   /* only when there is something to press: Retch or a new save */
   return rec;

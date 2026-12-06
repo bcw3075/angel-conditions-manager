@@ -19,6 +19,9 @@ import { reliefCardKind, handleRelief, reliefHooks, useReliefQueue, undoRelief, 
 import { smiteHooks, useSmiteQueue, undoSmite, renderSmite } from "./smite.mjs";
 import { sourceHooks, useSourceQueue, holdsOf, holdLines, lowerCondition, endCondition, restoreLowered, addHolds, dropHolds, runningOf, recordRunning } from "./sources.mjs";
 import { loweringHooks, useLoweringQueue, stampUse, renderLowering, handleUse, useCardKind, pickLowering, undoLowering, auraAtTurnEnd, auraTurnEnd, handleAreaFoes, wouldGain } from "./lowering.mjs";
+import { counterHooks, useCounterQueue, counterCardKind, handleCounter, pickCounter, rollCounter, resolveCounter, undoCounter, gmEnd, renderCounter, optionsOn, sourceOfCopy, liftSuppression } from "./counteract.mjs";
+import { helpHooks, useHelpQueue, handleFirstAid, helpRecover, interactStep, undoInteract, undoHelp, renderHelp, gmFirstAid } from "./helps.mjs";
+import { readCounteract } from "./counteractlogic.mjs";
 import { triggerHooks, useTriggerQueue, wrapApplyDamage, stampDealt, renderTrigger, abilitiesOf, fireAbility, onDamageTaken, onTriggerSave, askUndo, rollTriggerSave } from "./triggers.mjs";
 
 const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
@@ -38,6 +41,8 @@ useReliefQueue(later);
 useSmiteQueue(later);
 useSourceQueue(later);
 useLoweringQueue(later);
+useCounterQueue(later);
+useHelpQueue(later);
 
 Hooks.once("init", () => {
   game.settings.register(ID, "flatChecks", { name: "Roll flat checks by themselves", hint: "For the party's and the GM's own actions: targeting a concealed, hidden or undetected creature, attacking while blinded or dazzled, casting while stupefied, a manipulate action while grabbed, an auditory action while deafened, and confused's recovery check on taking damage from an attack or spell. The check goes on its own card, with a Void for the GM.", scope: "world", config: true, type: Boolean, default: true });
@@ -58,7 +63,11 @@ Hooks.once("init", () => {
   game.settings.register(ID, "damageAbilities", { name: "Run abilities that fire when a creature takes damage", hint: "A creature's passive ability that fires when it takes damage (a festrog's Diseased Pustules, a penanggalan's Spewing Bile, a krooth's Pain Frenzy, a shriezyx's Pyrophobia): a splash on every creature in reach (one damage roll, then a basic save each: a Save button for a creature a player owns, rolled at once for any other, and the damage by degree), or the effect, condition or persistent damage it gives itself. An ability it can't run (a split, an aimed cone, a save that isn't basic) goes to the GMs as a reminder with its text. Every card has the GM's Undo. For every creature, the Encounter Runner's included.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(ID, "holds", { name: "Remember what holds a condition (floors, locks, no decline)", hint: "A condition keeps what its source says about it: a floor (Dirge of Doom: frightened can't go below 1 while in the area; a fungal rot's sickened can't drop below 1 for an hour), a lock (can't be reduced, or only by magic), or a stop on its own decline (frightened that doesn't drop at the end of its turns). Each hold ends with what its text ties it to: a time, a turn, the spell's duration, leaving the area, an effect or an affliction ending. Everything in this module that lowers or ends a condition counts them, and lowering a condition lowers every copy of it (the rules). A hold whose end it can't tell goes to the GM as a line instead, so nothing is held for ever. The Timers list shows each hold, and the timed-condition tool lets the GM give one.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(ID, "lowering", { name: "Lower conditions with feats, actions and items", hint: "A creature's own abilities as a condition arrives: one that reduces it at once (Bravery: frightened 1 less) or rolls a flat check to avoid it (a DC 17 flat check against frightened). A feat, action or consumable used from the sheet whose text lowers or removes a condition (a Coin of Comfort, a Lion Badge, Face Your Fears) does it on the user or its targets; a choice of conditions goes to the user's players and the GM. Turn-end auras: an ally's frightened goes down by more in a champion's Aura of Courage, and an enemy's can't go below 1 in an Aura of Despair. Every card has the GM's Undo.", scope: "world", config: true, type: Boolean, default: true });
+  game.settings.register(ID, "counteract", { name: "Counteract conditions with spells, feats and items", hint: "A real cast of a spell that counteracts conditions (Sound Body, Clear Mind, Sure Footing, Cleansing Flames, Ectoplasmic Expulsion, Symphony of the Unfettered Heart, Dispel Magic), or a feat, action or consumable used from the sheet that does (Treat Condition, Annul Compulsion, a Surging Serum, Bottled Catharsis, Panacea, Fu Water): each condition's source gives the DC and counteract rank, the check is the caster's (a button for a player's caster, rolled at once for the GM's; an item rolls its own modifier), and what is counteracted ends with the effect that gave it; Sound Body and its kin suppress what they nearly beat until the caster's next turn. A source it doesn't know is left to the GM with an End button. The card has the GM's Undo.", scope: "world", config: true, type: Boolean, default: true });
+  game.settings.register(ID, "helps", { name: "First aid, help with persistent damage, and Interact to end", hint: "Administer First Aid's result by the rules (stabilize: dying ends, or goes up by 1 on a critical failure; stop bleeding: an assisted recovery at DC 10, or the bleed's damage at once on a critical failure). A persistent damage card gets help buttons for everyone: an extra recovery flat check at DC 15, or 10 for particularly fitting help, once a round. A spell save result whose creature can spend an Interact action to end a condition (rubbing its eyes after Dazzling Flash) gets a button for that creature's players and the GM. The GM has an Undo.", scope: "world", config: true, type: Boolean, default: true });
   sourceHooks();
+  counterHooks();
+  helpHooks();
   loweringHooks();
   dcHooks();
   maneuverHooks();
@@ -77,7 +86,8 @@ Hooks.on("preCreateChatMessage", (message, data, options, userId) => {
   stampDealt(message, data);   /* 0.12.0: a damage-taken card gets what its blow dealt, on the page that applied it */
   stampUse(message, data, userId);   /* 0.13.0: a feat, action or consumable card keeps who it was aimed at */
   /* a Treat Wounds, Treat Poison or Treat Disease check names no patient: keep the roller's targets (0.3.0) */
-  if (userId === game.user.id && wantsTargets(data)) message.updateSource({ [`flags.${ID}.targets`]: [...(game.user.targets ?? [])].map(t => t.document?.uuid).filter(Boolean) });
+  /* 0.13.1: Administer First Aid too (its patient may not be on the card) */
+  if (userId === game.user.id && (wantsTargets(data) || (data.flags?.pf2e?.context?.options ?? []).some(o => o.startsWith("action:administer-first-aid")))) message.updateSource({ [`flags.${ID}.targets`]: [...(game.user.targets ?? [])].map(t => t.document?.uuid).filter(Boolean) });
 });
 Hooks.on("createChatMessage", (message) => {
   if (!isActiveGM()) return;
@@ -100,7 +110,7 @@ Hooks.on("createChatMessage", (message) => {
     if (move && !f?.lost && !message.flags?.[ID]?.flat?.lost) await handleManeuver(message, move, { at, blocked: message.flags?.[ID]?.flat?.blocked ?? f?.blocked ?? [] });
   });
 });
-Hooks.on("renderChatMessageHTML", (message, html) => { renderLine(message, html); renderFlat(message, html); renderAfter(message, html); renderDcs(message, html); renderAfflict(message, html); renderManeuver(message, html); renderTrigger(message, html); renderOneStrike(message, html); renderSpellSaves(message, html); renderBardGap(message, html); renderRelief(message, html); renderSmite(message, html); renderLowering(message, html); });
+Hooks.on("renderChatMessageHTML", (message, html) => { renderLine(message, html); renderFlat(message, html); renderAfter(message, html); renderDcs(message, html); renderAfflict(message, html); renderManeuver(message, html); renderTrigger(message, html); renderOneStrike(message, html); renderSpellSaves(message, html); renderBardGap(message, html); renderRelief(message, html); renderCounter(message, html); renderHelp(message, html); renderSmite(message, html); renderLowering(message, html); });
 
 Hooks.once("ready", () => {
   wrapApplyDamage();   /* 0.12.0: every page, since damage is applied where it is clicked */
@@ -209,6 +219,24 @@ Hooks.once("ready", () => {
     auraAtTurnEnd: actor => auraAtTurnEnd(actor?.actor ?? actor),
     auraTurnEnd: async c => isActiveGM() ? later(() => auraTurnEnd(c)) : null,
     wouldGain: async item => isActiveGM() ? later(() => wouldGain(item)) : null,
+    /** Counteract (0.13.1): what a text counteracts, the options it reaches on a creature, a copy's source, act on a card again by id
+        (for tests), pick an option, roll on this page, apply a roll by hand ({ total, die }), the GM's Undo and End, lift a suppression. */
+    readCounteract, optionsOn: (actor, read) => optionsOn(actor?.actor ?? actor, read), sourceOfCopy,
+    handleCounter: async id => { const m = game.messages.get(id), k = m && counterCardKind(m); return k && isActiveGM() ? later(() => handleCounter(m, k)) : null; },
+    pickCounter: async (id, key) => { const m = game.messages.get(id); return m && isActiveGM() ? later(() => pickCounter(m, key)) : null; },
+    rollCounter: async (id, opts = {}) => rollCounter(game.messages.get(id), opts),
+    resolveCounter: async (id, roll) => { const m = game.messages.get(id); return m && isActiveGM() ? later(() => resolveCounter(m, roll)) : null; },
+    undoCounter: async id => { const m = game.messages.get(id); return m && game.user.isGM ? later(() => undoCounter(m)) : false; },
+    gmEndCounter: async (id, i) => { const m = game.messages.get(id); return m && isActiveGM() ? later(() => gmEnd(m, i)) : null; },
+    liftSuppression: async (actor, id) => isActiveGM() ? later(() => liftSuppression(actor?.actor ?? actor, id)) : null,
+    /** First aid and help (0.13.1): act on a first aid card again by id, a help on a persistent damage card (fitting: DC 10), an
+        Interact on a spell save row, the GM's answers and Undos. */
+    handleFirstAid: async id => { const m = game.messages.get(id); return m && isActiveGM() ? later(() => handleFirstAid(m)) : null; },
+    gmFirstAid: async (id, how) => { const m = game.messages.get(id); return m && isActiveGM() ? later(() => gmFirstAid(m, how)) : null; },
+    helpRecover: async (id, fitting = false) => { const m = game.messages.get(id); return m && isActiveGM() ? later(() => helpRecover(m, fitting, game.user.id)) : null; },
+    interact: async (id, slot, i) => { const m = game.messages.get(id); return m && isActiveGM() ? later(() => interactStep(m, slot, i)) : null; },
+    undoInteract: async (id, slot, i) => { const m = game.messages.get(id); return m && game.user.isGM ? later(() => undoInteract(m, slot, i)) : false; },
+    undoHelp: async id => { const m = game.messages.get(id); return m && game.user.isGM ? later(() => undoHelp(m)) : false; },
     undoTrigger: async id => { const m = game.messages.get(id); return m && game.user.isGM ? askUndo(m) : false; },   /* review 0.12.0, 11: through the active GM's queue */
   };
 });

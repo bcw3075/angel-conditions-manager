@@ -24,11 +24,13 @@ The build protocol of `bcw3075/foundry-mod-tools`: `guide start`, guide --diff, 
 | afflictions | `docs/features/afflictions.md` | scripts/afflict.mjs, scripts/afflictlogic.mjs | 11 |
 | after-effects | `docs/features/after-effects.md` | scripts/after.mjs, scripts/afterlogic.mjs | 11 |
 | buffs | `docs/features/buffs.md` | scripts/buffs.mjs, scripts/logic.mjs, scripts/bardgaps.mjs, scripts/bardgaplogic.mjs | 18 |
+| counteract | `docs/features/counteract.md` | scripts/counteract.mjs, scripts/counteractlogic.mjs | 9 |
 | damage-abilities | `docs/features/damage-abilities.md` | scripts/triggers.mjs, scripts/triggerlogic.mjs, tools/test/fixtures/damage-triggers.json | 9 |
 | dcs | `docs/features/dcs.md` | scripts/dcs.mjs, scripts/dclogic.mjs | 12 |
 | dying | `docs/features/dying.md` | scripts/dying.mjs, scripts/dyinglogic.mjs | 15 |
 | effects | `docs/features/effects.md` | scripts/effect.mjs | 9 |
 | flat-checks | `docs/features/flat-checks.md` | scripts/flat.mjs, scripts/flatlogic.mjs | 12 |
+| helps | `docs/features/helps.md` | scripts/helps.mjs, scripts/helplogic.mjs | 6 |
 | lowering | `docs/features/lowering.md` | scripts/lowering.mjs, scripts/lowerlogic.mjs | 7 |
 | maneuvers | `docs/features/maneuvers.md` | scripts/maneuvers.mjs, scripts/maneuverlogic.mjs | 10 |
 | module | `docs/features/module.md` | scripts/main.mjs, module.json, tools/test/unit.mjs, tools/setup/calendar-off.js | 5 |

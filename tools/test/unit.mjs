@@ -1042,4 +1042,95 @@ t("lowering: readers", () => {
   assert.deepEqual(LOW.lowerWords("Coin of Comfort", [{ name: "Ann", slug: "frightened", from: 2, to: 1 }]), ["Coin of Comfort:", "Ann: Frightened 2 → 1"]);
 });
 
+/* 0.13.1: counteract, first aid, Interact to end */
+import * as CT from "../../scripts/counteractlogic.mjs";
+import * as HP from "../../scripts/helplogic.mjs";
+const C = n => `@UUID[Compendium.pf2e.conditionitems.Item.${n}]`;
+const soundBody = `<p>You send a surge of healing energy to restore the target's body. Attempt to counteract an effect of your choice imposing one of these conditions on the target: ${C("Blinded")}, ${C("Dazzled")}, ${C("Deafened")}, ${C("Enfeebled")}, or ${C("Sickened")}. If you didn't counteract the effect, but you would have if its counteract rank were 2 lower, instead suppress the effect until the beginning of your next turn. The effect's duration doesn't elapse while it's suppressed. This spell can't counteract or suppress curses, diseases, or conditions that are part of the target's normal state.</p><hr /><p><strong>Heightened (4th)</strong> Add ${C("Drained")} and ${C("Slowed")} to the list of conditions.</p><p><strong>Heightened (6th)</strong> As 4th rank, plus add ${C("Petrified")}.</p>`;
+const treatCondition = `<p><strong>Requirements</strong> You are holding healer's tools.</p><hr /><p>You treat an adjacent creature in an attempt to reduce the ${C("Clumsy")}, ${C("Enfeebled")}, or ${C("Sickened")} condition. If a creature has multiple conditions from this list, choose one. Attempt a counteract check against the condition using your @Check[medicine|options:counteract] modifier as your counteract modifier and the condition's source to determine the DC. Treating a Condition that is continually applied under certain circumstances (for instance, the enfeebled condition a holy character gains from carrying a weapon with the unholy rune) has no effect as long as the circumstances continue.</p><hr /><p><strong>Critical Success</strong> Reduce the condition value by 2.</p><p><strong>Success</strong> Reduce the condition value by 1.</p><p><strong>Critical Failure</strong> Increase the condition value by 1.</p>`;
+const cleansing = `<p>You wrap the target in purifying flames. You can attempt to counteract a single poison or non-curse effect imparting the ${C("Clumsy")}, ${C("Frightened")}, or ${C("Stupefied")} condition. The target can choose to empower the flames with their life force, becoming ${C("Drained")}{Drained 1} (or increasing their drained value by 1, if already under the condition) to grant you a +1 circumstance bonus to your counteract check.</p>`;
+const serum = `<p>When you drink this elixir, it attempts to counteract each effect that's inflicting the ${C("Clumsy")} or ${C("Enfeebled")} condition on you, using a 2nd-rank counteract and a [[/r 1d20+8 #Counteract]]{+8 counteract modifier}.</p>`;
+const panacea = `<p>When consumed, it attempts to counteract all curses and diseases affecting you, as well as the blinded and deafened conditions from spells affecting you. The potion has a counteract rank of 7 and a [[/r 1d20+20]] modifier for the roll.</p>`;
+const fuWater = `<p><strong>Effect</strong> You drink the fu water to counteract ailments within yourself. Attempt a counteract check with a [[/r 1d20+9 #Counteract]]{+9} counteract modifier and a counteract rank of 3 against one effect that imposes the ${C("Confused")}, ${C("Fascinated")}, ${C("Frightened")}, or ${C("Stupefied")} condition. You're then ${C("Sickened")}{Sickened 1}.</p>`;
+const symphony = `<p>Your symphony lifts listeners from their worldly concerns. Attempt a Performance check to counteract an effect applying one of the following conditions to the target: ${C("Grabbed")}, ${C("Paralyzed")}, or ${C("Stunned")}.</p>`;
+const annul = `<p>You attempt to counteract a curse, a spell that alters how someone behaves, or the ${C("Confused")}, ${C("Controlled")} or ${C("Fascinated")} conditions. You use your choice of your Legal Lore or Religion modifier as your counteract modifier, and your counteract rank is equal to half your level rounded up.</p>`;
+const ecto = `<p>You immediately attempt to counteract a single effect on the target with the emotion or possession trait, or an effect giving the target the ${C("Controlled")} or ${C("Fascinated")} condition.</p>`;
+t("counteract: the rules' degree table, suppress, ranks", () => {
+  assert.equal(CT.degreeFrom(25, 10, 15), 3); assert.equal(CT.degreeFrom(15, 10, 15), 2); assert.equal(CT.degreeFrom(14, 10, 15), 1); assert.equal(CT.degreeFrom(5, 3, 15), 0);
+  assert.equal(CT.degreeFrom(14, 20, 15), 2); assert.equal(CT.degreeFrom(16, 1, 15), 1);   /* a natural 20 up, a natural 1 down */
+  assert.equal(CT.counteracted(3, 2, 5), true); assert.equal(CT.counteracted(3, 2, 6), false);
+  assert.equal(CT.counteracted(2, 2, 3), true); assert.equal(CT.counteracted(2, 2, 4), false);
+  assert.equal(CT.counteracted(1, 3, 2), true); assert.equal(CT.counteracted(1, 3, 3), false); assert.equal(CT.counteracted(0, 9, 1), false);
+  assert.equal(CT.suppressInstead(2, 2, 5), true); assert.equal(CT.suppressInstead(2, 2, 6), false); assert.equal(CT.suppressInstead(2, 2, 3), false);
+  assert.equal(CT.halfUp(5), 3); assert.equal(CT.theirRank({ spell: true, rank: 4 }), 4); assert.equal(CT.theirRank({ level: 7 }), 4); assert.equal(CT.theirRank({}), null);
+});
+t("counteract: what spells read (heightened lists, suppress, curses)", () => {
+  const r2 = CT.readCounteract(soundBody, { rank: 2, slug: "sound-body" }), r6 = CT.readCounteract(soundBody, { rank: 6, slug: "sound-body" });
+  assert.deepEqual(r2.slugs, ["blinded", "dazzled", "deafened", "enfeebled", "sickened"]);
+  assert.deepEqual(r6.slugs.slice(5), ["drained", "slowed", "petrified"]);
+  assert.equal(r2.suppress, true); assert.equal(r2.choose, "one"); assert.equal(r2.mode, "end"); assert.deepEqual(r2.notFrom, ["curse", "disease"]); assert.equal(r2.who, "target");
+  assert.deepEqual(r2.rank, { spell: true }); assert.deepEqual(r2.mod, { spell: true });
+  const cf = CT.readCounteract(cleansing, { rank: 5 });
+  assert.deepEqual(cf.slugs, ["clumsy", "frightened", "stupefied"]);   /* drained is its price, not its target */
+  assert.deepEqual(cf.afflictions, ["poison"]); assert.deepEqual(cf.notFrom, ["curse"]);
+  assert.deepEqual(CT.readCounteract(symphony, { rank: 5 }).mod, { skills: ["performance"] });
+  assert.deepEqual(CT.readCounteract(ecto, { rank: 5 }).traits, ["emotion", "possession"]);
+  const dm = CT.readCounteract("<p>Attempt a counteract check against the target.</p>", { slug: "dispel-magic" });
+  assert.equal(dm.any, "spell"); assert.equal(CT.readCounteract("<p>You heal 10 Hit Points.</p>"), null);
+});
+t("counteract: what feats and items read", () => {
+  const tc = CT.readCounteract(treatCondition, { kind: "feat" });
+  assert.deepEqual(tc.slugs, ["clumsy", "enfeebled", "sickened"]); assert.equal(tc.mode, "reduce"); assert.deepEqual(tc.reduce, { 3: 2, 2: 1 }); assert.equal(tc.critRaise, true);
+  assert.deepEqual(tc.mod, { skills: ["medicine"] }); assert.deepEqual(tc.rank, { half: true }); assert.equal(tc.who, "target");
+  const sr = CT.readCounteract(serum, { kind: "consumable" });
+  assert.equal(sr.choose, "each"); assert.deepEqual(sr.rank, { fixed: 2 }); assert.deepEqual(sr.mod, { fixed: 8 }); assert.equal(sr.who, "self");
+  const pa = CT.readCounteract(panacea, { kind: "consumable" });
+  assert.deepEqual(pa.slugs, ["blinded", "deafened"]); assert.equal(pa.onlyFrom, "spell"); assert.deepEqual(pa.afflictions, ["curse", "disease"]); assert.deepEqual(pa.rank, { fixed: 7 }); assert.deepEqual(pa.mod, { fixed: 20 });
+  const fw = CT.readCounteract(fuWater, { kind: "consumable" });
+  assert.deepEqual(fw.slugs, ["confused", "fascinated", "frightened", "stupefied"]); assert.deepEqual(fw.rank, { fixed: 3 }); assert.equal(fw.choose, "one");
+  const an = CT.readCounteract(annul, { kind: "feat" });
+  assert.deepEqual(an.mod, { skills: ["legal-lore", "religion"] }); assert.deepEqual(an.rank, { half: true });
+  assert.equal(CT.myRank(tc, { level: 7 }), 4); assert.equal(CT.myRank(sr, {}), 2); assert.equal(CT.myRank(CT.readCounteract(soundBody, { rank: 4 }), { castRank: 4 }), 4);
+});
+t("counteract: what reaches what, and each outcome", () => {
+  const r = CT.readCounteract(soundBody, { rank: 2 });
+  assert.equal(CT.reaches(r, { slugs: ["sickened"], traits: [] }), true);
+  assert.equal(CT.reaches(r, { slugs: ["sickened"], kind: "affliction", afflictionTraits: ["disease"] }), false);   /* not a disease's */
+  assert.equal(CT.reaches(r, { slugs: ["frightened"] }), false);
+  const pa = CT.readCounteract(panacea, { kind: "consumable" });
+  assert.equal(CT.reaches(pa, { slugs: ["blinded"], spell: false }), false); assert.equal(CT.reaches(pa, { slugs: ["blinded"], spell: true }), true);
+  assert.equal(CT.reaches(pa, { slugs: [], kind: "affliction", afflictionTraits: ["disease"] }), true);
+  assert.equal(CT.reaches(CT.readCounteract(ecto, { rank: 5 }), { slugs: ["frightened"], traits: ["emotion", "fear"] }), true);
+  const dm = CT.readCounteract("", { slug: "dispel-magic" });
+  assert.equal(CT.reaches(dm, { slugs: [], spell: true }), true); assert.equal(CT.reaches(dm, { slugs: ["slowed"], spell: false }), false);
+  const opt = { known: true, dc: 20, rank: 3 };
+  assert.deepEqual(CT.outcomeFor(opt, { total: 22, die: 12 }, r, 2), { state: "counteracted", degree: 2 });
+  assert.deepEqual(CT.outcomeFor({ ...opt, rank: 5 }, { total: 22, die: 12 }, r, 2), { state: "suppressed", degree: 2 });
+  assert.deepEqual(CT.outcomeFor({ ...opt, rank: 6 }, { total: 22, die: 12 }, r, 2), { state: "failed", degree: 2 });
+  assert.equal(CT.outcomeFor({ known: false }, { total: 22 }, r, 2).state, "gm");
+  const tc = CT.readCounteract(treatCondition, { kind: "feat" });
+  assert.deepEqual(CT.outcomeFor(opt, { total: 31, die: 15 }, tc, 3), { state: "reduced", degree: 3, by: 2 });
+  assert.deepEqual(CT.outcomeFor(opt, { total: 5, die: 3 }, tc, 3), { state: "raised", degree: 0, by: 1 });
+});
+t("counteract: card words, players never see a DC", () => {
+  const rec = { source: "Sound Body", targetName: "Ann", state: "done", roll: { total: 22 }, mine: 2, rows: [{ state: "counteracted", name: "Ann", label: "Sickened 2", dc: 20, rank: 1, degree: 2 },
+    { state: "gm", name: "Ann", label: "Dazzled", dc: null }, { state: "suppressed", name: "Ann", label: "Blinded", until: "Bo", dc: 25, rank: 4, degree: 2 }] };
+  const gm = CT.counterWords(rec, { gm: true }).join(" "), pl = CT.counterWords(rec).join(" ");
+  assert.match(gm, /DC 20, rank 1, success/); assert.doesNotMatch(pl, /DC/); assert.match(pl, /Sickened 2 on Ann: counteracted/); assert.match(pl, /suppressed until the start of Bo's next turn/);
+  assert.match(gm, /its DC isn't known/); assert.match(pl, /Dazzled on Ann: the GM's call/);
+});
+t("Interact to end and assisted recovery", () => {
+  const flash = `<p>The creature is ${C("Blinded")} for 1 round and Dazzled for 1 minute. The creature can spend an Interact action rubbing its eyes to end the Blinded condition.</p>`;
+  assert.deepEqual(HP.readInteract(flash), [{ slug: "blinded", n: 1, to: 0, by: null, endsSpell: false }]);
+  const briny = "The creature can spend an Interact action to rub its eyes and end the blinded condition, but not the dazzled condition.";
+  assert.deepEqual(HP.readInteract(briny).map(x => x.slug), ["blinded"]);
+  assert.deepEqual(HP.readInteract("If the creature moves to outside area, they can spend 1 action to rub their eyes, removing the dazzled condition."), []);
+  assert.equal(HP.readInteract("The target can Interact to scrape the coral growths from its body, decreasing the clumsy condition to 0 and ending the spell.")[0].endsSpell, true);
+  assert.equal(HP.interactLabel({ slug: "blinded", n: 1 }), "Interact: end blinded"); assert.equal(HP.interactLabel({ slug: "blinded", n: 3 }, 1), "Interact (2 of 3): end blinded");
+  assert.equal(HP.assistDC(true), 10); assert.equal(HP.assistDC(false), 15); assert.equal(HP.flatPassed(10, 10), true); assert.equal(HP.flatPassed(9, 10), false);
+  assert.equal(HP.firstAidKind(["action:administer-first-aid", "action:administer-first-aid:stop-bleeding"]), "stop-bleeding"); assert.equal(HP.firstAidKind(["action:treat-wounds"]), null);
+  assert.match(HP.helpWords({ rows: [{ state: "stopped", name: "Ann", what: "Bleed", die: 12, dc: 10 }] }).join(" "), /Bleed stops/);
+  assert.deepEqual(HP.helpWords({ rows: [{ state: "gm", name: "Ann", why: "x", hidden: true }] }), []);
+});
+
 console.log(`unit: ${n} groups passed`);
