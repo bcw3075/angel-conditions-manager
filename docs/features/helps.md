@@ -28,6 +28,7 @@ Help from others and the creature's own hands: Administer First Aid's results, e
 - (hp-6) {live} With the setting off nothing happens.
 
 ## Traps
+- A damage roll typed `[bleed]` alone is persistent by its type in PF2e: `applyDamage` puts on a new persistent bleed instead of dealing it. Deal a bleed at once as `(formula)[persistent,bleed]` with `{ evaluatePersistent: true }` (PF2e's own turn-end roll; found live in 0.13.2).
 - PF2e's Treat Wounds card has no target in its context (foundry-traps): first aid's patient falls back to the roller's targets, stamped when the card is made.
 
 ## Open items

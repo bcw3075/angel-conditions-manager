@@ -83,7 +83,10 @@ async function stopBleeding(actor, bleed, degree, { name, hidden }) {
   if (degree >= 2) return assisted(actor, bleed, 10, { name, hidden, why: "Administer First Aid" });
   if (degree === 0) {
     const formula = bleed.system?.persistent?.formula ?? "1";
-    const roll = await new (CONFIG.Dice.rolls.find(r => r.name === "DamageRoll") ?? Roll)(`(${formula})[bleed]`).evaluate();
+    /* 0.13.2 live test: a plain "[bleed]" roll is persistent by its type, so applyDamage made a second bleed instead of dealing it;
+       PF2e's own turn-end roll is "[persistent,bleed]" evaluated with evaluatePersistent (its ConditionPF2e prepare) */
+    const DR = CONFIG.Dice.rolls.find(r => r.name === "DamageRoll") ?? Roll;
+    const roll = await new DR(`(${formula})[persistent,bleed]`, {}, { evaluatePersistent: true }).evaluate();
     /* PF2e's applyDamage posts its own damage-taken card, with its own Undo */
     await actor.applyDamage({ damage: roll, token: tokenOf(actor)?.document ?? tokenOf(actor), item: bleed, rollOptions: new Set(actor.getSelfRollOptions?.() ?? []) });
     return { rows: [{ state: "bled", name, what: bleed.name, hidden, amount: roll.total }] };
