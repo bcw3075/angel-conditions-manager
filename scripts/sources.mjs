@@ -26,7 +26,8 @@ export const runningAlive = (actor, key) => { const r = runningOf(actor).find(x 
 /** The turn a spell is cast in, when its caster is in a running encounter: { combat, round, who } (0.13.2: a sustained spell cast
     this turn lasts until the end of the next). */
 export function castTurn(caster) {
-  const combat = game.combats?.find(c => c.started && c.combatants.some(x => x.actor === caster || x.actor?.uuid === caster?.uuid)) ?? null;
+  const has = c => !!c?.started && c.combatants.some(x => x.actor === caster || x.actor?.uuid === caster?.uuid);
+  const combat = has(game.combat) ? game.combat : game.combats?.find(has) ?? null;   /* live test 1: the viewed fight first, when a creature is in two */
   const who = combat?.combatants.find(x => x.actor === caster || x.actor?.uuid === caster?.uuid) ?? null;
   /* review E2: a cast outside the caster's own turn (a reaction) must be Sustained on its next turn */
   return combat && who ? { combat: combat.id, round: combat.round, who: who.id, own: combat.combatant?.id === who.id } : null;
