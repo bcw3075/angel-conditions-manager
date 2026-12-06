@@ -23,7 +23,7 @@ Help from others and the creature's own hands: Administer First Aid's results, e
 - (hp-1) {unit} `readInteract` (Dazzling Flash, Briny Bolt's "but not the dazzled", Mushroom Patch's condition left out, Coral Scourge), `interactLabel`, `assistDC`, `flatPassed`, `firstAidKind`, `helpWords`.
 - (hp-2) {live} {player} Test Player Administers First Aid (stabilize) to a dying ally: success stabilizes it with the dying card; critical failure raises dying.
 - (hp-3) {live} Stop Bleeding on a creature with persistent bleed: success rolls an assisted flat check at DC 10; with no DC known the GM's buttons show.
-- (hp-4) {live} {player} A persistent damage card's help buttons: Test Player presses Fitting help, a DC 10 flat check is rolled; the buttons go for the rest of the round; the GM's Undo puts the condition back.
+- (hp-4) {live} {player} A persistent damage card's help buttons: Test Player presses Help (DC 15) and the GM sees Fitting help (DC 10) too (review B6: whether help is fitting is the GM's call); a flat check is rolled; the buttons go for the rest of the round; the GM's Undo puts the condition back.
 - (hp-5) {live} {player} Dazzling Flash fails on a creature Test Player owns: its save row shows "Interact: end blinded" to Test Player; pressing it ends the blinded copy only (dazzled stays); the GM's Undo.
 - (hp-6) {live} With the setting off nothing happens.
 
@@ -31,5 +31,7 @@ Help from others and the creature's own hands: Administer First Aid's results, e
 - PF2e's Treat Wounds card has no target in its context (foundry-traps): first aid's patient falls back to the roller's targets, stamped when the card is made.
 
 ## Open items
+- Interact buttons: of PF2e's spell results with an Interact sentence, only Dazzling Flash's failure is read whole (2026-12-06 sweep); the others (Slime Spit, Briny Bolt, Scouring Sand, Coral Scourge, Unending Tears, Vampiric Maiden, Temporary Possession) stay the GM's, because their condition is named only in the Interact sentence or the result has more the module can't place.
+- PF2e's Administer First Aid card has no DC: stabilize uses the rules' DC (5 + recovery DC 10 + dying); stop bleeding uses the bleed's remembered DC, else the GM's buttons.
 - The Interact button lives on the save card only; once that card has scrolled away, the GM takes the condition off on the sheet.
 - Coral Scourge's "and ending the spell" ends the condition only.
