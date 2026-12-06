@@ -1204,7 +1204,8 @@ t("0.13.2: a sustained spell's results take its longest duration, marked sustain
   assert.match(spellSaveWords([{ state: "on", name: "Ogre", cond: "slowed", value: 1, duration: r[1].conds[1].duration }]).join(" "), /Slowed 1 while the spell is Sustained \(up to 1 minute\)\./);
   const up = readResults(puppet, { durationText: "up to 1 minute", sustained: true });
   assert.equal(up[1].conds[0].duration.value, 1);
-  assert.equal(readResults(puppet, { durationText: "", sustained: true })[1].gm, true);   /* no duration to read: the GM's, as before */
+  assert.equal(readResults(puppet, { durationText: "", sustained: true })[1].gm, true);
+  assert.equal(readResults(puppet, { durationText: "1 minute", sustained: true, sustainEnds: false })[1].gm, true);   /* live test: the setting off keeps them the GM's */   /* no duration to read: the GM's, as before */
 });
 
 console.log(`unit: ${n} groups passed`);

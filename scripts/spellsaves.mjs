@@ -39,7 +39,7 @@ export async function onSpellSave(saver, save, message, slot) {
   /* cm-1: a card the Runner made, or a monster the Runner plays, is the Runner's */
   if (ownedElsewhere(message) || runnerPlays(casterToken)) return null;
   const html = localized(spell.description ?? spell.system?.description?.value);
-  const results = readResults(html, { durationText: spell.system?.duration?.value ?? "", sustained: !!spell.system?.duration?.sustained && spellEndsOn() });   /* review E6: with nothing to end them early, a sustained spell's results stay the GM's */
+  const results = readResults(html, { durationText: spell.system?.duration?.value ?? "", sustained: !!spell.system?.duration?.sustained, sustainEnds: spellEndsOn() });   /* review E6: with nothing to end them early, a sustained spell's results stay the GM's (live test: as sustained, not as a plain 1 minute) */
   const texts = degreeTexts(html);
   /* a reroll (Toolbelt rewrites the row; PF2e makes a new save card): what the first result put on comes off first */
   const last = actor.flags?.[ID]?.lastSpellSave ?? null;

@@ -130,10 +130,10 @@ export function readResult(words, { base = null, spellDur = null } = {}) {
 }
 
 /** Every degree of a spell read: { 3: readResult, 2: ..., 1: ..., 0: ... }. "As failure, but" reads the failure first. */
-export function readResults(html, { durationText = "", sustained = false } = {}) {
+export function readResults(html, { durationText = "", sustained = false, sustainEnds = true } = {}) {
   /* 0.13.2 (D8): a sustained spell's own duration is its longest ("1 minute"), marked sustained: the copy carries the cast's running
      key and ends with the spell when it isn't Sustained or is Dismissed (spellend.mjs) */
-  const max = sustained ? spellDuration(String(durationText ?? "").replace(/^\s*up to\s+/i, ""), false) : null;
+  const max = sustained && sustainEnds ? spellDuration(String(durationText ?? "").replace(/^\s*up to\s+/i, ""), false) : null;
   const texts = degreeTexts(html), spellDur = sustained ? (max ? { ...max, sustained: true } : null) : spellDuration(durationText, false), out = {};
   const order = [1, 2, 3, 0];
   for (const d of order) if (texts[d] != null) {
