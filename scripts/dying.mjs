@@ -380,6 +380,22 @@ export async function recoveryTurn(combatant) {
   return { card: m?.id ?? null };
 }
 
+
+/** A creature's own critical failure on the save its damage came from, when PF2e Toolbelt's Target Helper applied the damage from its
+    save row (0.13.2, u-8: Toolbelt applies a row with the damage card's own roll options, which hold no target's save result, so
+    `check:outcome:critical-failure` never reaches the damage-taken card). Read from the newest card for that item whose Toolbelt
+    save row for this token says critical failure, within the last 30 cards. */
+function ownCritFail(message) {
+  const origin = message.flags?.pf2e?.origin?.uuid ?? null, tokenId = message.speaker?.token ?? null; if (!origin || !tokenId) return false;
+  for (const m of game.messages.contents.slice(-30).reverse()) {
+    if (m.id === message.id) continue;
+    const th = m.flags?.["pf2e-toolbelt"]?.targetHelper; if (!th?.saveVariants) continue;
+    if ((th.item ?? m.flags?.pf2e?.origin?.uuid ?? null) !== origin) continue;
+    for (const sv of Object.values(th.saveVariants)) { const row = sv?.saves?.[tokenId]; if (row) return row.success === "criticalFailure"; }
+  }
+  return false;
+}
+
 /** A damage-taken card (PF2e's applyDamage): knocked out, hurt while dying, or back up. Once a card. */
 export async function damageTaken(message, hpAt = null) {
   if (!isActiveGM() || !on() || message.flags?.[ID]?.dyingApplied) return null;
@@ -406,6 +422,7 @@ export async function damageTaken(message, hpAt = null) {
   }
   const was = change != null ? now + change : now;
   const facts = { ...hitFacts(ctx.options), instant: kind === "instant" ? "PF2e's instant death" : null, origin: message.flags?.pf2e?.origin?.actor ?? null };
+  if (!facts.crit && ownCritFail(message)) facts.crit = true;   /* 0.13.2 (u-8): a basic save's critical failure applied from Toolbelt's row */
   /* 0.9.0 (cm-7): any other creature dies at 0 HP, or is knocked out by a nonlethal blow */
   if (!usesDying(actor)) {
     if (!actor.isOfType?.("creature")) return null;

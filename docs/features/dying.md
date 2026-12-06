@@ -50,6 +50,7 @@ Dying, wounded and unconscious by the rules: knocked out at 0 HP, damage while d
 - (dy-12) {unit} The pure logic: who goes dying, hit facts, damage card words, knock-out, hurt, recovery, feats, initiative, held items, card words, the Workbench settings list.
 
 ## Traps
+- **Toolbelt's save rows don't pass the target's save result** (read 2026-12-06 in PF2e Toolbelt 3.62.0's `applyDamageFromMessage` and PF2e's `ActorPF2e#applyDamage`): a row applies the damage with the damage card's own roll options, and PF2e writes exactly those on the damage-taken card, so `check:outcome:critical-failure` is never there for a creature that critically failed its basic save. Since 0.13.2 `ownCritFail` reads the row from the card instead (dying 2, as the rules say).
 - PF2e's `applyDamage` writes `damageTaken` into its update's options, but so does PF2e's own `preUpdate` for any HP change: `finePowder` is the key only `applyDamage` sets (read in 8.7.2's code, seen live).
 - At 0 HP more damage changes no HP, so no actor update and no `appliedDamage` record: the damage-taken card's words are all that says it hit.
 - PF2e's dying condition grants unconscious (locked), and unconscious grants blinded, off-guard and prone: taking dying off takes that unconscious with it, so a character left at 0 HP gets unconscious again by hand. The prone stays after unconscious goes: the knock-out's Undo takes it off when it wasn't prone before.
@@ -57,7 +58,6 @@ Dying, wounded and unconscious by the rules: knocked out at 0 HP, damage while d
 - With PF2e's `automation.actorsDeadAtZero` at "both" (PF2 Test), PF2e itself takes the defeated mark off when HP rises above 0: a dead character healed keeps dying at its limit (this module leaves it), but its defeated mark goes by PF2e's rule.
 
 ## Open items
-- A creature's own critical failure on a save, when Toolbelt's Target Helper applies the damage: whether `check:outcome:critical-failure` reaches the damage-taken card's options (unverified).
 - Heroic Recovery isn't detected (the GM's Undo of the wounded).
 - A GM-owned dying character's recovery check is rolled in the default roll mode, even when its token is hidden (PF2e's `rollRecovery` takes only an event).
 - An unlinked character token's HP edit on the sheet (whether `preUpdateActor` fires for a synthetic actor): the damage-taken path covers damage either way.
