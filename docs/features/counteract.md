@@ -42,4 +42,5 @@ Counteract: a spell, feat, action or item that counteracts conditions finds each
 ## Open items
 - A condition whose source can't be sized (hand-placed, a feat's effect with no DC) is the GM's; cm-11 may change that.
 - Ectoplasmic Expulsion's +2 to Will saves after a failure, Symphony's day of immunity after a failure, Fu Water's sickened 1 and Cleansing Flames' drained price are the GM's (named on no line yet).
+- Not built yet (handoff 3's share of audit row D8): a spell's conditions ending when the spell itself ends (a sustained spell not sustained, a dismissed spell). Each timed copy keeps the cast's running key for it (`running` on the timed flag); the ending itself is owed to the next release.
 - Counteracting one creature's share of a spell ends it on that creature only; whether a dispelled area spell ends for everyone is the GM's call.
