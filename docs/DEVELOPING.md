@@ -38,6 +38,7 @@ The build protocol of `bcw3075/foundry-mod-tools`: `guide start`, guide --diff, 
 | restoration | `docs/features/restoration.md` | scripts/relief.mjs, scripts/relieflogic.mjs | 8 |
 | smite | `docs/features/smite.md` | scripts/smite.mjs, scripts/smitelogic.mjs | 5 |
 | sources | `docs/features/sources.md` | scripts/sources.mjs, scripts/sourcelogic.mjs | 6 |
+| spell-ending | `docs/features/spell-ending.md` | scripts/spellend.mjs, scripts/spellendlogic.mjs | 6 |
 | spell-saves | `docs/features/spell-saves.md` | scripts/spellsaves.mjs, scripts/spellsavelogic.mjs | 8 |
 | timers | `docs/features/timers.md` | scripts/timers.mjs, scripts/timerlogic.mjs | 10 |
 | turns | `docs/features/turns.md` | scripts/turns.mjs, scripts/turnlogic.mjs, scripts/takeover.mjs | 10 |

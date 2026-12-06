@@ -131,7 +131,10 @@ export function readResult(words, { base = null, spellDur = null } = {}) {
 
 /** Every degree of a spell read: { 3: readResult, 2: ..., 1: ..., 0: ... }. "As failure, but" reads the failure first. */
 export function readResults(html, { durationText = "", sustained = false } = {}) {
-  const texts = degreeTexts(html), spellDur = spellDuration(durationText, sustained), out = {};
+  /* 0.13.2 (D8): a sustained spell's own duration is its longest ("1 minute"), marked sustained: the copy carries the cast's running
+     key and ends with the spell when it isn't Sustained or is Dismissed (spellend.mjs) */
+  const max = sustained ? spellDuration(String(durationText ?? "").replace(/^\s*up to\s+/i, ""), false) : null;
+  const texts = degreeTexts(html), spellDur = sustained ? (max ? { ...max, sustained: true } : null) : spellDuration(durationText, false), out = {};
   const order = [1, 2, 3, 0];
   for (const d of order) if (texts[d] != null) {
     const ref = /^As (?:a )?(critical failure|failure|critical success|success)\b/i.exec(texts[d]);
@@ -147,7 +150,7 @@ export function readResults(html, { durationText = "", sustained = false } = {})
 export function spellSaveWords(rows, { undone = false, gm = true } = {}) {
   const out = [];
   const label = r => `${r.cond.charAt(0).toUpperCase()}${r.cond.slice(1).replace(/-/g, " ")}${r.value ? ` ${r.value}` : ""}`;
-  const when = d => !d ? "" : d.unit === "unlimited" ? " until removed" : d.value === 0 ? " until the end of the turn"
+  const when = d => !d ? "" : d.unit === "unlimited" ? " until removed" : d.sustained ? ` while the spell is Sustained (up to ${d.value} ${d.value === 1 ? d.unit.replace(/s$/, "") : d.unit})` : d.value === 0 ? " until the end of the turn"
     : ` for ${d.value} ${d.value === 1 ? d.unit.replace(/s$/, "") : d.unit}${d.expiry === "turn-end" ? " (to a turn's end)" : ""}`;
   for (const r of rows ?? []) {
     if (r.state === "on") out.push(`${r.name}: ${label(r)}${when(r.duration)}.`);

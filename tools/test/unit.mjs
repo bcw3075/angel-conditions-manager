@@ -1151,4 +1151,56 @@ t("test build 1: an Interact sentence leaves the result readable; a spell's plai
   assert.equal(r.gm, false); assert.deepEqual(r.conds.map(c => c.slug), ["blinded", "dazzled"]); assert.equal(r.interact, true);
 });
 
+import * as SE from "../../scripts/spellendlogic.mjs";
+t("0.13.2: Sustain and Dismiss cards are known by item, source or title", () => {
+  assert.equal(SE.actionCardKind({ slug: "sustain" }), "sustain");
+  assert.equal(SE.actionCardKind({ origin: "Compendium.pf2e.actionspf2e.Item.AjLSHZSWQ90exdLo" }), "dismiss");
+  assert.equal(SE.actionCardKind({ source: "Compendium.pf2e.actionspf2e.Item.3f5DMFu8fPiqHpRg" }), "sustain");
+  assert.equal(SE.actionCardKind({ flavor: '<h4 class="action"><strong>Sustain</strong></h4>' }), "sustain");
+  assert.equal(SE.actionCardKind({ flavor: '<h4 class="action"><strong>Dismiss</strong> <span class="action-glyph">1</span></h4>' }), "dismiss");
+  assert.equal(SE.actionCardKind({ flavor: '<h4 class="action"><strong>Sustain an Effect</strong></h4>' }), null);
+  assert.equal(SE.actionCardKind({ slug: "stride" }), null); assert.equal(SE.actionCardKind(), null);
+});
+t("0.13.2: the ended turn's round, and judging a sustained spell", () => {
+  assert.equal(SE.endedRound({ round: 3, previous: { round: 2, combatantId: "a" } }, "a"), 2);
+  assert.equal(SE.endedRound({ round: 3, previous: { round: 3, combatantId: "b" } }, "a"), 3);
+  const turn = { combat: "c", round: 2, who: "w" };
+  assert.equal(SE.judgeSustain({ sustained: false }, turn), "skip");
+  assert.equal(SE.judgeSustain({ sustained: true, cast: { combat: "c", round: 2, who: "w" } }, turn), "cast");
+  assert.equal(SE.judgeSustain({ sustained: true, cast: { combat: "c", round: 1, who: "w" } }, turn), "ends");
+  assert.equal(SE.judgeSustain({ sustained: true, cast: { combat: "c", round: 1, who: "w" }, kept: { combat: "c", round: 2 } }, turn), "kept");
+  assert.equal(SE.judgeSustain({ sustained: true, cast: null, kept: { combat: "x", round: 2 } }, turn), "ends");   /* another fight's Sustain */
+  assert.equal(SE.judgeSustain({ sustained: true, cast: null }, turn), "ends");   /* cast before the fight: Sustain on the first turn */
+  assert.equal(SE.offerSustain({ sustained: true, cast: { combat: "c", round: 2, who: "w" } }, turn), false);
+  assert.equal(SE.offerSustain({ sustained: true, cast: { combat: "c", round: 1, who: "w" } }, turn), true);
+  assert.equal(SE.offerSustain({ sustained: true, kept: { combat: "c", round: 2 } }, turn), false);
+  assert.equal(SE.offerSustain({ sustained: false }, turn), false);
+});
+t("0.13.2: which spell a Sustain or Dismiss means, and the words", () => {
+  const a = { key: "a", name: "Slow", sustained: false }, b = { key: "b", name: "Puppet Strings", sustained: true }, c = { key: "c", name: "Hypnotize", sustained: true };
+  assert.deepEqual(SE.meant("sustain", [a, b]), { pick: "b", choices: [] });
+  assert.deepEqual(SE.meant("dismiss", [a, b]).choices.map(x => x.key), ["a", "b"]);
+  assert.deepEqual(SE.meant("sustain", [a]), { pick: null, choices: [] });
+  assert.equal(SE.meant("sustain", [b, c]).pick, null);
+  const rec = { spell: "Puppet Strings", why: "not-sustained", ended: [{ label: "Clumsy 1", name: "Ogre Boss" }, { label: "Slowed 1", name: "Ogre Boss" }], holds: 1 };
+  const gm = SE.endWords(rec, { gm: true }).join(" "), pl = SE.endWords(rec).join(" ");
+  assert.match(gm, /Puppet Strings wasn't Sustained this turn, so it ends: Clumsy 1 on Ogre Boss, Slowed 1 on Ogre Boss end with it\./); assert.match(gm, /A hold tied to it no longer counts/);
+  assert.doesNotMatch(pl, /Ogre/); assert.doesNotMatch(pl, /hold/);
+  assert.match(SE.endWords({ ...rec, why: "dismissed", undone: true }).join(" "), /was Dismissed.*\(Undone by the GM\.\)/);
+  assert.match(SE.sustainWords([{ key: "b", name: "Puppet Strings", state: "ask", tied: [{ label: "Slowed 1", name: "Ogre Boss" }] }], { caster: "Ann" }).join(" "), /^Ann: Sustain Puppet Strings this turn, or it ends at the end of the turn \(Slowed 1 hangs on it\)\.$/);
+  assert.match(SE.sustainWords([{ key: "b", name: "Puppet Strings", state: "kept" }]).join(" "), /is Sustained this turn/);
+  assert.match(SE.pickWords("dismiss", [{ name: "Slow" }, { name: "Fear" }]).join(" "), /Which spell is Dismissed\? Slow, Fear\./);
+  assert.equal(SE.sustainingSlug("puppet-strings"), "sustaining-effect-puppet-strings"); assert.equal(SE.sustainingSlug(null), null);
+});
+t("0.13.2: a sustained spell's results take its longest duration, marked sustained", () => {
+  const puppet = `<p>The target must attempt a Reflex save.</p><p><strong>Critical Success</strong> The target is unaffected.</p><p><strong>Success</strong> The target is @UUID[Compendium.pf2e.conditionitems.Item.Clumsy]{Clumsy 1} until the end of its next turn.</p><p><strong>Failure</strong> The target is clumsy 1 and @UUID[Compendium.pf2e.conditionitems.Item.Slowed]{Slowed 1}.</p>`;
+  const r = readResults(puppet, { durationText: "1 minute", sustained: true });
+  assert.deepEqual(r[1].conds.map(c => [c.slug, c.duration?.value, c.duration?.unit, !!c.duration?.sustained]), [["clumsy", 1, "minutes", true], ["slowed", 1, "minutes", true]]);
+  assert.equal(r[2].conds[0].duration.sustained ?? false, false);   /* its own phrase: not the spell's */
+  assert.match(spellSaveWords([{ state: "on", name: "Ogre", cond: "slowed", value: 1, duration: r[1].conds[1].duration }]).join(" "), /Slowed 1 while the spell is Sustained \(up to 1 minute\)\./);
+  const up = readResults(puppet, { durationText: "up to 1 minute", sustained: true });
+  assert.equal(up[1].conds[0].duration.value, 1);
+  assert.equal(readResults(puppet, { durationText: "", sustained: true })[1].gm, true);   /* no duration to read: the GM's, as before */
+});
+
 console.log(`unit: ${n} groups passed`);

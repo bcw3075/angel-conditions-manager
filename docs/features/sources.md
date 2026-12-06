@@ -34,11 +34,13 @@ Users: turns (frightened's turn-end drop), dcs (Retch, a new save), restoration 
 - (src-5) {live} An effect whose text says "can't reduce ... below 1 for 1 hour" put on a creature: a hold is made on it; advancing the world clock an hour ends it. Fungal Rot's effect, whose hold sits in its "Severe Backlash" paragraph, makes none.
 - (src-6) {live} With the setting off, no hold is made by any path and none counts.
 
+- **Every real cast is a running spell** (0.13.2): `recordRunning` is called for every real cast card that isn't another module's (main.mjs, first in the queue), with the turn it was cast in (`castTurn`) and `kept: null`; a second call for the same card answers the first record. `spell-ending.md` ends what hangs on it.
+
 ## Traps
 - A hold made just before its condition would be dropped at once as "condition gone": `holdStands` waits 3 seconds of real time first (world time may not move out of combat).
 - `readHolds` must read ties from the whole sentence: "while they remain in the area" can come before or after the "can't reduce" clause.
 
 ## Open items
 - Out of combat the world clock doesn't move, so a 1-round spell stays running (and a hold tied to it stands) until the clock moves or a fight's rounds pass; the area tie still ends it when the creature leaves.
-- Counteract, and conditions ending with their spell, are 0.13.1.
+- Counteract was built in 0.13.1 (`counteract.md`); conditions ending with their spell in 0.13.2 (`spell-ending.md`).
 - An equipment activation (Fearless Sash, Vambrace) posts the same card as showing it in chat: left to the GM.

@@ -15,6 +15,7 @@ The module itself: its settings, its hooks (who acts where), the API other modul
 - **Hand-overs** (0.11.0, cm-7): a card stamped `handled` stays the other module's, except for the one job its `flags.angel-conditions-manager.handOver` names: "retch" (`dcs.md`), "escape" (`maneuvers.md`) or "poison" (`afflictions.md`). `handedOver(message, job)` in `effect.mjs` is the one test.
 - **The name** (cm-3, Rhea 2026-11-28): "Conditions Manager"; the id `angel-conditions-manager` (no Foundry package by that id, checked on foundryvtt.com 2026-11-28).
 
+- **A setting** (0.13.2): "End a spell's conditions when the spell ends" (spellEnds, on by default); the API gains `spellTies(caster, key)`, `runningWithTies(caster)`, `endSpell(caster, key, why)`, `markKept(caster, key)` and `undoSpellEnd(cardId)` (`spell-ending.md`). Every real cast is recorded as a running spell as its card posts (`sources.md`).
 - **Two settings** (0.13.1): "Counteract conditions with spells, feats and items" (counteract) and "First aid, help with persistent damage, and Interact to end" (helps), both on by default; the API gains their test entry points. Administer First Aid checks keep the roller's targets (preCreate), as Treat Wounds does.
 
 ## How it works
