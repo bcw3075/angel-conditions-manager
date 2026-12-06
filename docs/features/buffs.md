@@ -55,4 +55,5 @@ Bard Helper's gaps (`bardgaps.mjs`, `bardgaplogic.mjs`): `bardCardKind` knows Ba
 ## Open items
 - Line of effect is checked only when the GM's page has the cast's scene drawn (walls are canvas objects); otherwise distance alone.
 - Elevation is not counted in an emanation's reach.
+- Hex and gridless scenes: an emanation's reach uses square-grid counting.
 - Bard Helper's gaps: In Tune (a song from an ally's space) is measured from the bard's own token; single-target songs (Uplifting Overture, Allegro) are the player's pick and never filled.

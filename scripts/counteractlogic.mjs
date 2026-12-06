@@ -59,7 +59,7 @@ const withoutDegrees = s => String(s).replace(/<p>\s*<strong>\s*(?:Critical Succ
 export const sentencesOf = s => plainText(s).replace(/[’‘]/g, "'").split(/(?<=[.!?])\s+(?=[A-Z@])/).map(x => x.trim()).filter(Boolean);
 /* what a sentence names only as an aside or a price: "(for instance, the enfeebled condition a holy character gains...)", Cleansing
    Flames' "becoming drained 1", Fu Water's "You're then sickened 1" */
-const scrub = s => String(s).replace(/\([^)]*\)/g, " ").replace(/\b(?:becoming|you're then|you are then|is then|then becomes?)\s+[a-z]+(?:\s+\d+)?/gi, " ");
+const scrub = s => String(s).replace(/\b(?:can't|cannot|doesn't|does not|isn't able to)\s+(?:counteract|treat|remove|suppress)[^.;]*/gi, " ").replace(/\([^)]*\)/g, " ").replace(/\b(?:becoming|you're then|you are then|is then|then becomes?)\s+[a-z]+(?:\s+\d+)?/gi, " ");
 
 /** What a text counteracts, or null when it counteracts no condition. html: the description; opts: { rank: the cast rank of a spell,
     slug: the item's slug, kind: "spell"|"feat"|"action"|"consumable"|"equipment" }. Answers
@@ -74,20 +74,26 @@ export function readCounteract(html, { rank = null, slug = null, kind = "spell" 
   if (!/counteract/i.test(raw)) return null;
   const { base, heightened } = heightenedParts(raw);
   const body = withoutDegrees(base), sents = sentencesOf(body).map(scrub);
-  const counter = sents.filter(s => /counteract/i.test(s));
+  /* only the user's own attempt counts: not a passive guard ("effects ... must first succeed at a counteract check": Fireproof), nor
+     something the source itself does later ("the curse attempts to counteract any spell": Curse of Lost Time; a poison's, an effect's
+     each round) (sweep over PF2e's packs, 0.13.1) */
+  const counter = sents.filter(s => /counteract/i.test(s) && !/\bmust (?:first )?succeed at a counteract check\b|\b(?:the curse|the poison|this effect|the disease)\b[^.]*\battempts? to counteract\b|\beach round\b[^.]*\bcounteract\b/i.test(s));
+  if (!counter.length) return null;
   /* the conditions: those named in the counteract sentences, else in the sentences around them (Treat Condition names them first) */
   let slugs = conditionsIn(counter.join(" "));
-  const trait = /\beffects? (?:on (?:the target|you) )?(?:with|that has|that have) the ([a-z]+)(?: or ([a-z]+))? traits?\b/i.exec(counter.join(" "));
-  const traits = trait ? [trait[1], trait[2]].filter(Boolean).map(s => s.toLowerCase()) : [];
+  const trait = /\beffects? (?:on (?:the target|you) )?(?:with|that has|that have) the ((?:[a-z]+,? )*?(?:(?:or|and) )?[a-z]+) traits?\b/i.exec(counter.join(" "));
+  const traits = trait ? trait[1].toLowerCase().split(/,\s*|\s+(?:or|and)\s+|\s+/).filter(w => w && !["or", "and"].includes(w)) : [];   /* review A8: "the emotion, fear, or mental trait" */
   if (!slugs.length && !traits.length) slugs = conditionsIn(sents.filter(s => /\b(?:reduce|remove|treat|counteract)\b/i.test(s)).join(" "));
-  for (const h of heightened) if (rank != null && Number(rank) >= h.rank) for (const c of conditionsIn(h.text)) if (!slugs.includes(c)) slugs.push(c);
+  /* review A7: a Heightened entry's added conditions only ("Add drained and slowed to the list"; "As 4th rank, plus add petrified") */
+  for (const h of heightened) if (rank != null && Number(rank) >= h.rank)
+    for (const s of sentencesOf(withoutDegrees(h.text)).map(scrub).filter(x => /\badd\b|counteract/i.test(x))) for (const c of conditionsIn(s.replace(/^.*?\badd\b/i, ""))) if (!slugs.includes(c)) slugs.push(c);
   /* afflictions it counteracts whole: Cleansing Flames' "a single poison", Panacea's "all curses and diseases" */
-  const afflictions = [...counter.join(" ").toLowerCase().matchAll(/counteract (?:a |one |all |each )?(?:single )?(poisons?|curses?|diseases?)(?: and (poisons?|curses?|diseases?))?/g)]
-    .flatMap(m => [m[1], m[2]]).filter(Boolean).map(w => w.replace(/s$/, ""));
+  const afflictions = [...counter.join(" ").toLowerCase().matchAll(/counteract (?:a |one |all |each )?(?:single )?((?:(?:poisons?|curses?|diseases?),? (?:(?:or|and) )?)*(?:poisons?|curses?|diseases?))\b/g)]
+    .flatMap(m => m[1].split(/,\s*|\s+(?:or|and)\s+/)).map(w => w.trim().replace(/s$/, "")).filter(w => ["poison", "curse", "disease"].includes(w));   /* review A8: "a curse, disease, or poison" */
   const poison = afflictions.includes("poison");
   if (!slugs.length && !traits.length && !afflictions.length) return null;
   const all = counter.join(" ").toLowerCase(), whole = plainText(body).toLowerCase();
-  const choose = /\b(?:each|all)\b (?:effects?|curses|conditions|the)/.test(all) || /\bcounteract (?:all|each)\b/.test(all) ? "each" : "one";
+  const choose = /\b(?:each|all)\b (?:effects?|curses|diseases|conditions|the (?:conditions|effects))\b/.test(all) || /\bcounteract (?:all|each)\b/.test(all) ? "each" : "one";
   /* reduce rather than end: Treat Condition's degrees, Moon Radish Soup's "reduces the value ... by 1 (or by 2 on a critical success)" */
   let mode = "end", reduce = null, critRaise = false;
   if (/critical success\s*<\/strong>\s*reduce the condition value by 2/i.test(raw) || /reduces? the value of (?:your|its|the) \w+ condition by 1 \(or by 2 on a critical success\)/i.test(plainText(raw))) {
@@ -96,13 +102,17 @@ export function readCounteract(html, { rank = null, slug = null, kind = "spell" 
   }
   /* the counteract rank */
   let r = null, m;
-  if ((m = new RegExp(`${NTH}-rank counteract|counteract at ${NTH}-rank|counteract rank (?:of|is) (\\d+)|rank of (\\d+) (?:and|for)`, "i").exec(whole))) r = { fixed: Number(m[1] ?? m[2] ?? m[3] ?? m[4]) };
+  if ((m = new RegExp(`${NTH}-rank counteract|counteract at ${NTH}-rank|counteract rank (?:of |is |equal to )?(\\d+)|rank of (\\d+) (?:and|for)`, "i").exec(whole))) r = { fixed: Number(m[1] ?? m[2] ?? m[3] ?? m[4]) };
   else if (/half your level,? rounded up/.test(whole)) r = { half: true };
   else if (/\bthe item's level\b/.test(whole)) r = { item: true };
   else r = kind === "spell" ? { spell: true } : kind === "consumable" || kind === "equipment" ? { item: true } : { half: true };
   /* the counteract modifier */
   let mod = null;
-  const fixed = /\[\[\/r\s*\{?\s*1d20\s*\+\s*(\d+)/i.exec(raw);
+  /* review A9: "(counteract rank 3, counteract modifier +11)" first; an inline d20 roll only when it is the counteract's (its label or the
+     words around it say so, or it is the text's only one) */
+  const stated = /counteract modifier (?:of )?\+(\d+)/i.exec(whole);
+  const rolls = [...raw.matchAll(/\[\[\/r\s*\{?\s*1d20\s*\+\s*(\d+)[^\]]*\]\](?:\{[^}]*\})?/gi)];
+  const fixed = stated ? { 1: stated[1] } : rolls.find(x => /counteract/i.test(x[0]) || /counteract/i.test(raw.slice(Math.max(0, x.index - 80), x.index + x[0].length + 40))) ?? (rolls.length === 1 ? rolls[0] : null);
   if (fixed) mod = { fixed: Number(fixed[1]) };
   else if (/class dc\s*[–—-]\s*10/i.test(whole)) mod = { classDC: true };
   else if ((m = /(?:use|using) your (?:choice of your )?([a-z]+(?: lore)?)(?: or ([a-z]+(?: lore)?))? modifier as your counteract modifier/i.exec(whole))) mod = { skills: [m[1], m[2]].filter(Boolean).map(skillSlug) };
@@ -114,7 +124,7 @@ export function readCounteract(html, { rank = null, slug = null, kind = "spell" 
   if (/can't (?:counteract|treat)[^.]*\bdiseases?\b/.test(whole)) notFrom.push("disease");
   const onlyFrom = /conditions? from spells\b/.test(all) ? "spell" : null;
   const onlyCondition = /remove only the [a-z ,]+conditions?, not any other part of the effect/.test(whole);
-  const who = kind === "spell" ? (/\bthe target\b/.test(whole) ? "target" : "self") : /\b(?:an? (?:adjacent )?creature|the target|an ally|the chosen ally|the drinker)\b/.test(whole) && !/\b(?:on you|affecting you|within yourself|the imbiber's choice|on yourself or)\b/.test(whole) ? "target" : "self";
+  const who = kind === "spell" ? (/\b(?:the |each |a )?targets?\b|\ba (?:willing )?creature\b|\ban ally\b|\bcreature you touch\b/.test(whole) ? "target" : "self") : /\b(?:an? (?:adjacent )?creature|the target|an ally|the chosen ally|the drinker)\b/.test(whole) && !/\b(?:on you|affecting you|within yourself|the imbiber's choice|on yourself or)\b/.test(whole) ? "target" : "self";
   return { slugs, any: null, choose, mode, reduce, critRaise, rank: r, mod, suppress: /instead suppress the effect until the beginning of your next turn/.test(whole),
     notFrom, onlyFrom, traits, poison, afflictions: [...new Set(afflictions)], onlyCondition, who };
 }
@@ -173,15 +183,16 @@ export const nameOf = s => String(s ?? "").split("-").map(cap).join(" ");
 /** The card's words. rec: the card record; gm: this page is a GM's. [lines] */
 export function counterWords(rec, { gm = false } = {}) {
   if (!rec) return [];
-  const who = rec.targetName ?? "the target", by = rec.source ?? "Counteract";
+  const who = (gm ? rec.targetName : rec.publicName ?? rec.targetName) ?? "the target", by = rec.source ?? "Counteract";
   const out = [];
   if (rec.state === "gm") return gm ? [`${by}: left to the GM (${rec.why ?? "nothing it can read"}).`] : [];
   if (rec.state === "nothing") return [`${by}: ${who} has nothing it can counteract.`];
   if (rec.state === "choose") return [`${by}: choose what to counteract on ${who}.`];
   if (rec.state === "roll") return [`${by}: roll the counteract check${rec.picked?.length ? ` against ${rec.options.filter(o => rec.picked.includes(o.key)).map(o => o.label).join(", ")}` : ""}.`];
-  if (rec.roll) out.push(`${by}: counteract ${rec.roll.total}${gm && rec.mine != null ? ` at rank ${rec.mine}` : ""}.`);
-  for (const r of rec.rows ?? []) {
-    if (r.hidden && !gm) continue;
+  if (rec.roll) out.push(gm || !rec.roll.gmOnly ? `${by}: counteract ${rec.roll.total}${gm && rec.mine != null ? ` at rank ${rec.mine}` : ""}.` : `${by}:`);
+  for (const r0 of rec.rows ?? []) {
+    if (r0.hidden && !gm) continue;
+    const r = gm ? r0 : { ...r0, name: r0.pub ?? r0.name };
     const what = r.label ?? nameOf(r.slug);
     const detail = gm && r.dc != null ? ` (DC ${r.dc}, rank ${r.rank ?? "?"}${r.degree != null ? `, ${DEG[r.degree]}` : ""})` : "";
     if (r.state === "counteracted") out.push(`${what} on ${r.name}: counteracted, it ends${detail}.`);
@@ -190,6 +201,7 @@ export function counterWords(rec, { gm = false } = {}) {
     else if (r.state === "raised") out.push(`${what} on ${r.name}: raised ${r.from} to ${r.to} (critical failure)${detail}.`);
     else if (r.state === "held") out.push(`${what} on ${r.name}: not lowered, it is held${gm && r.why ? ` (${r.why})` : ""}.`);
     else if (r.state === "failed") out.push(`${what} on ${r.name}: not counteracted${detail}.`);
+    else if (r.state === "nosuppress") out.push(`${what} on ${r.name}: not counteracted, but it would be suppressed until the caster's next turn; out of a fight that is the GM's call${detail}.`);
     else if (r.state === "gm" && gm) out.push(`${what} on ${r.name}: its ${r.dc == null ? "DC" : "rank"} isn't known; the GM compares ${rec.roll?.total ?? "the check"} with it${r.done ? ` (${r.done})` : ""}.`);
     else if (r.state === "gm") out.push(`${what} on ${r.name}: the GM's call.`);
   }

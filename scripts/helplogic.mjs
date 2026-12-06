@@ -10,11 +10,13 @@ export function readInteract(text) {
   const out = [];
   for (const s of sentencesOf(text)) {
     if (!/\binteract\b/i.test(s) || /\bif the creature moves\b|\bonly if\b/i.test(s)) continue;
-    const n = /\bwith (\d+|two|three) interact actions\b/i.exec(s)?.[1];
+    if (/\bcan(?:'|no)t\b[^.]*\binteract\b|\bunable to\b[^.]*\binteract\b/i.test(s)) continue;   /* review B2: "can't use Interact actions" */
+    const n = /\b(\d+|two|three) interact actions\b/i.exec(s)?.[1];
     const count = n ? (Number(n) || { two: 2, three: 3 }[n.toLowerCase()]) : 1;
-    let slugs = conditionsIn(s);
+    /* review B2: the condition it ends ("to end the blinded condition", "removing the dazzled"), else every one the sentence names */
+    const named = /\b(?:end|ending|remove|removing|decreasing|reduces?)\b(?: (?:this|the|its|their))? (.+?) condition\b/i.exec(s);
+    let slugs = named ? conditionsIn(named[1]) : []; if (!slugs.length) slugs = conditionsIn(s);
     if (/\bnot the (\w+) condition\b/i.test(s)) slugs = slugs.filter(x => x !== /\bnot the (\w+) condition\b/i.exec(s)[1].toLowerCase());
-    if (!slugs.length && /\b(?:the foam|the growths|the spike|it)\b/i.test(s)) slugs = [];
     const by = /\breduces? (?:its|their) \w+ condition by 1\b/i.test(s) ? 1 : null;
     for (const slug of slugs) out.push({ slug, n: count, to: by ? null : 0, by, endsSpell: /\bending the spell\b/i.test(s) });
   }
@@ -35,6 +37,14 @@ export function firstAidKind(options = []) {
   if (o.has("action:administer-first-aid:stabilize")) return "stabilize";
   if (o.has("action:administer-first-aid:stop-bleeding")) return "stop-bleeding";
   return null;
+}
+
+/** A damage formula's average ("2d6+1": 8), to tell the higher of two bleeds (review B11). */
+export function formulaAverage(f) {
+  let total = 0; const s = String(f ?? "").replace(/\s+/g, "");
+  for (const m of s.matchAll(/([+-]?)(\d*)d(\d+)/gi)) total += (m[1] === "-" ? -1 : 1) * (Number(m[2]) || 1) * (Number(m[3]) + 1) / 2;
+  for (const m of s.replace(/[+-]?\d*d\d+/gi, "").matchAll(/([+-]?\d+)/g)) total += Number(m[1]);
+  return total;
 }
 
 /** A flat check's result against a DC: success when the d20 meets it. */
@@ -59,6 +69,8 @@ export function helpWords(rec, { gm = false } = {}) {
     else if (r.state === "held") out.push(`${r.name}: ${r.what} is held${gm && r.why ? ` (${r.why})` : ""}.`);
     else if (r.state === "gm" && gm) out.push(`${r.name}: ${r.why} The GM decides.`);
   }
+  /* review B10: a dying change is undone on its own dying card */
+  if (gm && (rec.rows ?? []).some(r => r.card && (r.state === "stabilized" || r.state === "worse"))) out.push("Its Undo is on the dying card below.");
   if (rec.undone) out.push("Undone by the GM.");
   return out;
 }

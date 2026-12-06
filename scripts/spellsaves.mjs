@@ -81,7 +81,7 @@ export async function onSpellSave(saver, save, message, slot) {
         }
       } catch (e) { console.error(`${ID} | holds`, e); }
       /* 0.13.1 (D7): "the creature can spend an Interact action rubbing its eyes to end the blinded condition": a button on this row */
-      if (helpsOn()) for (const x of readInteract(text)) { const row = rows.find(y => y.state === "on" && y.cond === x.slug && !y.interact); if (row) row.interact = { n: x.n, to: x.to, by: x.by, endsSpell: x.endsSpell, done: 0 }; }
+      if (helpsOn()) for (const x of readInteract(text)) { const row = rows.find(y => y.state === "on" && y.cond === x.slug && !y.interact && !y.raised);   /* review B3: a raised condition is another source's copy */ if (row) row.interact = { n: x.n, to: x.to, by: x.by, endsSpell: x.endsSpell, done: 0 }; }
       if (r.rest && r.conds.length && (!holds.length || readResult(restText).rest)) rows.push({ state: "rest", name, text: holds.length ? restText.replace(/\s+/g, " ").trim() : text, hidden: true });
       else if (r.rest && !r.conds.length && /Spell Effect:/i.test(text)) rows.push({ state: "gm", name, text, hidden: true });   /* a linked effect by degree */
     }

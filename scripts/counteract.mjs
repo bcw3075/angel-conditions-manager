@@ -20,6 +20,7 @@ const RAW = { [ID]: { raw: true } };
 const MAGIC = new Set(["magical", "arcane", "divine", "occult", "primal"]);
 /** cm-10 (pending; the recommended option): a player's caster rolls on a button, the GM's is rolled at once. */
 const PLAYER_ROLLS = true;
+const nameRule = () => { try { return !!game.settings.get("pf2e", "metagame_tokenSetsNameVisibility"); } catch { return false; } };
 const tokenOf = actor => actor?.token ?? actor?.getActiveTokens?.(false, true)?.[0] ?? null;
 const sync = u => { try { return u ? fromUuidSync(u, { strict: false }) : null; } catch { return null; } };
 const actorOf = d => d?.actor ?? (d?.documentName === "Actor" ? d : null);
@@ -79,7 +80,7 @@ export function sourceOfCopy(actor, c) {
     if (item?.type === "spell") return { key: g.id, giver: g.id, kind: "effect", name: g.name, spell: true, rank: Number(g.system?.level?.value) || item.rank || null,
       dc: item.spellcasting?.statistic?.dc?.value ?? by?.attributes?.spellDC?.value ?? null, traits: item.system?.traits?.value ?? [] };
     return { key: g.id, giver: g.id, kind: "effect", name: g.name, spell: false, level: item?.level ?? by?.level ?? null,
-      dc: g.flags?.[ID]?.dc ?? null, traits: [...(g.system?.traits?.value ?? []), ...(item?.system?.traits?.value ?? [])] };
+      dc: Number(g.flags?.[ID]?.dc?.dc ?? g.flags?.[ID]?.dc) || null, traits: [...(g.system?.traits?.value ?? []), ...(item?.system?.traits?.value ?? [])] };
   }
   const rec = c.item.flags?.[ID]?.dc;
   if (rec?.dc) {
@@ -130,7 +131,7 @@ export function optionsOn(actor, read) {
     if (!reaches(read, g)) continue;
     /* only the slugs the reading names (a granting effect may give others too; ending the effect ends them all) */
     const named = read.any || g.kind === "affliction" || (read.traits ?? []).some(t => (g.traits ?? []).includes(t)) ? g.slugs : g.slugs.filter(s => read.slugs.includes(s));
-    const rank = theirRank(g), known = g.dc != null && rank != null;
+    const rank = theirRank(g), known = g.dc != null && rank != null && !g.guessed;   /* review A2: a spell's base rank is only a guess at its cast rank: the GM's */
     const what = named.length ? named.map(s => nameOf(s) + (g.value && named.length === 1 ? ` ${g.value}` : "")).join(" and ") : g.name;
     out.push({ ...g, named, rank, known, label: what, src: g.name ?? "no source kept" });
   }
@@ -176,7 +177,8 @@ export async function handleCounter(message, kind = counterCardKind(message)) {
   const actor = tok?.actor ?? (read.who === "self" ? user : null); if (!actor) return set({ ...base, state: "gm", why: "the creature has no token" });
   const roller = rollerOf(read, user, message.item ?? item);
   const mine = myRank(read, { castRank, level: user.level, itemLevel: item.level ?? item.system?.level?.value });
-  const rec = { ...base, target: tok?.uuid ?? null, actor: actor.uuid, targetName: tok?.name ?? actor.name, hidden: !!tok?.hidden, mine, roller,
+  const seen = !(nameRule() && tok?.playersCanSeeName === false);   /* review A13: a name players can't see stays the GM's */
+  const rec = { ...base, target: tok?.uuid ?? null, actor: actor.uuid, targetName: tok?.name ?? actor.name, publicName: seen ? (tok?.name ?? actor.name) : "the target", hidden: !!tok?.hidden, mine, roller,
     player: !!user.hasPlayerOwner, magic: kind === "cast" || (item.system?.traits?.value ?? []).some(t => MAGIC.has(t)) };
   if (!roller) return set({ ...rec, state: "gm", why: "its counteract modifier isn't one it can read" });
   const options = optionsOn(actor, read).map(o => ({ key: o.key, label: o.label, src: o.src }));
@@ -227,6 +229,9 @@ export async function onCounterRoll(check) {
   const ctx = check.flags?.pf2e?.context, opt = (ctx?.options ?? []).find(o => o.startsWith("acm:counter:"));
   if (!opt || !isActiveGM()) return null;
   const card = game.messages.get(opt.split(":")[2]); if (!card) return null;
+  const rec = card.flags?.[ID]?.counter;   /* review A14: only the caster's own check, rolled by its owner or a GM */
+  if (!rec || (check.actor?.uuid !== rec.caster && check.actor?.token?.actor?.uuid !== rec.caster)) return null;
+  if (!check.author?.isGM && !check.actor?.testUserPermission?.(check.author, "OWNER")) return null;
   const roll = check.rolls?.[0]; if (!roll) return null;
   return resolveCounter(card, { total: roll.total, die: roll.dice?.[0]?.total ?? null, check: check.id, reroll: !!ctx.isReroll });
 }
@@ -238,29 +243,32 @@ export async function resolveCounter(message, roll) {
   else if (rec.state !== "roll") return null;
   const actor = await fromUuid(rec.actor).catch(() => null); if (!actor) return null;
   const opts = optionsOn(actor, rec.read), rows = [], changes = [], suppressed = [];
-  const name = rec.targetName;
+  const name = rec.targetName, pub = rec.publicName ?? rec.targetName;
   for (const key of rec.picked ?? []) {
     const o = opts.find(x => x.key === key);
     if (!o) { rows.push({ state: "failed", name, label: rec.options.find(x => x.key === key)?.label ?? "it", gone: true }); continue; }
     const res = outcomeFor(o, roll, rec.read, rec.mine);
-    const row = { state: res.state, name, label: o.label, slug: o.named[0] ?? null, dc: o.dc, rank: o.rank, degree: res.degree, key, hidden: rec.hidden };
+    const row = { state: res.state, name, pub, label: o.label, slug: o.named[0] ?? null, dc: o.dc, rank: o.rank, degree: res.degree, key, hidden: rec.hidden };
     if (res.state === "counteracted") Object.assign(row, await endOption(actor, o, rec, changes));
     else if (res.state === "suppressed") Object.assign(row, await suppressOption(actor, o, rec, message, changes, suppressed));
     else if (res.state === "reduced" || res.state === "raised") Object.assign(row, await changeValue(actor, o, res.state === "raised" ? -res.by : res.by, rec, changes));
     rows.push(row);
   }
-  return message.update({ [`flags.${ID}.counter`]: { ...rec, state: "done", roll: { total: roll.total, die: roll.die, check: roll.check ?? null }, rows, changes, suppressed } });
+  const user = await fromUuid(rec.caster).catch(() => null);
+  return message.update({ [`flags.${ID}.counter`]: { ...rec, state: "done", roll: { total: roll.total, die: roll.die, check: roll.check ?? null, gmOnly: rec.hidden || !user?.hasPlayerOwner }, rows, changes, suppressed } });
 }
 
 /** End an option's source: the effect that gives it (with everything it gives), else the plain copies through the source record. */
 async function endOption(actor, o, rec, changes) {
   const giver = o.giver ? actor.items.get(o.giver) : null;
-  if (giver && !rec.read.onlyCondition) {
+  /* review A1: only an effect is taken off whole; a feat, a worn item or an ability that grants a condition is never deleted */
+  if (giver?.type === "effect" && !rec.read.onlyCondition) {
     const kept = [giver.toObject()];
     if (o.kind === "affliction") for (const c of actor.items.filter(i => i.type === "condition" && i.flags?.[ID]?.afflicted === giver.id)) kept.push(c.toObject());
-    const from = o.value ?? null;
+    /* review A3: each granted condition's own value, for the Undo */
+    const values = Object.fromEntries(actor.items.filter(i => i.type === "condition" && i.flags?.pf2e?.grantedBy?.id === giver.id && i.value != null).map(i => [i.slug, Number(i.value)]));
     await actor.deleteEmbeddedDocuments("Item", [giver.id], RAW);
-    changes.push({ actor: actor.uuid, kind: "effects", kept, slug: o.named[0] ?? null, from });
+    changes.push({ actor: actor.uuid, kind: "effects", kept, values });
     return { state: "counteracted" };
   }
   const out = [];
@@ -292,8 +300,9 @@ async function changeValue(actor, o, by, rec, changes) {
     the time it was off added to its start, so its duration doesn't elapse while suppressed. Out of a fight: the GM's. */
 async function suppressOption(actor, o, rec, message, changes, suppressed) {
   const caster = await fromUuid(rec.caster).catch(() => null), combat = game.combat;
-  const who = combat?.started ? combat.combatants.find(c => c.actorId === caster?.id || c.token?.actor?.uuid === caster?.uuid) : null;
-  if (!who) return { state: "gm", why: "no fight to count the caster's next turn in" };
+  /* review A10: an unlinked caster by its token's actor (three goblins share one actor id) */
+  const who = combat?.started ? (combat.combatants.find(c => c.token?.actor?.uuid === caster?.uuid) ?? (caster?.isToken ? null : combat.combatants.find(c => c.actorId === caster?.id))) : null;
+  if (!who) return { state: "nosuppress" };   /* review A11: no End button: the rules allow only a suppression */
   const before = changes.length, r = await endOption(actor, o, { ...rec, magic: true }, changes);
   if (r.state !== "counteracted") return r;
   const mine = changes.slice(before);
@@ -307,9 +316,11 @@ async function suppressOption(actor, o, rec, message, changes, suppressed) {
 /** Put back what a suppression took off (its turn came, the fight ended, or an Undo). */
 export async function liftSuppression(actor, id, { now = true } = {}) {
   const list = actor?.flags?.[ID]?.suppressed ?? [], s = list.find(x => x.id === id); if (!s) return false;
-  await actor.update({ [`flags.${ID}.suppressed`]: list.filter(x => x.id !== id) });
   const shift = now ? Math.max(0, game.time.worldTime - (s.at ?? game.time.worldTime)) : 0;
+  await actor.update({ [`flags.${ID}.suppressed`]: list.map(x => x.id === id ? { ...x, lifting: true } : x) });
   await putBack(s.changes.map(c => c.kind !== "effects" ? c : { ...c, kept: c.kept.map(k => k.system?.start?.value != null ? foundry.utils.mergeObject(foundry.utils.deepClone(k), { "system.start.value": k.system.start.value + shift }) : k) }));
+  /* review A12: the record goes only once everything is back */
+  await actor.update({ [`flags.${ID}.suppressed`]: (actor.flags?.[ID]?.suppressed ?? []).filter(x => x.id !== id) });
   return true;
 }
 
@@ -323,9 +334,11 @@ async function putBack(changes) {
       await asRaw(actor, async () => {
         const [made] = await restoreCopies(actor, [eff], RAW);
         const back = rest.filter(k => !actor.items.has(k._id)); if (back.length) await actor.createEmbeddedDocuments("Item", back, { ...RAW, keepId: true });
-        /* a grant comes back at its badge value: give it the value it had */
-        const cond = made && c.slug ? actor.items.find(i => i.type === "condition" && i.flags?.pf2e?.grantedBy?.id === made.id && i.slug === c.slug) : null;
-        if (cond && c.from && Number(cond.value) !== Number(c.from)) await cond.update({ "system.value.value": c.from }, RAW);
+        /* a grant comes back at its badge value: give each the value it had */
+        for (const [slug, v] of Object.entries(c.values ?? {})) {
+          const cond = made ? actor.items.find(i => i.type === "condition" && i.flags?.pf2e?.grantedBy?.id === made.id && i.slug === slug) : null;
+          if (cond && Number(cond.value) !== v) await cond.update({ "system.value.value": v }, RAW);
+        }
       });
     }
   }
@@ -364,6 +377,13 @@ async function onTurnStart(combatant) {
 async function onCombatEnd(combat) {
   for (const actor of actorsAround(combat)) for (const s of actor.flags?.[ID]?.suppressed ?? []) if (s.combat === combat.id) await liftSuppression(actor, s.id);
 }
+/** On load: a suppression whose fight is gone comes back (review A12: the fight was deleted while no GM was on, or the creature moved scene). */
+async function sweepSuppressed() {
+  const seen = new Map();
+  for (const a of game.actors ?? []) seen.set(a.uuid, a);
+  for (const sc of game.scenes ?? []) for (const t of sc.tokens ?? []) if (t.actor) seen.set(t.actor.uuid, t.actor);
+  for (const a of seen.values()) for (const s of a.flags?.[ID]?.suppressed ?? []) if (!game.combats?.get(s.combat)?.started) await liftSuppression(a, s.id);
+}
 function actorsAround(combat) {
   const out = new Map();
   for (const c of combat?.combatants ?? []) if (c.actor) out.set(c.actor.uuid, c.actor);
@@ -380,6 +400,7 @@ async function askGM(message, what) {
     flags: { [ID]: { counterAsk: { card: message.id, ...what } } } });
 }
 async function doAsk(message, what) {
+  if (what.undo) return undoCounter(message);
   if (what.pick != null) return pickCounter(message, what.pick);
   if (what.gmEnd != null) return gmEnd(message, what.gmEnd);
   return null;
@@ -405,7 +426,7 @@ export function renderCounter(message, html) {
   if (rec.state === "roll" && may && rec.roller?.fixed == null) box.append(button("Roll counteract", () => rollCounter(message)));
   if (rec.state === "done" && gm && !rec.undone) {
     (rec.rows ?? []).forEach((r, i) => { if (r.state === "gm" && !r.done) box.append(button(rec.read?.mode === "reduce" ? `Lower ${r.label}` : `End ${r.label}`, () => askGM(message, { gmEnd: i }))); });
-    if ((rec.changes ?? []).length) box.append(button("Undo", () => later(() => undoCounter(message))));
+    if ((rec.changes ?? []).length) box.append(button("Undo", () => askGM(message, { undo: true })));   /* review A15: on the active GM's page */
   }
   const content = html.querySelector(".message-content");
   if (content) content.after(box); else html.append(box);
@@ -416,14 +437,16 @@ export function counterHooks() {
     if (!isActiveGM()) return;
     const ask = m.flags?.[ID]?.counterAsk;
     if (ask) { const card = game.messages.get(ask.card), user = game.users.get(userId);
-      later(async () => { if (card && (ask.gmEnd == null ? mayAct(card, user) : user?.isGM)) await doAsk(card, ask); await m.delete().catch(() => null); }); return; }
+      /* review B4: the request goes first, so a reload can't answer it twice */
+      later(async () => { await m.delete().catch(() => null); if (card && (ask.gmEnd == null && !ask.undo ? mayAct(card, user) : user?.isGM)) await doAsk(card, ask); }); return; }
     if ((m.flags?.pf2e?.context?.options ?? []).some(o => o.startsWith("acm:counter:"))) { later(() => onCounterRoll(m)); return; }
     const kind = counterCardKind(m); if (kind) later(() => handleCounter(m, kind));
   });
   Hooks.once("ready", () => { if (!isActiveGM()) return;
+    later(sweepSuppressed);
     for (const m of game.messages.contents.slice(-50)) { const a = m.flags?.[ID]?.counterAsk; if (!a) continue;
       const card = game.messages.get(a.card), user = m.author;
-      later(async () => { if (card && (a.gmEnd == null ? mayAct(card, user) : user?.isGM)) await doAsk(card, a); await m.delete().catch(() => null); }); } });
+      later(async () => { await m.delete().catch(() => null); if (card && (a.gmEnd == null && !a.undo ? mayAct(card, user) : user?.isGM)) await doAsk(card, a); }); } });
   Hooks.on("pf2e.startTurn", (combatant) => { if (isActiveGM()) later(() => onTurnStart(combatant)); });
   Hooks.on("deleteCombat", (combat) => { if (isActiveGM()) later(() => onCombatEnd(combat)); });
 }

@@ -1133,4 +1133,17 @@ t("Interact to end and assisted recovery", () => {
   assert.deepEqual(HP.helpWords({ rows: [{ state: "gm", name: "Ann", why: "x", hidden: true }] }), []);
 });
 
+t("review fixes: averages, public names, GM-only totals, no suppression out of a fight", () => {
+  assert.equal(HP.formulaAverage("2d6"), 7); assert.equal(HP.formulaAverage("1d4+2"), 4.5); assert.equal(HP.formulaAverage("3"), 3);
+  assert.ok(HP.formulaAverage("1d10") > HP.formulaAverage("1d6+1"));
+  assert.match(HP.helpWords({ rows: [{ state: "stabilized", name: "Ann", card: "x" }] }, { gm: true }).join(" "), /dying card/);
+  assert.doesNotMatch(HP.helpWords({ rows: [{ state: "stabilized", name: "Ann", card: "x" }] }).join(" "), /dying card/);
+  const rec = { source: "Clear Mind", targetName: "Ogre Boss", publicName: "the target", roll: { total: 19, gmOnly: true }, mine: 3,
+    rows: [{ state: "counteracted", name: "Ogre Boss", pub: "the target", label: "Frightened 2", dc: 18, rank: 2, degree: 2 }, { state: "nosuppress", name: "Ogre Boss", pub: "the target", label: "Slowed 1" }] };
+  const gm = CT.counterWords(rec, { gm: true }).join(" "), pl = CT.counterWords(rec).join(" ");
+  assert.match(gm, /Ogre Boss/); assert.match(gm, /counteract 19/); assert.doesNotMatch(pl, /Ogre/); assert.doesNotMatch(pl, /19/);
+  assert.match(pl, /Slowed 1 on the target: not counteracted, but it would be suppressed/);
+  assert.doesNotMatch(CT.readCounteract("<p>You can't counteract a curse with this. You attempt to counteract the sickened condition.</p>", { kind: "feat" }).slugs.join(), /curse/);
+});
+
 console.log(`unit: ${n} groups passed`);

@@ -8,10 +8,10 @@ import { ID } from "./effect.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { degreeOf } from "./afterlogic.mjs";
 import { degreeFrom } from "./counteractlogic.mjs";
-import { firstAidKind, assistDC, flatPassed, helpWords, interactLabel } from "./helplogic.mjs";
+import { firstAidKind, assistDC, flatPassed, helpWords, interactLabel, formulaAverage } from "./helplogic.mjs";
 import { copiesOf, lowerCondition, restoreLowered } from "./sources.mjs";
 import { asRaw } from "./lowering.mjs";
-import { stabilized, hurt } from "./dying.mjs";
+import { stabilized, hurt, undoDying } from "./dying.mjs";
 
 const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 export const helpsOn = () => { try { return game.settings.get(ID, "helps"); } catch { return false; } };
@@ -44,9 +44,13 @@ async function patientOf(message) {
 export async function handleFirstAid(message, kind = firstAidCard(message)) {
   if (!isActiveGM() || !kind || message.flags?.[ID]?.help) return null;
   const p = await patientOf(message);
-  const set = rec => message.update({ [`flags.${ID}.help`]: rec }).then(() => rec);
+  let set = rec => message.update({ [`flags.${ID}.help`]: rec }).then(() => rec);
   if (!p) return set({ kind, rows: [{ state: "gm", name: message.actor?.name ?? "Someone", why: "No creature was targeted.", hidden: true }] });
   const { actor, token } = p, name = token?.name ?? actor.name, hidden = !!token?.hidden, ctx = message.flags.pf2e.context;
+  /* review B1: a hero point's reroll puts the first result back first (its damage on a critical failure stays: PF2e's own Undo has it) */
+  if (ctx.isReroll) await undoLastFirstAid(actor, message.actor);
+  const done = rec => actor.update({ [`flags.${ID}.lastFirstAid`]: { card: message.id, by: message.actor?.uuid ?? null, kind, dying: (rec.rows ?? []).map(r => r.card).filter(Boolean), changes: rec.changes ?? [] } }).catch(() => null).then(() => rec);
+  const set0 = set; set = rec => set0(rec).then(done);
   let degree = degreeOf(ctx.outcome);
   if (kind === "stabilize") {
     if (!actor.getCondition?.("dying")) return set({ kind, actor: actor.uuid, rows: [{ state: "not dying", name, hidden }] });
@@ -55,12 +59,20 @@ export async function handleFirstAid(message, kind = firstAidCard(message)) {
     if (degree === 0) { const card = await hurt(actor, {}); return set({ kind, actor: actor.uuid, rows: [{ state: "worse", name, hidden, card: card?.id ?? null }] }); }
     return set({ kind, actor: actor.uuid, rows: [] });
   }
-  const bleed = bleedsOf(actor).sort((a, b) => String(b.system?.persistent?.formula).length - String(a.system?.persistent?.formula).length)[0];
+  const bleed = bleedsOf(actor).sort((a, b) => formulaAverage(b.system?.persistent?.formula) - formulaAverage(a.system?.persistent?.formula))[0];   /* review B11: the worst bleed by its average */
   if (!bleed) return set({ kind, actor: actor.uuid, rows: [{ state: "no bleed", name, hidden }] });
   /* "The DC is usually the DC of the effect that caused the bleed": the card's own DC, else the bleed's remembered one */
   if (degree == null) { const dc = bleed.flags?.[ID]?.dc?.dc; const roll = message.rolls?.[0]; if (dc && roll) degree = degreeFrom(roll.total, roll.dice?.[0]?.total, dc); }
   if (degree == null) return set({ kind, actor: actor.uuid, bleed: bleed.id, rows: [{ state: "gm", name, why: "The bleed's DC isn't known.", hidden: true }], ask: true });
   return set({ kind, actor: actor.uuid, bleed: bleed.id, ...(await stopBleeding(actor, bleed, degree, { name, hidden })) });
+}
+
+/** The first aid result a reroll replaces: its dying cards undone, its ended bleed put back. */
+async function undoLastFirstAid(actor, healer) {
+  const last = actor.flags?.[ID]?.lastFirstAid; if (!last || (healer && last.by && last.by !== healer.uuid)) return;
+  for (const id of last.dying ?? []) { const m = game.messages.get(id); if (m) await undoDying(m).catch(() => null); }
+  if ((last.changes ?? []).length) await asRaw(actor, () => restoreLowered(actor, last.changes)).catch(() => null);
+  await actor.update({ [`flags.${ID}.-=lastFirstAid`]: null }).catch(() => null);
 }
 
 /** Stop Bleeding by degree: success, an assisted recovery at DC 10; critical failure, the bleed's damage at once. */
@@ -104,12 +116,15 @@ const persistentOf = message => {
   const c = fromUuidSync(message.flags?.pf2e?.origin?.uuid ?? "", { strict: false });
   return c?.isOfType?.("condition") && c.actor?.items?.has(c.id) ? c : null;
 };
-const roundKey = () => game.combat?.started ? `${game.combat.id}:${game.combat.round}` : `t:${Math.floor((game.time?.worldTime ?? 0) / 6)}`;
+/* review B9: out of a fight, once per persistent damage card */
+const roundKey = message => game.combat?.started ? `${game.combat.id}:${game.combat.round}` : `card:${message?.id ?? ""}`;
 
 /** Help a creature recover from persistent damage: an extra flat check (fitting: DC 10), once a round per condition (active GM). */
 export async function helpRecover(message, fitting, userId = null) {
   const cond = persistentOf(message); if (!isActiveGM() || !cond || !helpsOn()) return null;
-  const actor = cond.actor, key = roundKey();
+  const actor = cond.actor, key = roundKey(message);
+  const user = game.users.get(userId);
+  if (user && !user.isGM && (tokenOf(actor)?.hidden || fitting)) return null;   /* review B6/B7: a hidden creature, and fitting help, are the GM's */
   if (cond.flags?.[ID]?.assisted === key) return null;
   await cond.update({ [`flags.${ID}.assisted`]: key });
   const tok = tokenOf(actor), dc = assistDC(fitting);
@@ -126,7 +141,7 @@ export async function helpRecover(message, fitting, userId = null) {
 /** A spell save row's Interact (active GM): counts the actions; the last one ends (or lowers) that row's copy. */
 export async function interactStep(message, slot, i) {
   const entry = message?.flags?.[ID]?.spellSaves?.[slot], row = entry?.rows?.[i];
-  if (!isActiveGM() || !row?.interact || row.interact.ended || entry.undone) return null;
+  if (!isActiveGM() || !row?.interact || row.interact.ended || entry.undone || entry.replaced) return null;   /* review B5 */
   const actor = await fromUuid(row.actor).catch(() => null); if (!actor) return null;
   const x = row.interact, done = (x.done ?? 0) + 1;
   const path = `flags.${ID}.spellSaves.${slot}.rows`;
@@ -200,10 +215,11 @@ export function renderHelp(message, html) {
   }
   /* help buttons on a persistent damage card, for anyone at the table (an ally helps), while the condition lasts and wasn't helped this round */
   const cond = helpsOn() ? persistentOf(message) : null;
-  if (cond && cond.flags?.[ID]?.assisted !== roundKey() && !(tokenOf(cond.actor)?.hidden && !gm)) {
+  if (cond && cond.flags?.[ID]?.assisted !== roundKey(message) && !(tokenOf(cond.actor)?.hidden && !gm)) {
     const box = boxOf(html, "acm-assist");
     box.append(button("Help: recovery check (DC 15)", () => ask(message, { recover: 0 })));
-    box.append(button("Fitting help (DC 10)", () => ask(message, { recover: 1 })));
+    /* review B6: whether help is particularly fitting is the GM's call */
+    if (gm) box.append(button("Fitting help (DC 10)", () => ask(message, { recover: 1 })));
     place(html, box);
   }
   /* Interact buttons on a spell save card's rows */
@@ -230,12 +246,12 @@ export function helpHooks() {
   Hooks.on("createChatMessage", (m, _o, userId) => {
     if (!isActiveGM()) return;
     const a = m.flags?.[ID]?.helpAsk;
-    if (a) { const card = game.messages.get(a.card); later(async () => { if (card) await doAsk(card, a, userId); await m.delete().catch(() => null); }); return; }
+    if (a) { const card = game.messages.get(a.card); later(async () => { await m.delete().catch(() => null); if (card) await doAsk(card, a, userId); }); return; }   /* review B4 */
     const kind = firstAidCard(m); if (kind) later(() => handleFirstAid(m, kind));
   });
   Hooks.once("ready", () => { if (!isActiveGM()) return;
     for (const m of game.messages.contents.slice(-50)) { const a = m.flags?.[ID]?.helpAsk; if (!a) continue;
-      const card = game.messages.get(a.card); later(async () => { if (card) await doAsk(card, a, m.author?.id); await m.delete().catch(() => null); }); } });
+      const card = game.messages.get(a.card), by = m.author?.id; later(async () => { await m.delete().catch(() => null); if (card) await doAsk(card, a, by); }); } });
   /* the help buttons follow the condition: a card is drawn again when it is helped or ends */
   for (const h of ["updateItem", "deleteItem"]) Hooks.on(h, (item) => {
     if (item?.slug !== "persistent-damage") return;
