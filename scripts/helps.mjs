@@ -54,6 +54,9 @@ export async function handleFirstAid(message, kind = firstAidCard(message)) {
   let degree = degreeOf(ctx.outcome);
   if (kind === "stabilize") {
     if (!actor.getCondition?.("dying")) return set({ kind, actor: actor.uuid, rows: [{ state: "not dying", name, hidden }] });
+    /* test build 2 (live): PF2e's Administer First Aid card has no DC; the rules give it: 5 + the creature's recovery check DC (10 + dying) */
+    if (degree == null) { const roll = message.rolls?.[0], d = Number(actor.getCondition("dying")?.value ?? 1), rdc = Number(actor.system?.attributes?.dying?.recoveryDC ?? 10);
+      if (roll) degree = degreeFrom(roll.total, roll.dice?.[0]?.total, 5 + rdc + d); }
     if (degree == null) return set({ kind, actor: actor.uuid, rows: [{ state: "gm", name, why: "The check had no DC.", hidden: true }] });
     if (degree >= 2) { const card = await stabilized(actor); return set({ kind, actor: actor.uuid, rows: [{ state: "stabilized", name, hidden, card: card?.id ?? null }] }); }
     if (degree === 0) { const card = await hurt(actor, {}); return set({ kind, actor: actor.uuid, rows: [{ state: "worse", name, hidden, card: card?.id ?? null }] }); }
