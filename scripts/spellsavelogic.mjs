@@ -2,6 +2,7 @@
    says each degree of its save does to the creature that saved, as conditions with a value and a duration. */
 import { plainText } from "./dclogic.mjs";
 import { readHolds } from "./sourcelogic.mjs";
+import { readInteract } from "./helplogic.mjs";
 
 /** The conditions this reads from a spell's results (PF2e's conditions a spell's save gives; detection states, attitudes, dying,
     wounded, doomed and persistent damage left out). */
@@ -84,13 +85,18 @@ export function readResult(words, { base = null, spellDur = null } = {}) {
       sentences[0] = sentences[0].slice(same[0].length);   /* review 4: only the prefix; what follows is read like any sentence */
     }
   }
-  if ((as || out.conds.length) && /\bduration\b/i.test(sentences[0] ?? "")) { out.gm = true; return out; }   /* "As failure, but the duration is 1 hour" */
+  if ((as || out.conds.length) && /\bduration\b/i.test(sentences[0] ?? "")) { out.gm = true; return out; }
+  const ends = [];   /* "As failure, but the duration is 1 hour" */
   for (const s of sentences) {
     const found = [...s.matchAll(condRe)];
     /* 0.13.0 (live test): a hold on a condition the result gives ("The sickened value can't be reduced below 1 while the spell is
        active": Buzzing Bites) is the source record's (spellsaves reads it), not words for the GM; a sentence that also gives a
        condition with its value is still read whole */
     if (readHolds(s).length && !found.some(f => f[2]) && !/\b(?:if|unless|whenever|in which)\b/i.test(s)) { out.holds = true; continue; }   /* a hold with a condition of its own ("if it understood") stays the GM's */
+    /* 0.13.1 test build 1: "The creature can spend an Interact action rubbing its eyes to end the Blinded condition" is the Interact
+       button's (spellsaves reads it), not words that send the whole result to the GM */
+    const ix = readInteract(s);
+    if (ix.length) { out.interact = true; ends.push(...ix.map(x => x.slug)); continue; }
     if (!found.length) {
       /* a sentence with no condition: damage or "unaffected" is fine, anything else the GM reads */
       const left = s.replace(/\([^)]*\)/g, " ").replace(FILLER, " ").replace(/\bunaffected\b|\bno effect\b|\d+d\d+|[.,;!]/gi, " ").trim();
@@ -118,6 +124,8 @@ export function readResult(words, { base = null, spellDur = null } = {}) {
       if (k >= 0) out.conds[k] = c; else out.conds.push(c);
     });
   }
+  /* an Interact that ends a condition this result doesn't give is the GM's to read */
+  if (ends.some(slug => !out.conds.some(c => c.slug === slug))) out.gm = true;
   return out;
 }
 

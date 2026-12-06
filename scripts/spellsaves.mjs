@@ -110,7 +110,12 @@ async function putOn(actor, token, c, { caster, casterToken, spell, save, name, 
   if (had && (!c.value || before >= c.value)) return { ...row, state: "already" };
   if (had && c.value) { await game.pf2e.ConditionManager.updateConditionValue(had.id, actor, c.value); return { ...row, raised: had.id, from: before }; }
   const made = await actor.increaseCondition(c.slug, c.value ? { value: c.value } : {});
-  return { ...row, made: made?.id ?? actor.getCondition?.(c.slug)?.id ?? null };
+  const id = made?.id ?? actor.getCondition?.(c.slug)?.id ?? null, cond = id ? actor.items.get(id) : null;
+  /* test build 1 of 0.13.1: a plain copy (frightened from Fear) kept no source, so counteract could only hand it to the GM; it keeps the
+     spell, its cast rank and DC now (a condition the DC feature tracks already has its own record) */
+  if (cond && !cond.flags?.[ID]?.dc?.dc && save.dc) await cond.update({ [`flags.${ID}.dc`]: { dc: save.dc, stat: save.stat ?? null, rank: castRank(spell, save), source: spell?.name ?? null,
+    by: caster?.uuid ?? null, origin: spell?.uuid ?? null, card: save.card ?? null, how: null, set: "spell", value: cond.value ?? null, at: Date.now() } }).catch(e => console.warn(`${ID} | source`, e));
+  return { ...row, made: id };
 }
 
 /** Take back what rows put on (the GM's Undo, a reroll). */

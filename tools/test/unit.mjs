@@ -1146,4 +1146,9 @@ t("review fixes: averages, public names, GM-only totals, no suppression out of a
   assert.doesNotMatch(CT.readCounteract("<p>You can't counteract a curse with this. You attempt to counteract the sickened condition.</p>", { kind: "feat" }).slugs.join(), /curse/);
 });
 
+t("test build 1: an Interact sentence leaves the result readable; a spell's plain condition", () => {
+  const r = readResult("The creature is Blinded for 1 round and Dazzled for 1 minute. The creature can spend an Interact action rubbing its eyes to end the Blinded condition.");
+  assert.equal(r.gm, false); assert.deepEqual(r.conds.map(c => c.slug), ["blinded", "dazzled"]); assert.equal(r.interact, true);
+});
+
 console.log(`unit: ${n} groups passed`);
