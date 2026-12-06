@@ -17,7 +17,7 @@ import { oneStrikeKind, handleOneStrike, renderOneStrike } from "./onestrike.mjs
 import { bardCardKind, onBardCard, bardGapHooks, useBardQueue, undoBardGap, renderBardGap } from "./bardgaps.mjs";
 import { reliefCardKind, handleRelief, reliefHooks, useReliefQueue, undoRelief, renderRelief, pick as reliefPick } from "./relief.mjs";
 import { smiteHooks, useSmiteQueue, undoSmite, renderSmite } from "./smite.mjs";
-import { sourceHooks, useSourceQueue, holdsOf, holdLines, lowerCondition, endCondition, restoreLowered, addHolds, dropHolds, runningOf, recordRunning } from "./sources.mjs";
+import { sourceHooks, useSourceQueue, holdsOf, holdLines, lowerCondition, endCondition, restoreLowered, addHolds, dropHolds, runningOf, recordRunning, castTurn } from "./sources.mjs";
 import { loweringHooks, useLoweringQueue, stampUse, renderLowering, handleUse, useCardKind, pickLowering, undoLowering, auraAtTurnEnd, auraTurnEnd, handleAreaFoes, wouldGain } from "./lowering.mjs";
 import { counterHooks, useCounterQueue, counterCardKind, handleCounter, pickCounter, rollCounter, resolveCounter, undoCounter, gmEnd, renderCounter, optionsOn, sourceOfCopy, liftSuppression } from "./counteract.mjs";
 import { helpHooks, useHelpQueue, handleFirstAid, helpRecover, interactStep, undoInteract, undoHelp, renderHelp, gmFirstAid } from "./helps.mjs";
@@ -96,7 +96,7 @@ Hooks.on("preCreateChatMessage", (message, data, options, userId) => {
 Hooks.on("createChatMessage", (message) => {
   if (!isActiveGM()) return;
   /* 0.13.2: every real cast with a duration is a running spell, recorded first, so a save's conditions carry its key (spellend.mjs) */
-  if (isCastCard(message) && !message.flags?.[ID]?.handled) later(() => recordRunning(message));
+  if (isCastCard(message) && !message.flags?.[ID]?.handled) { const cast = message.actor ? castTurn(message.actor) : null; later(() => recordRunning(message, { cast })); }   /* review B2: the turn read as the card arrives */
   const flats = game.settings.get(ID, "flatChecks") ? flatCardKind(message) : null, buffs = game.settings.get(ID, "buffs") && isCastCard(message);
   const after = game.settings.get(ID, "afterEffects") ? afterCardKind(message) : null, move = maneuverCardKind(message);
   const strike = game.settings.get(ID, "afterEffects") ? oneStrikeKind(message) : null;   /* 0.12.1: Weapon Surge ends with its Strike */
@@ -221,7 +221,7 @@ Hooks.once("ready", () => {
     runningWithTies: caster => runningWithTies(caster?.actor ?? caster).map(r => ({ key: r.key, name: r.name, sustained: r.sustained, cast: r.cast, kept: r.kept, tied: r.tie.tied.length, holds: r.tie.holds })),
     endSpell: async (caster, key, why = "gm") => isActiveGM() ? later(() => endSpell(caster?.actor ?? caster, key, why)) : null,
     markKept: async (caster, key) => isActiveGM() ? later(() => markKept(caster?.actor ?? caster, key)) : null,
-    undoSpellEnd: async id => undoSpellEnd(game.messages.get(id)),
+    undoSpellEnd: async id => { const m = game.messages.get(id); return m && isActiveGM() ? later(() => undoSpellEnd(m)) : null; },
     recordRunning: async id => { const m = game.messages.get(id); return m && isActiveGM() ? later(() => recordRunning(m)) : null; },
     /** Lowering by feats, actions and items (0.13.0): act on a use card or an area spell's cast card again by id (for tests), pick an
         option by its key, the GM's Undo, a creature's turn-end aura ({ by, floor, names }), run a turn-end aura by hand, and a

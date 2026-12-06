@@ -4,7 +4,7 @@
    ends (not Sustained by the end of the caster's turn, Dismissed, or PF2e Sustain Reminder's "Sustaining:" effect taken off), those
    end with it, with the GM's Undo. Its duration running out is the timed copies' own timer. Writes run on the active GM's page. */
 import { ID, restoreCopies } from "./effect.mjs";
-import { runningOf, holdsOf } from "./sources.mjs";
+import { runningOf, holdsOf, runningAlive, castTurn } from "./sources.mjs";
 import { actionCardKind, endedRound, judgeSustain, offerSustain, meant, endWords, sustainWords, pickWords, sustainingSlug, SUSTAINING_PREFIX } from "./spellendlogic.mjs";
 
 let later = job => job();
@@ -34,13 +34,15 @@ const tokenName = a => a?.token?.name ?? a?.getActiveTokens?.(false, true)?.[0]?
     effects other modules or PF2e put on (origin: this spell, from this caster, a sustained duration) count too. */
 export function tiedTo(caster, rec) {
   const out = { tied: [], holds: 0, reminder: null }; if (!caster || !rec) return out;
+  /* review B1: a spell's own effects and the reminder name only the spell, not the cast: they are the newest cast's */
+  const newest = !rec.uuid || runningOf(caster).filter(r => r.uuid === rec.uuid).at(-1)?.key === rec.key;
   for (const a of actorsAround(caster, rec)) {
     for (const e of a.itemTypes?.effect ?? []) {
       const t = e.flags?.[ID]?.timed;
       if (t?.running && t.running === rec.key) { out.tied.push({ actor: a, effect: e, label: `${cap(t.slug)}${t.value ? ` ${t.value}` : ""}`, name: tokenName(a) }); continue; }
-      if (rec.sustained && !t && a === caster && rec.slug && e.slug === sustainingSlug(rec.slug)) { out.reminder = e; continue; }
+      if (rec.sustained && !t && a === caster && rec.slug && e.slug === sustainingSlug(rec.slug)) { if (newest) out.reminder = e; continue; }
       const o = e.system?.context?.origin;
-      if (rec.sustained && !t && e.system?.duration?.sustained && rec.uuid && o?.item === rec.uuid && o?.actor === caster.uuid && !String(e.slug ?? "").startsWith(SUSTAINING_PREFIX))
+      if (newest && rec.sustained && !t && e.system?.duration?.sustained && rec.uuid && o?.item === rec.uuid && o?.actor === caster.uuid && !String(e.slug ?? "").startsWith(SUSTAINING_PREFIX))
         out.tied.push({ actor: a, effect: e, label: e.name.replace(/^(Spell )?Effect:\s*/i, ""), name: tokenName(a) });
     }
     out.holds += holdsOf(a).filter(h => h.source?.running === rec.key).length;
@@ -51,7 +53,7 @@ const hangs = t => t.tied.length > 0 || t.holds > 0;
 
 /** The caster's running spells that have something hanging on them: [{ ...rec, tie }]. */
 export function runningWithTies(caster) {
-  return runningOf(caster).map(r => ({ ...r, tie: tiedTo(caster, r) })).filter(r => hangs(r.tie));
+  return runningOf(caster).filter(r => runningAlive(caster, r.key)).map(r => ({ ...r, tie: tiedTo(caster, r) })).filter(r => hangs(r.tie));
 }
 
 /* ---------- ending ---------- */
@@ -68,12 +70,12 @@ export async function endSpell(caster, key, why, { turn = null } = {}) {
     if (!t.actor.items.has(t.effect.id)) continue;
     const kept = t.effect.toObject();
     const values = Object.fromEntries(t.actor.items.filter(i => i.type === "condition" && i.flags?.pf2e?.grantedBy?.id === t.effect.id && i.value != null).map(i => [i.slug, Number(i.value)]));
-    await t.actor.deleteEmbeddedDocuments("Item", [t.effect.id], RAW);
+    try { await t.actor.deleteEmbeddedDocuments("Item", [t.effect.id], RAW); } catch (e) { console.warn(`${ID} | spell end`, e); continue; }   /* review E4: one gone item never costs the card and its Undo */
     changes.push({ actor: t.actor.uuid, kept, values });
     ended.push({ label: t.label, name: t.name });
   }
   let reminder = null;
-  if (tie.reminder && caster.items.has(tie.reminder.id)) { reminder = tie.reminder.toObject(); await caster.deleteEmbeddedDocuments("Item", [tie.reminder.id], RAW); }
+  if (tie.reminder && caster.items.has(tie.reminder.id)) { reminder = tie.reminder.toObject(); await caster.deleteEmbeddedDocuments("Item", [tie.reminder.id], RAW).catch(e => { console.warn(`${ID} | spell end`, e); reminder = null; }); }
   await caster.update({ [`flags.${ID}.running`]: runningOf(caster).filter(r => r.key !== key) });
   if (!ended.length && !tie.holds) return null;
   const tok = caster.token ?? caster.getActiveTokens?.(false, true)?.[0]?.document ?? null;
@@ -100,7 +102,8 @@ export async function undoSpellEnd(message) {
     const caster = await fromUuid(c.caster).catch(() => null);
     if (caster) {
       if (c.record && !runningOf(caster).some(r => r.key === c.key)) {
-        const kept = c.turn ? { combat: c.turn.combat, round: c.turn.round } : c.record.kept ?? null;
+        const t = c.turn ?? castTurn(caster);   /* review E5: an undone Dismiss counts as Sustained this turn */
+        const kept = t ? { combat: t.combat, round: t.round } : c.record.kept ?? null;
         await caster.update({ [`flags.${ID}.running`]: [...runningOf(caster), { ...c.record, kept }] });
       }
       if (c.reminder && !caster.items.has(c.reminder._id)) await restoreCopies(caster, [c.reminder], RAW);
@@ -113,16 +116,12 @@ export async function undoSpellEnd(message) {
 /* ---------- Sustain ---------- */
 
 /** The caster's turn in the running encounter now: { combat, round, who } or null. */
-function turnNow(caster) {
-  const combat = game.combat?.started ? game.combat : game.combats?.find(c => c.started && c.combatants.some(x => x.actor === caster)) ?? null; if (!combat) return null;
-  const who = combat.combatants.find(x => x.actor === caster || x.actor?.uuid === caster?.uuid); if (!who) return null;
-  return { combat: combat.id, round: combat.round, who: who.id };
-}
+const turnNow = caster => castTurn(caster);   /* review E3: one lookup for the caster's encounter */
 
 /** Mark a running spell Sustained this round (a Sustain card, or the Sustain button). Outside an encounter there's nothing to keep. */
-export async function markKept(caster, key) {
+export async function markKept(caster, key, turn = null) {
   if (!isActiveGM() || !caster) return false;
-  const t = turnNow(caster); if (!t) return false;
+  const t = turn ?? turnNow(caster); if (!t) return false;   /* review B2: the turn as the Sustain arrived */
   const list = runningOf(caster); if (!list.some(r => r.key === key)) return false;
   await caster.update({ [`flags.${ID}.running`]: list.map(r => r.key === key ? { ...r, kept: { combat: t.combat, round: t.round } } : r) });
   await setRow(caster, key, "kept");
@@ -165,26 +164,26 @@ async function onTurnEnd(combatant, round) {
 /* ---------- Sustain and Dismiss cards, Sustain Reminder ---------- */
 
 /** PF2e's Sustain or Dismiss action posted by a caster: the spell it means, or a pick on the card when it could mean several. */
-async function onActionCard(message, kind) {
-  const caster = message.actor; if (!caster) return;
-  const recs = runningWithTies(caster);
+async function onActionCard(message, kind, { user = null, turn = null } = {}) {
+  const caster = message.actor; if (!caster || !mayAct(caster.uuid, user)) return;   /* review E1: only the caster's own players or a GM */
+  const recs = kind === "sustain" ? runningWithTies(caster).filter(r => !turn || offerSustain(r, turn)) : runningWithTies(caster);   /* a spell cast this turn needs no Sustain */
   const m = meant(kind, recs);
-  if (m.pick) { if (kind === "sustain") await markKept(caster, m.pick); else { await endSpell(caster, m.pick, "dismissed"); await setRow(caster, m.pick, "ended"); } return; }
+  if (m.pick) { if (kind === "sustain") await markKept(caster, m.pick, turn); else { await endSpell(caster, m.pick, "dismissed"); await setRow(caster, m.pick, "ended"); } return; }
   if (m.choices.length) await message.update({ [`flags.${ID}.spellPick`]: Forced({ kind, caster: caster.uuid, choices: m.choices, picked: null }) });
 }
 
 /** A pick on a Sustain or Dismiss card (active GM). */
-async function pickOn(message, key) {
+async function pickOn(message, key, turn = null) {
   const p = message?.flags?.[ID]?.spellPick; if (!p || p.picked) return;
   const caster = await fromUuid(p.caster).catch(() => null), c = p.choices.find(x => x.key === key); if (!caster || !c) return;
   await message.update({ [`flags.${ID}.spellPick.picked`]: c.name });
-  if (p.kind === "sustain") await markKept(caster, key); else { await endSpell(caster, key, "dismissed"); await setRow(caster, key, "ended"); }
+  if (p.kind === "sustain") await markKept(caster, key, turn); else { await endSpell(caster, key, "dismissed"); await setRow(caster, key, "ended"); }
 }
 
 /** PF2e Sustain Reminder's "Sustaining: <spell>" effect taken off the caster (by hand): the player stopped Sustaining it. */
 async function onReminderGone(item) {
   const caster = item.actor; if (!caster) return;
-  const rec = runningOf(caster).filter(r => r.sustained && sustainingSlug(r.slug) === item.slug).at(-1); if (!rec) return;
+  const rec = runningOf(caster).filter(r => r.sustained && sustainingSlug(r.slug) === item.slug).at(-1); if (!rec || !runningAlive(caster, rec.key)) return;   /* its own expiry at the end of the duration is not a stop */
   if (!hangs(tiedTo(caster, rec))) return;
   await endSpell(caster, rec.key, "stopped");
   await setRow(caster, rec.key, "ended");
@@ -192,21 +191,27 @@ async function onReminderGone(item) {
 
 /* ---------- buttons, rendering, hooks ---------- */
 
+/** The caster's turn as an ask arrives (review B2: read before the queue, which may run after the turn has moved on). */
+function turnFor(what) {
+  const card = game.messages.get(what?.card), f = card?.flags?.[ID], u = f?.sustainCard?.caster ?? f?.spellPick?.caster;
+  const a = u ? fromUuidSync(u) : null; return a ? castTurn(a) : null;
+}
+
 const mayAct = (casterUuid, user) => { if (user?.isGM) return true; const a = fromUuidSync(casterUuid); return !!a?.testUserPermission?.(user, "OWNER"); };
 async function ask(what) {
-  if (isActiveGM()) return later(() => doAsk(what, game.user));
+  if (isActiveGM()) { const turn = turnFor(what); return later(() => doAsk(what, game.user, turn)); }
   return ChatMessage.implementation.create({ content: "<p>A spell's Sustain or Dismiss, for the GM's page.</p>", whisper: game.users.filter(u => u.isGM).map(u => u.id),
     flags: { [ID]: { spellEndAsk: what } } });
 }
-async function doAsk(what, user) {
+async function doAsk(what, user, turn = null) {
   const card = game.messages.get(what.card); if (!card) return null;
   if (what.undo) return user?.isGM ? undoSpellEnd(card) : null;
   const s = card.flags?.[ID]?.sustainCard, p = card.flags?.[ID]?.spellPick, casterUuid = s?.caster ?? p?.caster;
   if (!casterUuid || !mayAct(casterUuid, user)) return null;
   const caster = await fromUuid(casterUuid).catch(() => null); if (!caster) return null;
-  if (what.pick) return pickOn(card, what.pick);
+  if (what.pick) return pickOn(card, what.pick, turn ?? null);
   const row = (s?.rows ?? []).find(r => r.key === (what.sustain ?? what.dismiss)); if (!row || row.state !== "ask") return null;
-  if (what.sustain) return markKept(caster, what.sustain);
+  if (what.sustain) return markKept(caster, what.sustain, s?.turn ?? turn);   /* review B2: the card's own turn */
   if (what.dismiss) { await endSpell(caster, what.dismiss, "dismissed"); return setRow(caster, what.dismiss, "ended"); }
   return null;
 }
@@ -258,9 +263,11 @@ export function spellEndHooks() {
   Hooks.on("createChatMessage", (m, _o, userId) => {
     if (!isActiveGM()) return;
     const a = m.flags?.[ID]?.spellEndAsk;
-    if (a) { const user = game.users.get(userId); later(async () => { await m.delete().catch(() => null); await doAsk(a, user); }); return; }
+    if (a) { const user = game.users.get(userId), turn = turnFor(a); later(async () => { await m.delete().catch(() => null); await doAsk(a, user, turn); }); return; }
     if (!spellEndsOn() || m.flags?.[ID]?.handled) return;
-    const kind = spellActionKind(m); if (kind) later(() => onActionCard(m, kind));
+    const kind = spellActionKind(m); if (!kind) return;
+    const user = game.users.get(userId), turn = m.actor ? castTurn(m.actor) : null;
+    later(() => onActionCard(m, kind, { user, turn }));
   });
   Hooks.on("deleteItem", (item, options) => {
     if (!isActiveGM() || !spellEndsOn() || options?.[ID]?.raw || item.type !== "effect" || !String(item.slug ?? "").startsWith(SUSTAINING_PREFIX)) return;

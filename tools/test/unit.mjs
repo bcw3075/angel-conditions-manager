@@ -1175,6 +1175,10 @@ t("0.13.2: the ended turn's round, and judging a sustained spell", () => {
   assert.equal(SE.offerSustain({ sustained: true, cast: { combat: "c", round: 1, who: "w" } }, turn), true);
   assert.equal(SE.offerSustain({ sustained: true, kept: { combat: "c", round: 2 } }, turn), false);
   assert.equal(SE.offerSustain({ sustained: false }, turn), false);
+  /* review E2: a reaction cast earlier in the round, before the caster's own turn, must be Sustained on that turn */
+  assert.equal(SE.judgeSustain({ sustained: true, cast: { combat: "c", round: 2, who: "w", own: false } }, turn), "ends");
+  assert.equal(SE.offerSustain({ sustained: true, cast: { combat: "c", round: 2, who: "w", own: false } }, turn), true);
+  assert.equal(SE.judgeSustain({ sustained: true, cast: { combat: "c", round: 2, who: "w", own: true } }, turn), "cast");
 });
 t("0.13.2: which spell a Sustain or Dismiss means, and the words", () => {
   const a = { key: "a", name: "Slow", sustained: false }, b = { key: "b", name: "Puppet Strings", sustained: true }, c = { key: "c", name: "Hypnotize", sustained: true };

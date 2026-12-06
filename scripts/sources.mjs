@@ -28,12 +28,13 @@ export const runningAlive = (actor, key) => { const r = runningOf(actor).find(x 
 export function castTurn(caster) {
   const combat = game.combats?.find(c => c.started && c.combatants.some(x => x.actor === caster || x.actor?.uuid === caster?.uuid)) ?? null;
   const who = combat?.combatants.find(x => x.actor === caster || x.actor?.uuid === caster?.uuid) ?? null;
-  return combat && who ? { combat: combat.id, round: combat.round, who: who.id } : null;
+  /* review E2: a cast outside the caster's own turn (a reaction) must be Sustained on its next turn */
+  return combat && who ? { combat: combat.id, round: combat.round, who: who.id, own: combat.combatant?.id === who.id } : null;
 }
 
 /** Keep a real cast with a duration as a running spell on its caster (active GM). Answers the record or null. Since 0.13.2 every real
     cast is recorded as its card posts (main.mjs), and a recast of the same card keeps the first record. */
-export async function recordRunning(message) {
+export async function recordRunning(message, { cast } = {}) {
   if (!isActiveGM() || !isCastCard(message)) return null;
   const had = message.actor ? runningOf(message.actor).find(r => r.key === message.id) : null; if (had) return had;
   const spell = message.item, caster = message.actor; if (!spell || !caster) return null;
@@ -43,7 +44,7 @@ export async function recordRunning(message) {
   const rec = { key: message.id, uuid: spell.uuid ?? message.flags?.pf2e?.origin?.uuid ?? null, name: spell.name, slug: spell.slug ?? null,
     rank: Number(message.flags?.pf2e?.origin?.castRank) || spell.rank || null, dc: spell.spellcasting?.statistic?.dc?.value ?? null,
     at: now(), seconds: dur.value * (SECONDS[dur.unit] ?? 0), sustained, token: message.token?.uuid ?? null,
-    targets: [...new Set(message.flags?.[ID]?.targets ?? [])], cast: castTurn(caster), kept: null };
+    targets: [...new Set(message.flags?.[ID]?.targets ?? [])], cast: cast !== undefined ? cast : castTurn(caster), kept: null };   /* review B2: the turn as the card arrived, when the hook read it */
   const list = runningOf(caster).filter(r => r.key !== rec.key && (!Number.isFinite(r.seconds) || now() - r.at < r.seconds + 86400)).slice(-19);
   await caster.update({ [`flags.${ID}.running`]: [...list, rec] });
   return rec;

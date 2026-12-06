@@ -37,7 +37,7 @@ export function endedRound(combat, combatantId) {
 export function judgeSustain(rec, turn) {
   if (!rec?.sustained || !turn) return "skip";
   const c = rec.cast;
-  if (c && c.combat === turn.combat && c.round === turn.round && c.who === turn.who) return "cast";
+  if (c && c.own !== false && c.combat === turn.combat && c.round === turn.round && c.who === turn.who) return "cast";   /* review E2: on its own turn only */
   const k = rec.kept;
   if (k && k.combat === turn.combat && k.round === turn.round) return "kept";
   return "ends";
@@ -47,7 +47,7 @@ export function judgeSustain(rec, turn) {
 export function offerSustain(rec, turn) {
   if (!rec?.sustained || !turn) return false;
   const c = rec.cast;
-  if (c && c.combat === turn.combat && c.round === turn.round && c.who === turn.who) return false;
+  if (c && c.own !== false && c.combat === turn.combat && c.round === turn.round && c.who === turn.who) return false;
   const k = rec.kept;
   return !(k && k.combat === turn.combat && k.round === turn.round);
 }
