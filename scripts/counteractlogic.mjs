@@ -47,7 +47,7 @@ export function conditionsIn(text) {
 /** Split a description at its Heightened entries: { base, heightened: [{ rank, text }] } (a "(+1)" step is left out: none counteracts more). */
 function heightenedParts(html) {
   const s = String(html ?? "");
-  const at = s.search(/<(?:p|hr)[^>]*>\s*(?:<strong>)?\s*Heightened\s*\(/i) >= 0 ? s.search(/<(?:p|hr)[^>]*>\s*(?:<strong>)?\s*Heightened\s*\(/i) : s.search(/Heightened\s*\(\d/i);
+  const tagged = s.search(/<(?:p|hr)[^>]*>\s*(?:<strong>)?\s*Heightened\s*\(/i), at = tagged >= 0 ? tagged : s.search(/Heightened\s*\(\d/i);   /* code review CM-12 (0.13.4): searched once */
   if (at < 0) return { base: s, heightened: [] };
   const base = s.slice(0, at), rest = s.slice(at), heightened = [];
   for (const m of rest.matchAll(/Heightened\s*\((\d+)(?:st|nd|rd|th)\)([\s\S]*?)(?=Heightened\s*\(|$)/gi)) heightened.push({ rank: Number(m[1]), text: m[2] });

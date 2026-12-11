@@ -17,6 +17,8 @@ Turn start and end: stunned lowers the actions a creature regains, frightened go
 - **Never both** (Angel's call): each job checks Workbench's own setting on the page first and leaves the job to Workbench while it is on (a browser where it couldn't be switched); frightened and stunned are done at most once a creature a round, a turn card is applied once.
 
 - **Frightened's turn-end drop goes through the source record** (0.13.0, cm-9): `lowerCondition` with `turnEnd`, so every copy drops (a timed copy included), a floor (Dirge of Doom, Aura of Despair, Workbench's minimum) or a steady hold stops it and the card says why, and a champion's Aura of Courage adds its extra decline (lowering's `auraAtTurnEnd`).
+- **Names by PF2e's name rule** (0.13.4, code review CM-1): the stunned card hide a name from players only when `nameHidden` says so (PF2e's "tokens determine NPC name visibility" rule on and the token's name hidden), as every other card does. Before, every NPC's name was treated as hidden while that rule was off.
+
 ## How it works
 - `pf2e.startTurn` (active GM): `reduceStunned` for the combatant and its minions: `stunPlan`, `updateConditionValue` or remove, `flags.<id>.stunReduction` `{ combat, round, reducedBy }` (and Workbench's while active), a card with `flags.<id>.stunCard` and an Undo (`undoStun`: `increaseCondition` by the amount lost, the flags cleared).
 - `pf2e.endTurn` (active GM): `reduceFrightened`: `frightenedDrop`, `flags.<id>.frightAt` "combat:round", the round the ended turn belonged to (`combat.previous`: when the last turn of a round ends, the combat already counts the next round).
@@ -36,6 +38,7 @@ Turn start and end: stunned lowers the actions a creature regains, frightened go
 - (tn-8) {live} A Runner monster turn with stunned and persistent damage on the monster: the Runner gives it the right number of actions (reads the stun count), the damage is applied once, nothing doubles.
 - (tn-9) {unit} The pure logic: frightened, stunned, the stun flag, card words, which cards are persistent damage or healing, the Workbench settings list.
 - (tn-10) {live} Frightened 2 with a floor of 1 from the timed-condition tool: the turn end stops at 1; with an enemy's Aura of Despair within 15 feet, too.
+- (tn-11) {live} {player} With PF2e's name visibility rule off, a stunned NPC's turn-start card goes to everyone (not whispered), naming it; with the rule on and its name hidden, to the GMs only.
 
 ## Traps
 - When the last turn of a round ends, `pf2e.endTurn` fires after the combat has moved on, so `combat.round` is already the next round; the round the turn belonged to is `combat.previous.round` (seen live, 0.7.0).

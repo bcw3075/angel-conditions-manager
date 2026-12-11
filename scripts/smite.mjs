@@ -1,7 +1,7 @@
 /* Smite (0.12.1): PF2e puts Effect: Smite on the champion, marks the enemy and ends it at the start of the champion's next turn. This
    keeps it going while the marked enemy stays hostile (see smitelogic.mjs), ends an earlier Smite when it is used again, and ends an
    extended one when the enemy leaves the fight or the encounter ends. Active GM's page, in an encounter. */
-import { ID, restoreCopies } from "./effect.mjs";
+import { ID, restoreCopies, nameHidden as nameRuleHides, escHTML } from "./effect.mjs";
 import { hostileAct } from "./maneuvers.mjs";
 import { SMITE_EFFECT, ENDS_ON_HOSTILE, hostileEnds, onHostile, onEnemyTurnEnd, hostileToSmiter, smiteWords } from "./smitelogic.mjs";
 
@@ -14,7 +14,7 @@ const sourceOf = e => e?._stats?.compendiumSource ?? e?.flags?.core?.sourceId ??
 const isSmite = e => e?.type === "effect" && sourceOf(e) === SMITE_EFFECT;
 const markOf = e => (e?.system?.rules ?? []).find(r => r.key === "TokenMark")?.uuid ?? null;
 const stateOf = e => e?.flags?.[ID]?.smite ?? null;
-const esc = s => foundry.utils.escapeHTML?.(s) ?? s;
+const esc = escHTML;   /* code review CMS-4 (0.13.4) */
 const restoring = new Set();   /* effects an Undo is putting back: not a new use of Smite (review 1) */
 
 /** Every Smite effect on the encounter's creatures, with its champion and marked enemy. */
@@ -28,8 +28,7 @@ function smites(combat) {
   return out;
 }
 
-const nameHidden = tok => { let rule = false; try { rule = !!game.settings.get("pf2e", "metagame_tokenSetsNameVisibility"); } catch { rule = false; }
-  return !!tok?.hidden || (rule && tok?.playersCanSeeName === false); };
+const nameHidden = tok => !!tok?.hidden || nameRuleHides(tok);
 
 async function card(kind, s, data = {}) {
   const e = { kind, champion: s.championTok?.name ?? s.champion?.name, enemy: s.enemyTok?.name ?? "its target" };

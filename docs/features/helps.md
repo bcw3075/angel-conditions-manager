@@ -14,6 +14,7 @@ Help from others and the creature's own hands: Administer First Aid's results, e
 - **Interact to end** (the result's text, e.g. Dazzling Flash): the button is on the spell save card's row, for that creature's players and the GM; a count of actions when the text asks for more than one; conditional ones ("if the creature moves outside the area") stay the GM's.
 - **Not built here**: the 8 spells, 43 feats and 47 items that change the recovery DC or grant a check (Stanching and Quenching runes, Blood Booster, Cauterize Wounds) and the Interact clauses of non-spell saves and attacks (0.14.0's saves that aren't spells will reuse `readInteract`).
 - **Setting** "First aid, help with persistent damage, and Interact to end" (on by default).
+- **The assisted recovery cards are the module's own** (0.13.4, code review CM-7): its roll card and its result card carry `flags.angel-conditions-manager.handled`, so no other feature acts on them.
 
 ## How it works
 `helplogic.mjs` is pure: `readInteract(text)` ([{ slug, n, to, by, endsSpell }]), `interactLabel`, `assistDC`, `flatPassed`, `firstAidKind` (from the check's roll options), `helpWords`.

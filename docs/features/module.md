@@ -1,6 +1,6 @@
 ---
 feature: module
-files: [scripts/main.mjs, module.json, tools/test/unit.mjs, tools/setup/calendar-off.js]
+files: [scripts/main.mjs, scripts/guardlogic.mjs, module.json, tools/test/unit.mjs, tools/setup/calendar-off.js]
 functions: []
 dependsOn: []
 since: 0.1.0
@@ -17,6 +17,8 @@ The module itself: its settings, its hooks (who acts where), the API other modul
 
 - **A setting** (0.13.2): "End a spell's conditions when the spell ends" (spellEnds, on by default); the API gains `spellTies(caster, key)`, `runningWithTies(caster)`, `endSpell(caster, key, why)`, `markKept(caster, key)` and `undoSpellEnd(cardId)` (`spell-ending.md`). Every real cast is recorded as a running spell as its card posts (`sources.md`).
 - **Two settings** (0.13.1): "Counteract conditions with spells, feats and items" (counteract) and "First aid, help with persistent damage, and Interact to end" (helps), both on by default; the API gains their test entry points. Administer First Aid checks keep the roller's targets (preCreate), as Treat Wounds does.
+- **Card data only a GM writes** (0.13.4, code review CMS-1): Foundry lets a player create or change their own chat messages with any flags, so a card with this module's Undo data could be forged from the console and a GM's Undo would then do what it says. Every GM page takes off, at once, any of this module's card data that a player's page wrote, other than the keys a player's page writes itself (`scripts/guardlogic.mjs`, `PLAYER_KEYS`: kept targets, a blow's dealt figure, a player's counteract roll and the requests a player's button sends); the active GM's page makes that stick. Registered before every other chat hook.
+- **The queue hands back each job's own result** (0.13.4, code review CM-3): a button around a failed job sees the failure and is enabled again; the queue itself carries on; the log names the job; a job that runs 30 seconds is reported once (console, and a warning to the GM), because every later automatic job waits for it. So the API's queued test entries (handleCast, handleAfter and the like) now reject when their job fails, where they used to resolve.
 
 ## How it works
 - `init`: the world settings `flatChecks`, `buffs`, (0.3.0) `afterEffects`, (0.4.0) `dcs`, (0.5.0) `replaceToolbelt`, (0.6.0) `afflictions`, (0.7.0) `turns` and `replaceWorkbench`, (0.8.0) `dying` (all on by default; hidden: `workbenchWas`, and per browser `workbenchWasClient`), (0.5.0) the Timers' hooks (`timerHooks`: redraws, the token controls' button, the token HUD's hourglass), (0.4.0) the remembered DCs' own hooks (`dcHooks`: save cards, Toolbelt's save rows, conditions made or raised, turn start and end), (0.6.0) the afflictions' (`afflictHooks`: the clock, turns, an affliction ended by hand), (0.7.0) turn start and end (`turnHooks`: `pf2e.startTurn`, `pf2e.endTurn`, persistent damage cards, the stunned card), and (0.8.0) dying (`dyingHooks`: HP updates, damage-taken and recovery cards, dying removed, unconscious made, the recovery prompt at turn start).
@@ -33,6 +35,9 @@ The module itself: its settings, its hooks (who acts where), the API other modul
 - (md-3) {live} A card stamped `flags.angel-conditions-manager.handled` is left alone (no effect, no line).
 - (md-4) {live} With the setting off, a buff cast does nothing; with `flatChecks` off, no flat check rolls.
 - (md-5) {unit} Hook handlers have block bodies.
+- (md-6) {unit} `forgedKeys`: the keys a player's page may write pass; any other key, or a deletion of one, is named.
+- (md-7) {live} {player} A message made from Test Player's page carrying this module's `lowering` card data (and a `targets` list) comes out with `targets` kept and `lowering` gone on the GM's pages and in the database; no Undo button is drawn for it; the same flags written on a GM's card stay.
+- (md-8) {live} A queued job that throws: the caller's promise rejects (the API answers the error), the next queued job still runs, and the console names the job.
 
 ## Traps
 - A test cast made from the Bridge's page does nothing: the Bridge's account is the one Encounter Builder's `runner` setting names, and a card that account writes is the Runner's (cm-1). Cast test spells from the hidden Angel or Test Player session (0.12.1 live test: twenty minutes went on a "bug" that was this rule working).

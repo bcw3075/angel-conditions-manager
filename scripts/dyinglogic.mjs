@@ -42,7 +42,8 @@ export function hpChange(applied) {
     "hit". text: the card's text; lines: { none: [...], instant: [...] }, the language file's lines with {placeholders} and <tags>. */
 export function damageWords(text, lines = {}) {
   const t = plain(text);
-  const has = l => fragments(l).every(f => t.includes(f));
+  /* code review CM-5 (0.13.4): a line whose fixed parts are all short gives no parts, and [].every() is true: such a line matches nothing */
+  const has = l => { const parts = fragments(l); return parts.length > 0 && parts.every(f => t.includes(f)); };
   if ((lines.instant ?? []).some(l => l && has(l))) return "instant";
   if ((lines.none ?? []).some(l => l && has(l))) return "none";
   return "hit";

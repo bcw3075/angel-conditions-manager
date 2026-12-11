@@ -1,6 +1,13 @@
 /* Putting a spell effect on a creature, once: the module's shared helper (offered to other modules as api.applyEffect). */
 import { ownedItemChoices, understands } from "./logic.mjs";
 export const ID = "angel-conditions-manager";
+/** Is a token's name hidden from players? PF2e's playersCanSeeName is false for every NPC token unless its "tokens determine NPC name
+    visibility" rule is on (traps; found live in 0.9.0 and 0.12.0's test builds), so the rule is read first: with it off, players see
+    every name (code review CM-1, 0.13.4: the one home of this test). Takes a token document, a token object or a combatant. */
+export const nameRule = () => { try { return !!game.settings.get("pf2e", "metagame_tokenSetsNameVisibility"); } catch { return false; } };
+export const nameHidden = t => nameRule() && (t?.document ?? t)?.playersCanSeeName === false;
+/** HTML-escape text for a card (code review CMS-4, 0.13.4): one regex version, with no fallback to the raw text. */
+export const escHTML = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 /** A card another module stamped `handled` but hands over for one job (0.11.0, cm-7): `flags.angel-conditions-manager.handOver` is "retch"
     (its Retch roll, made through api.retch), "escape" (its Escape check) or "poison" (a Strike's attack card: a poison it carries asks for the
     target's save). Nothing else on such a card is touched. */

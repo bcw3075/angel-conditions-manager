@@ -4,7 +4,7 @@
    every character, the Encounter Runner's fights included: they belong to the creature, not to a card (cm-1's card rule doesn't apply to
    a damage-taken card; it does to a recovery check card). All of it runs on the active GM's page, one job at a time (main.mjs's queue).
    Each change gets a card with the GM's Undo. */
-import { ID } from "./effect.mjs";
+import { ID, nameHidden, escHTML } from "./effect.mjs";
 import { takingOver, workbenchDoes } from "./takeover.mjs";
 import { goesDying, hitFacts, hpChange, damageWords, knockOut, hurtWhileDying, afterRecovery, isRecoveryCard, dyingAtRoll, FEATS, USED, usedEffect,
   sparedWounded, ferocity, initiativeBefore, heldItems, dyingWords, enemyAtZero } from "./dyinglogic.mjs";
@@ -127,11 +127,10 @@ async function moveBefore(combatant, by) {
   if (combatant.initiative === to) return null;
   await setInitiative(combat, combatant, to);
   /* review 6: a creature players can't see, or whose name they can't, isn't named on a card they see */
-  if (by.hidden || by.token?.hidden || (nameRule() && by.token?.playersCanSeeName === false)) return true;   /* the card then says "the one that knocked <name> out" */
+  if (by.hidden || by.token?.hidden || nameHidden(by.token)) return true;   /* the card then says "the one that knocked <name> out" */
   return by.token?.name ?? by.name ?? null;
 }
 /** PF2e hides a token's name from players only when "tokens set name visibility" is on; otherwise every name shows (seen live in 0.8.0). */
-const nameRule = () => { try { return !!game.settings.get("pf2e", "metagame_tokenSetsNameVisibility"); } catch { return false; } };
 function moverFor(combatant, originUuid) {
   const combat = combatant?.parent; if (!combat) return null;
   let origin = null; try { origin = originUuid ? fromUuidSync(originUuid, { strict: false }) : null; } catch { origin = null; }   /* review 16 */
@@ -194,11 +193,11 @@ async function card(actor, token, e, data = {}) {
   const name = token?.name ?? actor.name;
   /* test build 1 of 0.9.0: PF2e's playersCanSeeName is false for every NPC token unless its name rule is on (traps), so a monster's
      card was whispered to the GMs though players see its name: read the rule first, as moveBefore does */
-  const hidden = !!token?.hidden || !!combatant?.hidden || (nameRule() && token?.playersCanSeeName === false);
+  const hidden = !!token?.hidden || !!combatant?.hidden || nameHidden(token);
   const text = dyingWords({ ...e, name });
   const flags = { kind: e.kind, actor: actor.uuid, words: e, snap: data.snap ?? null, items: data.items ?? [], made: data.made ?? [], facts: data.facts ?? null, undone: false };
   const m = await ChatMessage.implementation.create({
-    speaker: ChatMessage.implementation.getSpeaker({ actor, token }), content: `<p>${foundry.utils.escapeHTML?.(text) ?? text}</p>`,
+    speaker: ChatMessage.implementation.getSpeaker({ actor, token }), content: `<p>${escHTML(text)}</p>`,
     whisper: hidden ? ChatMessage.implementation.getWhisperRecipients("GM").map(u => u.id) : [],
     flags: { [ID]: { handled: true, dyingCard: flags } },
   });
@@ -343,8 +342,9 @@ export async function recovery(message) {
   const from = dyingAtRoll(ctx.options) ?? valueOf(actor, "dying"); if (!from) return null;
   /* review 14: one recovery check a turn: a second one rolled after this turn's was applied is left to the GM */
   const done = game.messages.contents.findLast(x => x.flags?.[ID]?.recoveryTurn?.actor === actor.uuid);
-  if (!ctx.isReroll && done?.flags[ID].recoveryTurn.rolled && done.flags[ID].recoveryTurn.round === (combatantOf(actor)?.parent?.round ?? -1) && done.flags[ID].recoveryTurn.combat === (combatantOf(actor)?.parent?.id ?? null)) {
-    await ChatMessage.implementation.create({ content: `<p>${foundry.utils.escapeHTML?.(`${actor.name} already rolled a recovery check this turn: this one isn't applied (the GM can change dying by hand).`)}</p>`, whisper: ChatMessage.implementation.getWhisperRecipients("GM").map(u => u.id), flags: { [ID]: { handled: true } } });
+  const fight = combatantOf(actor)?.parent ?? null;   /* code review CM-12 (0.13.4): worked out once */
+  if (!ctx.isReroll && done?.flags[ID].recoveryTurn.rolled && done.flags[ID].recoveryTurn.round === (fight?.round ?? -1) && done.flags[ID].recoveryTurn.combat === (fight?.id ?? null)) {
+    await ChatMessage.implementation.create({ content: `<p>${escHTML(`${actor.name} already rolled a recovery check this turn: this one isn't applied (the GM can change dying by hand).`)}</p>`, whisper: ChatMessage.implementation.getWhisperRecipients("GM").map(u => u.id), flags: { [ID]: { handled: true } } });
     return null;
   }
   const token = tokenOf(actor), combatant = combatantOf(actor, token), snap = snapshot(actor, combatant);
@@ -374,7 +374,7 @@ export async function recoveryTurn(combatant) {
   if (!actor.hasPlayerOwner) { await actor.rollRecovery?.(); return { rolled: true }; }
   const text = dyingWords({ kind: "turn", name: token?.name ?? actor.name, dying, dc });
   const m = await ChatMessage.implementation.create({
-    speaker: ChatMessage.implementation.getSpeaker({ actor, token }), content: `<p>${foundry.utils.escapeHTML?.(text) ?? text}</p>`,
+    speaker: ChatMessage.implementation.getSpeaker({ actor, token }), content: `<p>${escHTML(text)}</p>`,
     flags: { [ID]: { handled: true, recoveryTurn: { actor: actor.uuid, dying, dc, rolled: false, round: combatant.parent?.round ?? null, combat: combatant.parent?.id ?? null } } },
   });
   return { card: m?.id ?? null };

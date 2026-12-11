@@ -1,7 +1,7 @@
 /* Timers and the timed-condition tool (0.5.0): the GM's Timers list of every timed effect and affliction on the party and the
    scene's creatures, and the tool that puts a condition on for a time (replacing PF2e Toolbelt's Condition Manager, which is
    switched off for every user). */
-import { ID } from "./effect.mjs";
+import { ID, nameHidden } from "./effect.mjs";
 import { afflictionOf, afflictOn } from "./afflict.mjs";
 import { parseAffliction, isAfflictionItem } from "./afflictlogic.mjs";
 import { holdFromTool, holdLines, holdsSettingOn } from "./sources.mjs";
@@ -30,7 +30,7 @@ export async function putTimed(target, { slug, value = 1, duration = { value: 1,
   if (origin) {
     const oa = origin.actor ?? origin, ot = origin.token ?? oa?.token ?? oa?.getActiveTokens?.(false, true)?.[0] ?? null;
     /* the effect's name shows to the bearer's owners: no name players can't see (review 2) */
-    const seen = (ot?.document ?? ot)?.playersCanSeeName ?? true;
+    const seen = !nameHidden(ot);   /* code review CM-1 (0.13.4): the name rule first */
     if (oa?.uuid && oa.uuid !== actor.uuid) o = { actor: oa.uuid, token: ot?.uuid ?? ot?.document?.uuid ?? null, name: seen ? (ot?.name ?? oa.name) : null };
   }
   const data = timedEffectData(ID, { condition, value, duration, origin: o, hidden: game.user.isGM && hidden, label, dc, stat, source, by: game.user.id, counter });
@@ -48,7 +48,7 @@ export async function openTool({ tokens = null, slug = null, value = 1 } = {}) {
   const conds = conditionList();
   const combat = game.combat, current = combat?.combatant ?? null;
   const originOpts = [`<option value="">Nobody else (its own turn)</option>`]
-    .concat((combat?.combatants?.contents ?? []).filter(c => c.actor).map(c => `<option value="${c.id}" ${current?.id === c.id && !actors.some(a => a.uuid === c.actor.uuid) ? "selected" : ""}>${esc(game.user.isGM || c.playersCanSeeName ? c.name : "Unknown")}</option>`));
+    .concat((combat?.combatants?.contents ?? []).filter(c => c.actor).map(c => `<option value="${c.id}" ${current?.id === c.id && !actors.some(a => a.uuid === c.actor.uuid) ? "selected" : ""}>${esc(game.user.isGM || !nameHidden(c.token ?? c) ? c.name : "Unknown")}</option>`));
   const opt = (vals, sel, words) => vals.map(v => `<option value="${v}" ${v === sel ? "selected" : ""}>${esc(words(v))}</option>`).join("");
   const unitWords = u => ({ rounds: "Rounds", minutes: "Minutes", hours: "Hours", days: "Days", unlimited: "Until removed", encounter: "Until the encounter ends" })[u];
   const expWords = e => ({ "turn-start": "At the start of the turn", "turn-end": "At the end of the turn", "round-end": "At the end of the round" })[e];

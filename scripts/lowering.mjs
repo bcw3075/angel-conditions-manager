@@ -9,8 +9,7 @@ import { isCastCard, feetBetween, spaceOf } from "./logic.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { readOnGain, readWouldGain, readTurnAura, readUse, lowerWords } from "./lowerlogic.mjs";
 import { readHolds, sentences } from "./sourcelogic.mjs";
-import { holdsSettingOn, lowerCondition, turnEndTime, restoreLowered, addHolds, dropHolds, runningOf, recordRunning, copiesOf } from "./sources.mjs";
-import { plainText } from "./dclogic.mjs";
+import { lowerCondition, turnEndTime, restoreLowered, addHolds, dropHolds, runningOf, recordRunning, copiesOf } from "./sources.mjs";
 import { counteracts } from "./counteract.mjs";
 
 const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
@@ -349,7 +348,7 @@ const button = (label, fn) => {
 const mayPick = (message, user) => !!user?.isGM || !!message.actor?.testUserPermission?.(user, "OWNER");
 async function ask(message, p, key) {
   if (isActiveGM()) return later(() => pickLowering(message, p, key));
-  return ChatMessage.create({ content: "<p>A choice, for the GM's page.</p>", whisper: game.users.filter(u => u.isGM).map(u => u.id), flags: { [ID]: { lowerPick: { card: message.id, p, key } } } });
+  return ChatMessage.implementation.create({ content: "<p>A choice, for the GM's page.</p>", whisper: game.users.filter(u => u.isGM).map(u => u.id), flags: { [ID]: { lowerPick: { card: message.id, p, key } } } });
 }
 
 export function renderLowering(message, html) {
@@ -386,7 +385,7 @@ export function loweringHooks() {
     const p = m.flags?.[ID]?.lowerPick;
     if (p) { const card = game.messages.get(p.card), user = game.users.get(userId);
       later(async () => { if (card && mayPick(card, user)) await pickLowering(card, p.p, p.key); await m.delete().catch(() => null); }); return; }
-    if (isCastCard(m)) { if (ownedElsewhere(m)) return; if (holdsSettingOn()) later(() => recordRunning(m)); if (loweringOn() && areaFoesOf(m.item)) later(() => handleAreaFoes(m)); return; }
+    if (isCastCard(m)) { if (ownedElsewhere(m)) return; if (loweringOn() && areaFoesOf(m.item)) later(() => handleAreaFoes(m)); return; }
     const kind = useCardKind(m); if (kind) later(() => handleUse(m, kind));
   });
 }

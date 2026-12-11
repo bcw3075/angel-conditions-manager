@@ -3,7 +3,7 @@
    does them for every creature, the Encounter Runner's monsters included, exactly where Workbench did (they belong to the creature's
    turn, not to a card, so cm-1's card rule doesn't apply). All of it runs on the active GM's page only, where PF2e fires its turn
    events. */
-import { ID } from "./effect.mjs";
+import { ID, nameHidden, escHTML } from "./effect.mjs";
 import { WORKBENCH, DOUBLE_FRIGHT, stunPlan, stunFlag, stunReduced, stunWords, isPersistentDamage, isPersistentHealing } from "./turnlogic.mjs";
 import { takingOver, workbenchDoes } from "./takeover.mjs";
 import { lowerCondition, turnEndTime } from "./sources.mjs";
@@ -81,9 +81,9 @@ export async function reduceStunned(combatant) {
     const scene = combatant.token?.parent ?? game.scenes.current;
     const token = actor === combatant.actor ? combatant.token : scene?.tokens?.find(x => x.actor === actor) ?? null;
     /* review 6: to the GM only when players can't see the creature or its name */
-    const name = token?.name ?? actor.name, hidden = !!token?.hidden || (actor === combatant.actor && !!combatant.hidden) || token?.playersCanSeeName === false;
+    const name = token?.name ?? actor.name, hidden = !!token?.hidden || (actor === combatant.actor && !!combatant.hidden) || nameHidden(token);   /* code review CM-1 (0.13.4): the name rule first */
     const card = await ChatMessage.implementation.create({
-      speaker: ChatMessage.implementation.getSpeaker({ actor, token }), content: `<p>${foundry.utils.escapeHTML?.(stunWords(name, plan)) ?? stunWords(name, plan)}</p>`,
+      speaker: ChatMessage.implementation.getSpeaker({ actor, token }), content: `<p>${escHTML(stunWords(name, plan))}</p>`,
       whisper: hidden ? ChatMessage.implementation.getWhisperRecipients("GM").map(u => u.id) : [],
       flags: { [ID]: { handled: true, stunCard: { actor: actor.uuid, lose: plan.lose, left: plan.left, combat: combat.id, round: combat.round } } },
     });

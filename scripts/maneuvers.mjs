@@ -2,7 +2,7 @@
    party's and the GM's own checks, put on by the active GM's page the moment the card posts, with a line on the card and the GM's
    Undo. A grip, a Feint's off-guard and Disarm's weakened grasp end on the right creature's turn (and a grip when its grappler moves);
    fascinated ends on a hostile action against the creature or its allies, for every creature. */
-import { ID, restoreCopies, handedOver } from "./effect.mjs";
+import { ID, restoreCopies, handedOver, nameHidden, escHTML } from "./effect.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { degreeOf } from "./afterlogic.mjs";
 import { maneuverKind, maneuverResult, endsOn, turnEdgeEnds, fascinationEnds, hostileCheck, maneuverWords } from "./maneuverlogic.mjs";
@@ -15,8 +15,7 @@ let later = job => job();
 let nowAt = undefined;   /* review 9: whose turn it was when the card posted (the queue can run the job after the turn moved on) */
 export const useManeuverQueue = fn => { later = fn; };
 
-const nameRule = () => { try { return !!game.settings.get("pf2e", "metagame_tokenSetsNameVisibility"); } catch { return false; } };
-const hiddenTok = tok => !!tok?.hidden || (nameRule() && tok?.playersCanSeeName === false);
+const hiddenTok = tok => !!tok?.hidden || nameHidden(tok);
 /** A name players may read: "a creature" for a token whose name they can't see (review 1). */
 const shownName = tok => hiddenTok(tok) ? "a creature" : (tok?.name ?? tok?.actor?.name ?? "a creature");
 const tokenOfActor = actor => actor?.token ?? actor?.getActiveTokens?.(false, true)?.[0] ?? null;
@@ -47,7 +46,7 @@ function endsFor(tokenDoc, when, { current = false } = {}) {
 function heldData(actor, what) {
   return { type: "effect", name: what.name, img: what.img ?? "icons/svg/net.svg",
     system: { tokenIcon: { show: true }, duration: { value: -1, unit: "unlimited", expiry: null, sustained: false }, rules: what.rules ?? [], slug: what.slug ?? null,
-      description: { value: `<p>${foundry.utils.escapeHTML?.(what.text ?? "") ?? ""} (Put on by the Conditions Manager.)</p>` },
+      description: { value: `<p>${escHTML(what.text)} (Put on by the Conditions Manager.)</p>` },
       context: what.origin ? { origin: { actor: what.origin.actor?.uuid ?? null, token: what.origin.token?.uuid ?? null, item: null, spellcasting: null, rollOptions: [] },
         target: { actor: actor.uuid, token: tokenOfActor(actor)?.uuid ?? null }, roll: null } : null },
     flags: { [ID]: { maneuver: { card: what.card ?? null, kind: what.kind, grip: what.grip ?? null, by: what.by ?? null, ends: what.ends ?? null, endsOnMove: what.endsOnMove ?? null, oneAttack: what.oneAttack ?? null } } } };
@@ -160,7 +159,7 @@ async function fallDamage(message, tok, targetTok, formula) {
     const roll = await new DamageRoll(formula).evaluate();
     /* review 3: the GMs' only (the damage is applied here, so no one should press its apply buttons; PF2e's damage-taken card is public) */
     /* roll.toMessage drops a whisper (found live): the card is made here */
-    await ChatMessage.implementation.create({ speaker: ChatMessage.implementation.getSpeaker({ token: tok }), flavor: `Trip: critical success, ${shownName(targetTok)} falls (1d6 bludgeoning, applied by the Conditions Manager)`,
+    await ChatMessage.implementation.create({ speaker: ChatMessage.implementation.getSpeaker({ token: tok }), flavor: `Trip: critical success, ${escHTML(shownName(targetTok))} falls (1d6 bludgeoning, applied by the Conditions Manager)`,
       rolls: [roll], whisper: ChatMessage.implementation.getWhisperRecipients("GM").map(u => u.id), flags: { [ID]: { handled: true } } });
     await target.applyDamage({ damage: roll, token: targetTok, item: null, shieldBlockRequest: false });
     return { state: "damage", name, what: roll.total, actor: target.uuid, hp: [was, target.hitPoints?.value ?? null], temp: [wasTemp, target.hitPoints?.temp ?? 0], hidden: hiddenTok(targetTok) || hiddenTok(tok) };

@@ -88,7 +88,7 @@ async function stopBleeding(actor, bleed, degree, { name, hidden }) {
     const DR = CONFIG.Dice.rolls.find(r => r.name === "DamageRoll") ?? Roll;
     const roll = await new DR(`(${formula})[persistent,bleed]`, {}, { evaluatePersistent: true }).evaluate();
     /* PF2e's applyDamage posts its own damage-taken card, with its own Undo */
-    await actor.applyDamage({ damage: roll, token: tokenOf(actor)?.document ?? tokenOf(actor), item: bleed, rollOptions: new Set(actor.getSelfRollOptions?.() ?? []) });
+    await actor.applyDamage({ damage: roll, token: tokenOf(actor), item: bleed, rollOptions: new Set(actor.getSelfRollOptions?.() ?? []) });
     return { rows: [{ state: "bled", name, what: bleed.name, hidden, amount: roll.total }] };
   }
   return { rows: [] };
@@ -98,6 +98,7 @@ async function stopBleeding(actor, bleed, degree, { name, hidden }) {
 async function assisted(actor, cond, dc, { name, hidden, why }) {
   const roll = await new Roll("1d20").evaluate();
   await ChatMessage.implementation.create({ speaker: ChatMessage.getSpeaker({ actor }), flavor: `${cond.name}: assisted recovery flat check, DC ${dc} (${why})`, rolls: [roll],
+    flags: { [ID]: { handled: true } },   /* code review CM-7 (0.13.4): the module's own card, left alone by every feature */
     ...(hidden ? { whisper: game.users.filter(u => u.isGM).map(u => u.id) } : {}) });
   const die = roll.total, row = { name, what: cond.name, die, dc, hidden };
   if (!flatPassed(die, dc)) return { rows: [{ ...row, state: "goes on" }], changes: [] };
@@ -136,9 +137,9 @@ export async function helpRecover(message, fitting, userId = null) {
   const tok = tokenOf(actor), dc = assistDC(fitting);
   const who = game.users.get(userId)?.character?.name ?? game.users.get(userId)?.name ?? "help";
   const done = await assisted(actor, cond, dc, { name: tok?.name ?? actor.name, hidden: !!tok?.hidden, why: fitting ? "particularly fitting help" : "help" });
-  const card = await ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), content: `<p>Assisted recovery for ${esc(tok?.name ?? actor.name)} (${esc(who)}).</p>`,
+  const card = await ChatMessage.implementation.create({ speaker: ChatMessage.getSpeaker({ actor }), content: `<p>Assisted recovery for ${esc(tok?.name ?? actor.name)} (${esc(who)}).</p>`,
     whisper: tok?.hidden ? game.users.filter(u => u.isGM).map(u => u.id) : [],
-    flags: { [ID]: { help: { kind: "assist", actor: actor.uuid, rows: done.rows, changes: done.changes ?? [] } } } });
+    flags: { [ID]: { handled: true, help: { kind: "assist", actor: actor.uuid, rows: done.rows, changes: done.changes ?? [] } } } });
   return card;
 }
 
@@ -162,7 +163,7 @@ export async function interactStep(message, slot, i) {
 
 /** The GM's Undo of an Interact. */
 export async function undoInteract(message, slot, i) {
-  const entry = message?.flags?.[ID]?.spellSaves?.[slot], row = entry?.rows?.[i]; if (!game.user.isGM || !row?.interact?.ended || row.interact.undone) return false;
+  const entry = message?.flags?.[ID]?.spellSaves?.[slot], row = entry?.rows?.[i]; if (!game.user.isGM || !row?.interact?.ended) return false;
   const actor = await fromUuid(row.actor).catch(() => null); if (!actor) return false;
   await asRaw(actor, () => restoreLowered(actor, row.interact.changes ?? []));
   const rows = foundry.utils.deepClone(entry.rows); rows[i].interact = { ...row.interact, ended: false, undone: false, done: 0, changes: [] };
@@ -183,7 +184,7 @@ export async function undoHelp(message) {
 
 async function ask(message, what) {
   if (isActiveGM()) return later(() => doAsk(message, what, game.user.id));
-  return ChatMessage.create({ content: "<p>A help request, for the GM's page.</p>", whisper: game.users.filter(u => u.isGM).map(u => u.id),
+  return ChatMessage.implementation.create({ content: "<p>A help request, for the GM's page.</p>", whisper: game.users.filter(u => u.isGM).map(u => u.id),
     flags: { [ID]: { helpAsk: { card: message.id, ...what } } } });
 }
 async function doAsk(message, what, userId) {

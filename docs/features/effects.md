@@ -14,6 +14,8 @@ Putting a spell effect on a creature once: rank as level, the caster as origin, 
 - **Never a second copy from the same caster** (cm-1's second guard). Angel's call on what "the same" means: an effect from the same compendium source whose origin is the same caster is **this cast's copy** when it carries this card's id, or carries no mark of this module and was made in the last 10 seconds (another module's or PF2e's own card: the Runner, a drag from the card); then nothing is added ("already"). An older copy from the same caster is **a recast**: it is replaced, so the new one starts its duration again (a bard's anthem every turn, Shield every round), and kept on the card so Undo can put it back. A copy from a different caster is left alone: PF2e's own stacking rules decide what counts.
 
 - **A kept copy comes back with its own clock** (found in the 0.6.1 mixed-fight test): PF2e writes a new effect's `system.start` when it is made, even with `keepId`, so an Undone recast put the older Courageous Anthem back starting that round, a round longer than it had. `restoreCopies(actor, docs)` makes the copies and writes each one's start back; every Undo and reroll that puts an effect back uses it (buffs, after-effects, afflictions).
+- **One name test and one escape** (0.13.4, code review CM-1 and CMS-4): `nameHidden(token)` is the one test for "players can't see this name": PF2e's `playersCanSeeName` counts only when PF2e's "tokens determine NPC name visibility" rule is on (with it off, players see every name). `escHTML` is the one escape for card text, with no fallback to raw text. Every feature uses them.
+
 ## How it works
 `applyEffect(actor, uuid, { caster, token, spell, rank, self, cast })` answers `{ state }`: `on`, `renewed`, `already`, `immune` (with `immune`, the trait), `missing`, `choice`, `error`. A renewal makes the new copy first and then takes the old one off, so a failed write loses nothing. With no caster it renews only this module's own copies made with no caster. Every effect it makes carries `flags.angel-conditions-manager` `{ cast, by }`. `effectsFrom(actor, uuid, caster)` lists the same caster's copies. `spreadsItself(uuid)`: the effect's Aura rule hands out the same effect (Bless).
 
@@ -27,6 +29,7 @@ Putting a spell effect on a creature once: rank as level, the caster as origin, 
 - (ef-8) {live} A linguistic spell (for example Command) on an animal companion with no languages: nothing goes on and the GM's line says why; Rallying Anthem cast from the sheet with the same companion in the area reaches it (composition spells are not linguistic).
 - (ef-9) {unit} `understands`: shared, none shared, no target languages, no caster languages.
 - (ef-5) {live} The GM's Undo of a recast (Courageous Anthem cast again) puts the older copies back with their own start, not the recast's.
+- (ef-10) {live} With PF2e's name visibility rule off, `nameHidden` is false for an NPC token whose name mode hides it; with the rule on, true; a player's token false either way.
 
 ## Traps
 - `restoreCopies(actor, docs, options)` (0.13.0) passes write options through, so an Undo can mark its writes (`{ [ID]: { raw: true } }`) for hooks on every page.

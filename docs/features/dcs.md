@@ -22,6 +22,7 @@ Remembered DCs and the save buttons: a condition put on after a save keeps that 
 
 - **Retch and new saves through the source record** (0.13.0, cm-9): a Retch lowers every copy of sickened through `lowerCondition`; a new save's success ends only its own source's copy (`only`). A lock or floor holds it and the card says so (`resultWords`' held lines), and the Undo puts back the changes.
 - **A spell's cast rank is kept with the save** (0.13.1, counteract): `recordSave` reads the cast rank from the card the save came from and the condition's record keeps it (`rank`), so a counteract knows the source's rank.
+- **Only the saver's own roll** (0.13.4, code review CMS-3): a save card (a Retch, a new save, an affliction's stage or first save, a kept DC) counts only when a GM or an owner of the creature that saved made it.
 
 ## How it works
 - `recordSave` keeps a save on its bearer as the module's actor flag `saves` (`[{ key, dc, stat, degree, origin, source, by, names, how, at, card }]`, the newest 6 of the last 10 minutes): `names` are the conditions the source's text names (`conditionsNamed(plainText(...))`, PF2e's `@Localize` turned into words first), `how` whether it allows a new save (`newSaveRule`).

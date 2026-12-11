@@ -1,4 +1,5 @@
 /* Conditions Manager: settings, hooks and the API. All automatic work runs on the active GM's page only. */
+import { forgedKeys } from "./guardlogic.mjs";
 import { ID, applyEffect, effectsFrom } from "./effect.mjs";
 import { isCastCard, stampTargets, handleCast, undo, renderLine, ownedElsewhere } from "./buffs.mjs";
 import { flatCardKind, handleFlat, voidFlat, renderFlat, flatToTarget, useQueue } from "./flat.mjs";
@@ -27,9 +28,23 @@ import { triggerHooks, useTriggerQueue, wrapApplyDamage, stampDealt, renderTrigg
 
 const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 
-/* one cast at a time, in the order the cards arrive */
-let queue = Promise.resolve();
-const later = job => { queue = queue.then(job).catch(e => console.error(`${ID} |`, e)); return queue; };
+/* one cast at a time, in the order the cards arrive. Code review CM-3 (0.13.4): the caller gets the job's own result, so a button
+   around a failed job sees the failure (and is enabled again); the queue itself stays alive; the log names the job; a job that runs
+   for more than 30 seconds (an await that never settles stops every automatic feature behind it) is reported once. */
+let queue = Promise.resolve(), stuckWarned = false;
+const later = (job, label) => {
+  /* the job's name, else where it was queued from (the feature's file and line), since most jobs are arrow functions */
+  const what = label || job?.name || `the job queued at ${(new Error().stack?.split("\n")[2] ?? "").trim().replace(/^at\s+/, "").replace(/^.*\/scripts\//, "") || "an unknown place"}`;
+  const run = queue.then(async () => {
+    const t = setTimeout(() => {
+      console.warn(`${ID} | ${what} has run for 30 seconds: every later automatic job waits for it`);
+      if (!stuckWarned && game.user?.isGM) { stuckWarned = true; ui.notifications?.warn("Conditions Manager: a job has been running for 30 seconds and the others are waiting for it. If nothing moves, reload this page."); }
+    }, 30000);
+    try { return await job(); } finally { clearTimeout(t); }
+  });
+  queue = run.catch(e => console.error(`${ID} | ${what} failed:`, e));
+  return run;
+};
 useQueue(later);
 useDcQueue(later);
 useAfflictQueue(later);
@@ -84,6 +99,21 @@ Hooks.once("init", () => {
   turnHooks();
   dyingHooks();
 });
+
+/* Code review CMS-1 (0.13.4): this module's card data written by a player's page (a forged card, made from the console) is taken off
+   again before anything reads it: at once on every GM page (so no GM page draws an Undo from it), and for good by the active GM's page.
+   Registered before every other chat hook of this module, so the queued jobs read the cleaned card. guardlogic.mjs says which keys a
+   player's page may write. */
+function stripForged(message, scope, userId) {
+  if (!game.user?.isGM || !scope || game.users.get(userId)?.isGM) return;
+  const keys = forgedKeys(scope); if (!keys.length) return;
+  const del = () => Object.fromEntries(keys.map(k => [`flags.${ID}.${k}`, new foundry.data.operators.ForcedDeletion()]));   /* v14: the -= form warns; a fresh one per write */
+  console.warn(`${ID} | a card made or changed by a player's page carried this module's ${keys.join(", ")}: taken off (message ${message.id})`);
+  try { message.updateSource(del()); } catch (e) { console.warn(`${ID} | forged card`, e); }
+  if (isActiveGM()) message.update(del(), { [ID]: { guard: true } }).catch(e => console.warn(`${ID} | forged card`, e));
+}
+Hooks.on("createChatMessage", (message, options, userId) => { stripForged(message, message.flags?.[ID], userId); });
+Hooks.on("updateChatMessage", (message, changes, options, userId) => { stripForged(message, changes?.flags?.[ID], userId); });
 
 Hooks.on("preCreateChatMessage", (message, data, options, userId) => {
   stampTargets(message, data, userId);

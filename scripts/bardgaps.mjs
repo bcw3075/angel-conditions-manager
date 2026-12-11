@@ -2,7 +2,7 @@
    only for sharing no language with the bard (see bardgaplogic.mjs). Runs on the active GM's page. Bard Helper's later changes to its
    effects follow onto ours: a longer duration (a hero point's reroll, Martial Performance), the clean-up when the encounter ends, and a
    Fortissimo upgrade that takes the song off and puts it back on. */
-import { ID, immuneTo } from "./effect.mjs";
+import { ID, immuneTo, nameHidden } from "./effect.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { BH, BH_FLAG, optionValues, bhUnderstands, wronglyLeftOut, bhRange, songSide, gapWords } from "./bardgaplogic.mjs";
 
@@ -16,7 +16,6 @@ const ours = e => e?.flags?.[ID]?.bardGap ?? null;
 const originActor = e => e?.system?.context?.origin?.actor ?? null;
 const isDead = actor => !!actor?.isDead || (actor?.hitPoints?.value === 0 && actor?.hasCondition?.("dead"));
 const pause = ms => new Promise(r => setTimeout(r, ms));
-const SHOWN = [30, 50];   /* token name modes players can read: on hover, always (CONST.TOKEN_DISPLAY_MODES) */
 
 /** Bard Helper's composition and spellshape lists (its own data file), or empty lists when it can't be read. */
 let lists = null;
@@ -90,7 +89,7 @@ export async function fillGaps(message, slug, { since = 0, refill = false } = {}
     if (!a || a === bard || t.hidden || !a.isOfType?.("creature") || a.alliance !== side || isDead(a)) continue;
     if (a.items.some(e => uuids.has(sourceOf(e)))) continue;   /* review 1: has the song already (Bard Helper's, ours, or the GM's) */
     if (!wronglyLeftOut({ spellTraits, cardTraits, understood: bhUnderstands(langs, a.system?.details?.languages?.value) })) continue;
-    const hidden = side !== "party" || !SHOWN.includes(t.displayName);   /* review 6: a foe's name, or one players can't read, is the GM's only */
+    const hidden = side !== "party" || nameHidden(t);   /* code review CM-1 (0.13.4): the name rule, as every other card reads it */   /* review 6: a foe's name, or one players can't read, is the GM's only */
     const row = { name: t.name, hidden, token: t.uuid, actor: a.uuid, effects: [] };
     if (!drawn || !t.object) { rows.push({ ...row, state: "unchecked" }); continue; }   /* review 4: walls and reach need the scene drawn */
     let near = false; try { near = token.object.distanceTo(t.object) <= range; } catch { near = false; }   /* Bard Helper's own measure (elevation too) */

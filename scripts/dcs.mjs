@@ -1,7 +1,7 @@
 /* Remembered DCs and the save buttons (0.4.0): a condition put on after a save keeps that save's DC; sickened gets a Retch button
    (a Fortitude save against it, success −1, critical success −2) and a condition whose source lets the creature try a new save at the
    end of its turns gets a Save button there; the GM can set a DC when none is known. All automatic work on the active GM's page. */
-import { handedOver, ID } from "./effect.mjs";
+import { handedOver, ID, escHTML } from "./effect.mjs";
 import { lowerCondition, restoreLowered } from "./sources.mjs";
 import { asRaw } from "./lowering.mjs";
 import { onSpellSave, spellSavesOn } from "./spellsaves.mjs";
@@ -116,7 +116,7 @@ export async function postCard(kind, item, { auto = false } = {}) {
   const r = { name: token?.name ?? actor.name, slug: item.slug, value: item.value, dc: rec.dc, stat: rec.stat, source: rec.source, how: rec.how };
   return ChatMessage.implementation.create({
     speaker: ChatMessage.implementation.getSpeaker({ token: token?.document ?? token, actor }),
-    content: `<p>${foundry.utils.escapeHTML?.(dcCardWords(kind, r, { showDC: false })) ?? dcCardWords(kind, r, { showDC: false })}</p>`,
+    content: `<p>${escHTML(dcCardWords(kind, r, { showDC: false }))}</p>`,
     whisper: rec.hidden || auto ? game.users.filter(u => u.isGM).map(u => u.id) : recipients(actor, token),   /* the GM hid it from players (0.5.0 tool); a save rolled for the GM is hers (0.9.0) */
     flags: { [ID]: { handled: true, dcCard: { kind, actor: actor.uuid, item: item.id, slug: item.slug, at: Date.now(), ...(auto ? { auto: true } : {}) } } },
   });
@@ -324,6 +324,8 @@ export async function onToolbeltSaves(message) {
 /** A PF2e save card (active GM): this module's own Retch or new save changes the condition; any other save with a source is kept. */
 export async function onSaveCard(message) {
   const facts = saveFacts(message?.flags?.pf2e?.context); if (!facts) return;
+  /* code review CMS-3 (0.13.4): only a save rolled by a GM or by an owner of the creature that saved (a card's speaker is only data) */
+  if (!message.author?.isGM && !message.actor?.testUserPermission?.(message.author, "OWNER")) return;
   if (facts.afflict) return afflictOn() ? handleStageSave(message, facts) : null;   /* 0.6.0: an affliction's stage save */
   if (facts.expose) return afflictOn() ? handleExposeSave(message, facts) : null;   /* 0.6.0: the first save from a poisonous Strike */
   if (facts.reduce) return on() ? handleReduce(message, facts) : null;

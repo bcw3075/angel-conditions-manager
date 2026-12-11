@@ -3,7 +3,7 @@
    module's timed-condition effect, ending on the caster's or the creature's turn as the text says), on the active GM's page. What
    the text says in a way this can't read is left to the GM on a GM-only line. The card says what went on, with the GM's Undo. A hero
    point's reroll of the save takes back what the first result put on. */
-import { ID, immuneTo, notUnderstood } from "./effect.mjs";
+import { ID, immuneTo, notUnderstood, nameHidden } from "./effect.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { putTimed } from "./timers.mjs";
 import { readResults, readResult, degreeTexts, spellSaveWords } from "./spellsavelogic.mjs";
@@ -50,7 +50,7 @@ export async function onSpellSave(saver, save, message, slot) {
   }
   const r = results[save.degree];
   const name = token?.name ?? actor.name, rows = [];
-  const hidden = !!token?.hidden || (token?.playersCanSeeName === false) || !!save.private;   /* review 9: a name or a private save players can't see */
+  const hidden = !!token?.hidden || nameHidden(token) ||   /* code review CM-1 (0.13.4) */ !!save.private;   /* review 9: a name or a private save players can't see */
   if (r) {
     const text = texts[save.degree] ?? "";
     if (r.gm) rows.push({ state: "gm", name, text, hidden: true });

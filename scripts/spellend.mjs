@@ -3,7 +3,7 @@
    flags[ID].timed.running; a hold: source.running), and a sustained spell's own effects keep it as their origin item. When the spell
    ends (not Sustained by the end of the caster's turn, Dismissed, or PF2e Sustain Reminder's "Sustaining:" effect taken off), those
    end with it, with the GM's Undo. Its duration running out is the timed copies' own timer. Writes run on the active GM's page. */
-import { ID, restoreCopies } from "./effect.mjs";
+import { ID, restoreCopies, escHTML } from "./effect.mjs";
 import { runningOf, holdsOf, runningAlive, castTurn } from "./sources.mjs";
 import { actionCardKind, endedRound, judgeSustain, offerSustain, meant, endWords, sustainWords, pickWords, sustainingSlug, SUSTAINING_PREFIX } from "./spellendlogic.mjs";
 
@@ -12,7 +12,7 @@ export const useSpellEndQueue = q => { later = q; };
 const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 export const spellEndsOn = () => { try { return game.settings.get(ID, "spellEnds"); } catch { return false; } };
 const RAW = { [ID]: { raw: true } };
-const esc = s => foundry.utils.escapeHTML?.(s) ?? s;
+const esc = escHTML;   /* code review CMS-4 (0.13.4) */
 const Forced = v => new foundry.data.operators.ForcedReplacement(v);
 const cap = s => String(s ?? "").charAt(0).toUpperCase() + String(s ?? "").slice(1).replace(/-/g, " ");
 

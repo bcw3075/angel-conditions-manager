@@ -4,7 +4,7 @@
    passive abilities and fires each one the blow sets off: a splash on everyone in reach (one damage roll, a basic save each: a Save
    button for a creature a player owns, rolled at once for any other, damage by degree), a creature effect, condition or persistent
    damage on itself. Whatever it can't do goes to the GMs as a reminder with the ability's text. Every card has the GM's Undo. */
-import { ID, applyEffect, restoreCopies } from "./effect.mjs";
+import { ID, applyEffect, restoreCopies, nameHidden } from "./effect.mjs";
 import { readAbility, setsOff, dealtFromOptions, basicMultiplier, triggerWords, wordsOf, takenTypes } from "./triggerlogic.mjs";
 import { feetBetween, spaceOf } from "./logic.mjs";
 import { damageWords } from "./dyinglogic.mjs";
@@ -19,8 +19,7 @@ export const triggersOn = () => { try { return game.settings.get(ID, "damageAbil
 const tokenOf = actor => actor?.token ?? actor?.getActiveTokens?.(false, true)?.[0] ?? null;
 const isDead = actor => !!actor?.isDead || (actor?.hitPoints?.value === 0 && actor?.hasCondition?.("dead"));
 /* PF2e's playersCanSeeName is false for every NPC token unless its name rule is on (traps; dying.mjs 0.9.0): found live in 0.12.0's test build */
-const nameRule = () => { try { return !!game.settings.get("pf2e", "metagame_tokenSetsNameVisibility"); } catch { return false; } };
-const secretName = t => nameRule() && t?.playersCanSeeName === false;
+const secretName = t => nameHidden(t);
 const gms = () => game.users.filter(u => u.isGM).map(u => u.id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const DamageRollClass = () => CONFIG.Dice.rolls.find(r => r.name === "DamageRoll");
@@ -231,6 +230,7 @@ export async function onTriggerSave(message) {
   const [, , cardId, idx] = opt.split(":"), card = game.messages.get(cardId), c = card?.flags?.[ID]?.trigger;
   const rows = foundry.utils.deepClone(c?.rows ?? []), r = rows[Number(idx)];
   if (!r || c.undone || message.actor?.uuid !== r.actor && message.actor?.uuid !== (await fromUuid(r.token).catch(() => null))?.actor?.uuid) return null;
+  if (!message.author?.isGM && !message.actor?.testUserPermission?.(message.author, "OWNER")) return null;   /* code review CMS-3 (0.13.4): rolled by its owner or a GM, as counteract checks */
   if (r.state === "saved" && !ctx.isReroll) return null;
   const doc = await fromUuid(r.token).catch(() => null), target = doc?.actor; if (!target) return null;
   if (r.card) await revert([r.card]);

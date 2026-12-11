@@ -1,4 +1,5 @@
 /* Unit tests for the pure logic: node tools/test/unit.mjs */
+import { forgedKeys, PLAYER_KEYS } from "../../scripts/guardlogic.mjs";
 import assert from "node:assert/strict";
 import { degreeTexts, durationOf, spellDuration, readResult, readResults, spellSaveWords } from "../../scripts/spellsavelogic.mjs";
 import { ONE_STRIKE, strikeStep, weaponOf, oneStrikeAction, oneStrikeWords } from "../../scripts/onestrikelogic.mjs";
@@ -632,6 +633,15 @@ t("dying: a damage card's words", () => {
   assert.equal(D.damageWords('<p>Bo is unscathed, their shield completely absorbing 5 damage.</p>', lines), "none");
   assert.equal(D.damageWords('<p>Bo starts taking 1d6 persistent fire damage.</p>', lines), "none");
   assert.equal(D.damageWords('<p>Bo takes 30 damage. The massive damage immediately kills them.</p>', lines), "instant");
+  /* code review CM-5 (0.13.4): a line with only short fixed parts matches nothing (it matched every card before) */
+  assert.equal(D.damageWords("Goblin takes 5 damage.", { instant: ["{a} {b}"], none: [] }), "hit");
+  assert.equal(D.damageWords("Goblin takes 5 damage.", { none: ["{name}: 0"] }), "hit");
+});
+t("guard: card data a player's page may not write (CMS-1)", () => {
+  assert.deepEqual(forgedKeys({ targets: [], dealt: 3, handled: true, counterAsk: {} }), []);
+  assert.deepEqual(forgedKeys({ targets: [], buff: { rows: [] }, "-=lowering": null }), ["buff", "lowering"]);
+  assert.deepEqual(forgedKeys(null), []); assert.deepEqual(forgedKeys("x"), []);
+  assert.ok(PLAYER_KEYS.includes("lowerPick") && !PLAYER_KEYS.includes("trigger"));
 });
 t("dying: knocked out, hurt, recovery", () => {
   assert.deepEqual(D.knockOut({}), { dying: 1, dead: false, unconscious: false });

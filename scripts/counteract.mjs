@@ -1,11 +1,11 @@
 /* Counteract (0.13.1, cm-9's second half; audit row D4 and the part of D8 where a spell's conditions end with it): a spell, feat,
    action or item that counteracts conditions. Each condition's source comes from the source record (a timed copy's effect, a granting
    effect and its origin, a remembered save's DC, an affliction, a grip): its DC and counteract rank. The check is the caster's: a
-   button for a player's caster, rolled at once for the GM's (cm-10, the recommended option until Rhea answers). The result follows
+   button for a player's caster, rolled at once for the GM's (cm-10, decided: docs/features/counteract.md). The result follows
    the rules' degree table; what is counteracted ends (the whole effect that gave it), a failure that would have worked 2 ranks lower
    suppresses it until the caster's next turn (Sound Body, Clear Mind, Sure Footing). The GM has an Undo. Automatic work runs on the
    active GM's page. */
-import { ID, restoreCopies } from "./effect.mjs";
+import { ID, restoreCopies, nameHidden } from "./effect.mjs";
 import { isCastCard, ownedElsewhere } from "./buffs.mjs";
 import { readCounteract, myRank, theirRank, reaches, outcomeFor, counterWords, nameOf } from "./counteractlogic.mjs";
 import { copiesOf, lowerCondition, restoreLowered } from "./sources.mjs";
@@ -18,9 +18,6 @@ let later = job => job();
 export const useCounterQueue = q => { later = q; };
 const RAW = { [ID]: { raw: true } };
 const MAGIC = new Set(["magical", "arcane", "divine", "occult", "primal"]);
-/** cm-10 (pending; the recommended option): a player's caster rolls on a button, the GM's is rolled at once. */
-const PLAYER_ROLLS = true;
-const nameRule = () => { try { return !!game.settings.get("pf2e", "metagame_tokenSetsNameVisibility"); } catch { return false; } };
 const tokenOf = actor => actor?.token ?? actor?.getActiveTokens?.(false, true)?.[0] ?? null;
 const sync = u => { try { return u ? fromUuidSync(u, { strict: false }) : null; } catch { return null; } };
 const actorOf = d => d?.actor ?? (d?.documentName === "Actor" ? d : null);
@@ -177,7 +174,7 @@ export async function handleCounter(message, kind = counterCardKind(message)) {
   const actor = tok?.actor ?? (read.who === "self" ? user : null); if (!actor) return set({ ...base, state: "gm", why: "the creature has no token" });
   const roller = rollerOf(read, user, message.item ?? item);
   const mine = myRank(read, { castRank, level: user.level, itemLevel: item.level ?? item.system?.level?.value });
-  const seen = !(nameRule() && tok?.playersCanSeeName === false);   /* review A13: a name players can't see stays the GM's */
+  const seen = !nameHidden(tok);   /* review A13: a name players can't see stays the GM's */
   const rec = { ...base, target: tok?.uuid ?? null, actor: actor.uuid, targetName: tok?.name ?? actor.name, publicName: seen ? (tok?.name ?? actor.name) : "the target", hidden: !!tok?.hidden, mine, roller,
     player: !!user.hasPlayerOwner, magic: kind === "cast" || (item.system?.traits?.value ?? []).some(t => MAGIC.has(t)) };
   if (!roller) return set({ ...rec, state: "gm", why: "its counteract modifier isn't one it can read" });
@@ -199,7 +196,7 @@ export async function pickCounter(message, key) {
 /** After the pick: the GM's caster (or an item's own modifier) rolls at once; a player's caster gets the button (cm-10). */
 async function startRoll(message) {
   const rec = message.flags[ID].counter;
-  if (rec.roller?.fixed != null || !(PLAYER_ROLLS && rec.player)) return rollCounter(message, { auto: true });
+  if (rec.roller?.fixed != null || !rec.player) return rollCounter(message, { auto: true });
   return rec;
 }
 
@@ -396,7 +393,7 @@ function actorsAround(combat) {
 const mayAct = (message, user) => !!user?.isGM || !!message.actor?.testUserPermission?.(user, "OWNER");
 async function askGM(message, what) {
   if (isActiveGM()) return later(() => doAsk(message, what));
-  return ChatMessage.create({ content: "<p>A counteract choice, for the GM's page.</p>", whisper: game.users.filter(u => u.isGM).map(u => u.id),
+  return ChatMessage.implementation.create({ content: "<p>A counteract choice, for the GM's page.</p>", whisper: game.users.filter(u => u.isGM).map(u => u.id),
     flags: { [ID]: { counterAsk: { card: message.id, ...what } } } });
 }
 async function doAsk(message, what) {

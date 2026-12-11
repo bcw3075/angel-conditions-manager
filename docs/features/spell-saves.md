@@ -26,6 +26,7 @@ Spell save results: when a creature saves against a spell the party or the GM ca
 - **Interact to end** (0.13.1, the audit's D7): a result whose text lets its creature Interact to end a condition ("rubbing its eyes to end the blinded condition") marks that condition's row (`interact`); the helps feature draws the button.
 
 - **A sustained spell's results** (0.13.2, the audit's D8 under cm-9): the spell's own duration is its longest ("up to 1 minute"), so they go on as timed copies with the cast's running key, the card says "while the spell is Sustained (up to 1 minute)", and they end with the spell when it isn't Sustained or is Dismissed (`spell-ending.md`). Before 0.13.2 they went to the GM.
+- **Names by PF2e's name rule** (0.13.4, code review CM-1): the spell save rows hide a name from players only when `nameHidden` says so (PF2e's "tokens determine NPC name visibility" rule on and the token's name hidden), as every other card does. Before, every NPC's name was treated as hidden while that rule was off.
 
 ## How it works
 `dcs.mjs`'s save hooks (`onToolbeltSaves`, `onSaveCard`, active GM, in the module's queue) call `onSpellSave(saver, save, message, slot)` after keeping the save. It finds the spell (the cast card's item, or the save's origin), skips the Runner's, reads `readResults` (from `degreeTexts`, `readResult`, `durationOf`, `spellDuration`) and puts each condition on by `putOn`: a timed one through `putTimed` (timers.md: the module's effect granting the condition, with the DC and source), a plain one with `increaseCondition` or `ConditionManager.updateConditionValue`. The rows go on the card under the module's flag `spellSaves.<slot>` (a Toolbelt row's token id, or "save"), and on the creature as `lastSpellSave` for a reroll. `renderSpellSaves` draws one line per slot (rows of a GM-hidden token, immunities and left-to-the-GM rows only for the GM) and the GM's Undo (`undoSpellSaves`). World setting `spellSaves`.
@@ -39,6 +40,7 @@ Spell save results: when a creature saves against a spell the party or the GM ca
 - (ss-6) {unit} The pure logic: degree texts, body sentences, durations, each condition's own duration, the spell's duration, "As failure, but", the GM cases, the card's words.
 - (ss-7) {live} A save spell at a concealed enemy, the targeting flat check failed, then its save rolled from Toolbelt's row and failed: no condition goes on and no line is added; a creature immune to two conditions of one result for the same reason is named once.
 - (ss-8) {live} Lift Nature's Caul critically failed: stupefied 1 for 1 minute and frightened 2 go on, and frightened can't go below 1 while stupefied (a hold row on the card, a line on the Timers list); the Undo takes all off.
+- (ss-9) {live} {player} With PF2e's name visibility rule off, an NPC's spell save row shows to Test Player with its name; with the rule on and its name hidden, the row is the GM's only.
 
 ## Traps
 - PF2e writes "the spell's" as `&#39;` in descriptions: normalise before matching words.

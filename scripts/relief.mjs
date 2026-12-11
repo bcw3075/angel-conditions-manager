@@ -142,7 +142,7 @@ const mayPick = (message, user) => !!user?.isGM || !!message.actor?.testUserPerm
 /** A pick from this page: done here on the active GM's page, else sent to it as a whispered card. */
 async function ask(message, key) {
   if (isActiveGM()) return later(() => pick(message, key));
-  return ChatMessage.create({ content: "<p>A spell's choice, for the GM's page.</p>", whisper: game.users.filter(u => u.isGM).map(u => u.id),
+  return ChatMessage.implementation.create({ content: "<p>A spell's choice, for the GM's page.</p>", whisper: game.users.filter(u => u.isGM).map(u => u.id),
     flags: { [ID]: { reliefPick: { card: message.id, key } } } });
 }
 
