@@ -36,7 +36,7 @@ Rhea asked for an in-depth code review of every current project: "look for bugs,
 
 ### CM-1 (Medium): three features skip the name rule check
 
-- **Status:** fixed in 0.13.4 (one `nameHidden` in `effect.mjs`, used in all nine places and in `bardgaps.mjs`; the copies deleted; a line in the turns, spell saves, timers and buffs docs). Live check pending in the test build.
+- **Status:** fixed in 0.13.4 (one `nameHidden` in `effect.mjs`, used in all nine places and in `bardgaps.mjs`; the copies deleted; a line in the turns, spell saves, timers and buffs docs). Checked live in PF2 Test (record `docs/changes/0.13.4.md`).
 - **Where:** `scripts/turns.mjs:84`, `scripts/spellsaves.mjs:53`, `scripts/timers.mjs:33`; compare `scripts/dying.mjs:133-134` and `:195-197`, `scripts/maneuvers.mjs:18-19`, `scripts/smite.mjs:31-32`, `scripts/counteract.mjs:23` and `:180`, `scripts/triggers.mjs:21-23`. `scripts/bardgaps.mjs:93` uses a third test of its own (`SHOWN.includes(t.displayName)`).
 - **What is wrong:** the repo's own trap notes (the comment at `dying.mjs:195-197`, and `triggers.mjs:21-23`, "found live in 0.12.0's test build") say that PF2e's `playersCanSeeName` is false for every NPC token unless PF2e's "tokens determine NPC name visibility" rule is on, so the rule setting must be read first. Five files do that through a `nameRule` helper. Three do not: the stunned card treats the name as hidden (`token?.playersCanSeeName === false`) and so whispers the card to the GMs for every NPC, the spell save rows are marked hidden for players, and a timed effect drops its origin's name.
 - **Checked:** read in the code and by a grep of every use of `playersCanSeeName`. PF2e's own source was not read; this rests on the repo's own trap notes. The feature docs for turns, spell saves and timers say nothing about names. Not seen live.
@@ -59,7 +59,7 @@ Rhea asked for an in-depth code review of every current project: "look for bugs,
 
 ### CM-3 (Medium): the shared queue swallows errors
 
-- **Status:** fixed in 0.13.4 (`later` hands back the job's own result; the log names where the job was queued from; a 30-second warning). Live check pending in the test build.
+- **Status:** fixed in 0.13.4 (`later` hands back the job's own result; the log names where the job was queued from; a 30-second warning). Checked live in PF2 Test (record `docs/changes/0.13.4.md`).
 - **Where:** `scripts/main.mjs:31-32`: `const later = job => { queue = queue.then(job).catch(e => console.error(\`${ID} |\`, e)); return queue; };`
 - **What is wrong:** `later` returns the queue after its own `catch`, so the promise a caller gets never rejects. The buttons that do `Promise.resolve(fn()).catch(() => { b.disabled = false; })` around a queued job (for example `lowering.mjs:346`, `counteract.mjs:412`, `helps.mjs:202`, `spellend.mjs:222`, and `smite.mjs:154`) can never see the failure: after a failed job the button stays disabled until the card is drawn again. The log line names the module but not the feature or the job. There is one queue for every feature and no time limit, so one await that never settles would stop every automatic feature until a reload.
 - **Checked:** read; a grep found no `await later(` anywhere, and every queued automatic roll passes `skipDialog` (`afflict.mjs:249`, `:413`, `dcs.mjs:134`, `triggers.mjs:221`, `counteract.mjs:223`), so no deadlock and no dialog that blocks the queue was found. A stuck queue was not produced.
@@ -110,7 +110,7 @@ Rhea asked for an in-depth code review of every current project: "look for bugs,
 
 ### CM-8 (Low): copied helpers
 
-- **Status:** open.
+- **Status:** open; started in 0.13.4 (`nameHidden` and `escHTML` in `effect.mjs`; the `nameRule` copies gone); the rest is the next release.
 - **Where:** `isActiveGM` is defined in 17 files. `esc` is defined in 7 with two behaviours: a regex version (`afflict.mjs:17`, `helps.mjs:21`, `lowering.mjs:20`, `triggers.mjs:25`, `timers.mjs:11`) and `foundry.utils.escapeHTML?.(s) ?? s` (`smite.mjs:17`, `spellend.mjs:15`, and inline at `dying.mjs:201`, `:377`, `dcs.mjs:119`, `turns.mjs:86`, `maneuvers.mjs:50`). Also copied: `nameRule` (5), `tokenOf` in several shapes, `button`, `MAGIC` (`lowering.mjs:24`, `counteract.mjs:20`), `REROLL_WITHIN`, `cap`, `num`, and the per-file `let later` with its `useXQueue(later)`. `VALUED` in `spellsavelogic.mjs` and in `sourcelogic.mjs` are different lists under one name.
 - **Checked:** greps.
 - **Why it matters:** a fix to one copy does not reach the others (CM-1 is this, grown up).
@@ -163,7 +163,7 @@ Rhea asked for an in-depth code review of every current project: "look for bugs,
 
 ### CM-15 (Low): smaller correctness notes
 
-- **Status:** open. Each is read only.
+- **Status:** open; its last bullet (`dying.mjs:347` escape) fixed in 0.13.4. Each is read only.
 - `turns.mjs:37`: `hasFeat` falls back to any item with that slug, not only a feat.
 - `flat.mjs:158`: confused is put back with `increaseCondition`, which loses its duration and source.
 - `relief.mjs:126`: Undo recreates an ended item with `keepId` only when no item with that id is on the actor; when one still is, Undo adds a second copy under a new id where skipping it would be safer.
