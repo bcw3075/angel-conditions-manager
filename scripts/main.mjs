@@ -110,7 +110,8 @@ function stripForged(message, scope, userId) {
   const del = () => Object.fromEntries(keys.map(k => [`flags.${ID}.${k}`, new foundry.data.operators.ForcedDeletion()]));   /* v14: the -= form warns; a fresh one per write */
   console.warn(`${ID} | a card made or changed by a player's page carried this module's ${keys.join(", ")}: taken off (message ${message.id})`);
   try { message.updateSource(del()); } catch (e) { console.warn(`${ID} | forged card`, e); }
-  if (isActiveGM()) message.update(del(), { [ID]: { guard: true } }).catch(e => console.warn(`${ID} | forged card`, e));
+  if (isActiveGM()) message.update(del(), { diff: false, [ID]: { guard: true } })   /* test build 1: with diff the update found nothing to change (the page's own copy was already clean) and never reached the database */
+    .catch(e => console.warn(`${ID} | forged card`, e));
 }
 Hooks.on("createChatMessage", (message, options, userId) => { stripForged(message, message.flags?.[ID], userId); });
 Hooks.on("updateChatMessage", (message, changes, options, userId) => { stripForged(message, changes?.flags?.[ID], userId); });

@@ -36,7 +36,7 @@ Rhea asked for an in-depth code review of every current project: "look for bugs,
 
 ### CM-1 (Medium): three features skip the name rule check
 
-- **Status:** open.
+- **Status:** fixed in 0.13.4 (one `nameHidden` in `effect.mjs`, used in all nine places and in `bardgaps.mjs`; the copies deleted; a line in the turns, spell saves, timers and buffs docs). Live check pending in the test build.
 - **Where:** `scripts/turns.mjs:84`, `scripts/spellsaves.mjs:53`, `scripts/timers.mjs:33`; compare `scripts/dying.mjs:133-134` and `:195-197`, `scripts/maneuvers.mjs:18-19`, `scripts/smite.mjs:31-32`, `scripts/counteract.mjs:23` and `:180`, `scripts/triggers.mjs:21-23`. `scripts/bardgaps.mjs:93` uses a third test of its own (`SHOWN.includes(t.displayName)`).
 - **What is wrong:** the repo's own trap notes (the comment at `dying.mjs:195-197`, and `triggers.mjs:21-23`, "found live in 0.12.0's test build") say that PF2e's `playersCanSeeName` is false for every NPC token unless PF2e's "tokens determine NPC name visibility" rule is on, so the rule setting must be read first. Five files do that through a `nameRule` helper. Three do not: the stunned card treats the name as hidden (`token?.playersCanSeeName === false`) and so whispers the card to the GMs for every NPC, the spell save rows are marked hidden for players, and a timed effect drops its origin's name.
 - **Checked:** read in the code and by a grep of every use of `playersCanSeeName`. PF2e's own source was not read; this rests on the repo's own trap notes. The feature docs for turns, spell saves and timers say nothing about names. Not seen live.
@@ -59,7 +59,7 @@ Rhea asked for an in-depth code review of every current project: "look for bugs,
 
 ### CM-3 (Medium): the shared queue swallows errors
 
-- **Status:** open.
+- **Status:** fixed in 0.13.4 (`later` hands back the job's own result; the log names where the job was queued from; a 30-second warning). Live check pending in the test build.
 - **Where:** `scripts/main.mjs:31-32`: `const later = job => { queue = queue.then(job).catch(e => console.error(\`${ID} |\`, e)); return queue; };`
 - **What is wrong:** `later` returns the queue after its own `catch`, so the promise a caller gets never rejects. The buttons that do `Promise.resolve(fn()).catch(() => { b.disabled = false; })` around a queued job (for example `lowering.mjs:346`, `counteract.mjs:412`, `helps.mjs:202`, `spellend.mjs:222`, and `smite.mjs:154`) can never see the failure: after a failed job the button stays disabled until the card is drawn again. The log line names the module but not the feature or the job. There is one queue for every feature and no time limit, so one await that never settles would stop every automatic feature until a reload.
 - **Checked:** read; a grep found no `await later(` anywhere, and every queued automatic roll passes `skipDialog` (`afflict.mjs:249`, `:413`, `dcs.mjs:134`, `triggers.mjs:221`, `counteract.mjs:223`), so no deadlock and no dialog that blocks the queue was found. A stuck queue was not produced.
@@ -77,7 +77,7 @@ Rhea asked for an in-depth code review of every current project: "look for bugs,
 
 ### CM-5 (Medium): `damageWords` matches everything when a line has only short parts
 
-- **Status:** open.
+- **Status:** fixed in 0.13.4 (a line with no parts matches nothing; both cases in the unit tests; the README says PF2e in English).
 - **Where:** `scripts/dyinglogic.mjs:43-52`; used at `scripts/dying.mjs:415-416` and `scripts/triggers.mjs:110-111`; the same language lines are read at `scripts/after.mjs:118-119`.
 - **What is wrong:** `has = l => fragments(l).every(f => t.includes(f))`, and `fragments` drops every fixed part shorter than 4 characters. A language line whose fixed parts are all short gives an empty list, and `[].every(...)` is true, so the line "matches" any card. The lines come from the active language (`game.i18n.translations.PF2E.Actor.ApplyDamage`), which is right for English, but a translation written with short words or with characters that carry a whole word (Chinese, Japanese, Korean) can give exactly such lines. "instant" is tested first, and an "instant" answer marks the blow as PF2e's instant death (`dying.mjs:424`); a "none" answer makes the damage ability code treat a real hit as no damage.
 - **Checked:** proved in plain Node against the file: `damageWords("Goblin takes 5 damage.", { instant: ["{a} {b}"], none: [] })` returns `"instant"`, and `{ none: ["{name}: 0"] }` returns `"none"`; a normal English line returns `"hit"`. Not seen with a real translation.
@@ -97,7 +97,7 @@ Rhea asked for an in-depth code review of every current project: "look for bugs,
 
 ### CM-7 (Medium): docs behind the code
 
-- **Status:** open.
+- **Status:** fixed in 0.13.4 (README rewritten from the feature docs with each setting; DEVELOPING.md layout and both rule exceptions; the counteract comments and `PLAYER_ROLLS`; both help cards flagged and `handled`).
 - **Where and what:**
   - `README.md` describes the features up to 0.8.0 and one 0.12.1 note. It says nothing about maneuvers, spell saves, damage abilities, relief, smite, holds and sources, lowering, counteract, first aid and helps, spell ends, PF2e Bard Helper, Sustain Reminder or libWrapper, and names none of the 20 settings the module registers.
   - `docs/DEVELOPING.md` "Layout" (lines 3-9) names six logic files and seven Foundry-side files. About 35 script files are not listed there (the feature index table further down is complete).
@@ -141,7 +141,7 @@ Rhea asked for an in-depth code review of every current project: "look for bugs,
 
 ### CM-12 (Low): small dead and duplicate code
 
-- **Status:** open.
+- **Status:** fixed in 0.13.4 (each item removed; `ChatMessage.implementation.create` everywhere).
 - **Where:** `lowering.mjs:13` imports `plainText` and never uses it. `lowering.mjs:389` queues `recordRunning` for a cast that `main.mjs:99` has already queued (the second is dropped by key at `sources.mjs:67`; the one in `main.mjs` does not check the holds setting). `counteractlogic.mjs:50` runs the same regex search twice. `helps.mjs:91` has `tokenOf(actor)?.document ?? tokenOf(actor)` though `tokenOf` already returns a document. `helps.mjs:165` tests `row.interact.undone`, which nothing sets. `dying.mjs:345-346` works out `combatantOf(actor)` twice with two different fallbacks. `ChatMessage.create` and `ChatMessage.implementation.create` are both used.
 - **Checked:** read and greps.
 - **Suggested fix:** remove each; pick `ChatMessage.implementation.create` everywhere.
