@@ -2,14 +2,13 @@
    scene's creatures, and the tool that puts a condition on for a time (replacing PF2e Toolbelt's Condition Manager, which is
    switched off for every user). */
 import { ID, nameHidden } from "./effect.mjs";
+import { esc, isActiveGM } from "./shared.mjs";
 import { afflictionOf, afflictOn } from "./afflict.mjs";
 import { parseAffliction, isAfflictionItem } from "./afflictlogic.mjs";
 import { holdFromTool, holdLines, holdsSettingOn } from "./sources.mjs";
 import { UNITS, EXPIRIES, NOT_TIMED, counted, cleanDuration, timedEffectData, isTimer, sortTimers, rowWords } from "./timerlogic.mjs";
 
 const TOOLBELT = "pf2e-toolbelt", TB_KEY = "pf2e-toolbelt.conditionManager.enabled";
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 
 /** PF2e's conditions the tool offers, one per slug, by name. */
 export function conditionList() {

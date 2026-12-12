@@ -1,67 +1,42 @@
 /* Conditions Manager: settings, hooks and the API. All automatic work runs on the active GM's page only. */
-import { forgedKeys } from "./guardlogic.mjs";
+import { isActiveGM, later, askHooks, askUndo, askActiveGM } from "./shared.mjs";
+import { guardSettings, guardHooks } from "./guard.mjs";
 import { ID, applyEffect, effectsFrom } from "./effect.mjs";
 import { isCastCard, stampTargets, handleCast, undo, renderLine, ownedElsewhere } from "./buffs.mjs";
-import { flatCardKind, handleFlat, voidFlat, renderFlat, flatToTarget, useQueue } from "./flat.mjs";
+import { flatCardKind, handleFlat, voidFlat, renderFlat, flatToTarget } from "./flat.mjs";
 import { afterCardKind, wantsTargets, handleAfter, undoAfter, renderAfter } from "./after.mjs";
 import { timerHooks, openTimers, openTool, putTimed, timersOf, timerList, switchOffToolbelt } from "./timers.mjs";
-import { afflictHooks, useAfflictQueue, renderAfflict, afflict, afflictionsOf, afflictionOf, rollStageSave, handleStageSave, undoAfflict, sweep } from "./afflict.mjs";
+import { afflictHooks, renderAfflict, afflict, afflictionsOf, afflictionOf, rollStageSave, handleStageSave, undoAfflict, sweep } from "./afflict.mjs";
 import { saveFacts } from "./dclogic.mjs";
-import { turnHooks, useTurnQueue, reduceStunned, reduceFrightened, handleTurnCard, undoStun, stunReductionOf } from "./turns.mjs";
+import { turnHooks, reduceStunned, reduceFrightened, handleTurnCard, undoStun, stunReductionOf } from "./turns.mjs";
 import { syncWorkbench } from "./takeover.mjs";
-import { dyingHooks, useDyingQueue, knockout, hurt, healedUp, recovery, recoveryTurn, damageTaken, undoDying, dyingOf, enemyDown, knockedOutInstead, usesDying } from "./dying.mjs";
+import { dyingHooks, knockout, hurt, healedUp, recovery, recoveryTurn, damageTaken, undoDying, dyingOf, enemyDown, knockedOutInstead, usesDying } from "./dying.mjs";
 import { maneuverKind } from "./maneuverlogic.mjs";
-import { maneuverHooks, useManeuverQueue, maneuverCardKind, handleManeuver, renderManeuver, undoManeuver, gmChoice, grip, turnEdge, holdersOf } from "./maneuvers.mjs";
-import { dcHooks, useDcQueue, renderDcs, dcsOf, setDC, rollReduce, handleReduce, undoReduce, recordOf } from "./dcs.mjs";
+import { maneuverHooks, maneuverCardKind, handleManeuver, renderManeuver, undoManeuver, gmChoice, grip, turnEdge, holdersOf } from "./maneuvers.mjs";
+import { dcHooks, renderDcs, dcsOf, setDC, rollReduce, handleReduce, undoReduce, recordOf } from "./dcs.mjs";
 import { renderSpellSaves } from "./spellsaves.mjs";
 import { oneStrikeKind, handleOneStrike, renderOneStrike } from "./onestrike.mjs";
-import { bardCardKind, onBardCard, bardGapHooks, useBardQueue, undoBardGap, renderBardGap } from "./bardgaps.mjs";
-import { reliefCardKind, handleRelief, reliefHooks, useReliefQueue, undoRelief, renderRelief, pick as reliefPick } from "./relief.mjs";
-import { smiteHooks, useSmiteQueue, undoSmite, renderSmite } from "./smite.mjs";
-import { sourceHooks, useSourceQueue, holdsOf, holdLines, lowerCondition, endCondition, restoreLowered, addHolds, dropHolds, runningOf, recordRunning, castTurn } from "./sources.mjs";
-import { loweringHooks, useLoweringQueue, stampUse, renderLowering, handleUse, useCardKind, pickLowering, undoLowering, auraAtTurnEnd, auraTurnEnd, handleAreaFoes, wouldGain } from "./lowering.mjs";
-import { counterHooks, useCounterQueue, counterCardKind, handleCounter, pickCounter, rollCounter, resolveCounter, undoCounter, gmEnd, renderCounter, optionsOn, sourceOfCopy, liftSuppression } from "./counteract.mjs";
-import { helpHooks, useHelpQueue, handleFirstAid, helpRecover, interactStep, undoInteract, undoHelp, renderHelp, gmFirstAid } from "./helps.mjs";
+import { bardCardKind, onBardCard, bardGapHooks, undoBardGap, renderBardGap } from "./bardgaps.mjs";
+import { reliefCardKind, handleRelief, reliefHooks, undoRelief, renderRelief, pick as reliefPick } from "./relief.mjs";
+import { smiteHooks, undoSmite, renderSmite } from "./smite.mjs";
+import { sourceHooks, holdsOf, holdLines, lowerCondition, endCondition, restoreLowered, addHolds, dropHolds, runningOf, recordRunning, castTurn } from "./sources.mjs";
+import { loweringHooks, stampUse, renderLowering, handleUse, useCardKind, pickLowering, undoLowering, auraAtTurnEnd, auraTurnEnd, handleAreaFoes, wouldGain } from "./lowering.mjs";
+import { counterHooks, counterCardKind, handleCounter, pickCounter, rollCounter, resolveCounter, undoCounter, gmEnd, renderCounter, optionsOn, sourceOfCopy, liftSuppression } from "./counteract.mjs";
+import { helpHooks, handleFirstAid, helpRecover, interactStep, undoInteract, undoHelp, renderHelp, gmFirstAid } from "./helps.mjs";
 import { readCounteract } from "./counteractlogic.mjs";
-import { spellEndHooks, useSpellEndQueue, renderSpellEnd, endSpell, undoSpellEnd, markKept, tiedTo, runningWithTies } from "./spellend.mjs";
-import { triggerHooks, useTriggerQueue, wrapApplyDamage, stampDealt, renderTrigger, abilitiesOf, fireAbility, onDamageTaken, onTriggerSave, askUndo, rollTriggerSave } from "./triggers.mjs";
+import { spellEndHooks, renderSpellEnd, endSpell, undoSpellEnd, markKept, tiedTo, runningWithTies } from "./spellend.mjs";
+import { triggerHooks, wrapApplyDamage, stampDealt, renderTrigger, abilitiesOf, fireAbility, onDamageTaken, onTriggerSave, rollTriggerSave } from "./triggers.mjs";
 
-const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
+/* the guard on player-written module data first, then the requests to the active GM: their hooks run before every other chat hook of
+   this module, so the queued jobs read cleaned cards (guard.mjs, shared.mjs) */
+guardHooks();
+askHooks();
 
-/* one cast at a time, in the order the cards arrive. Code review CM-3 (0.13.4): the caller gets the job's own result, so a button
-   around a failed job sees the failure (and is enabled again); the queue itself stays alive; the log names the job; a job that runs
-   for more than 30 seconds (an await that never settles stops every automatic feature behind it) is reported once. */
-let queue = Promise.resolve(), stuckWarned = false;
-const later = (job, label) => {
-  /* the job's name, else where it was queued from (the feature's file and line), since most jobs are arrow functions */
-  const what = label || job?.name || `the job queued at ${(new Error().stack?.split("\n")[2] ?? "").trim().replace(/^at\s+/, "").replace(/^.*\/scripts\//, "") || "an unknown place"}`;
-  const run = queue.then(async () => {
-    const t = setTimeout(() => {
-      console.warn(`${ID} | ${what} has run for 30 seconds: every later automatic job waits for it`);
-      if (!stuckWarned && game.user?.isGM) { stuckWarned = true; ui.notifications?.warn("Conditions Manager: a job has been running for 30 seconds and the others are waiting for it. If nothing moves, reload this page."); }
-    }, 30000);
-    try { return await job(); } finally { clearTimeout(t); }
-  });
-  queue = run.catch(e => console.error(`${ID} | ${what} failed:`, e));
-  return run;
-};
-useQueue(later);
-useDcQueue(later);
-useAfflictQueue(later);
-useTurnQueue(later);
-useDyingQueue(later);
-useManeuverQueue(later);
-useTriggerQueue(later);
-useBardQueue(later);
-useReliefQueue(later);
-useSmiteQueue(later);
-useSourceQueue(later);
-useLoweringQueue(later);
-useCounterQueue(later);
-useHelpQueue(later);
-useSpellEndQueue(later);
+/* The API's Undo of a card by id (for tests): the same request a GM's click sends (code review CM-2, 0.13.5); a spell save's needs its slot. */
+const undoById = (id, key, data = {}) => { const m = game.messages.get(id); return m && game.user.isGM ? askUndo(m, key, data) : null; };
 
 Hooks.once("init", () => {
+  guardSettings();
   game.settings.register(ID, "flatChecks", { name: "Roll flat checks by themselves", hint: "For the party's and the GM's own actions: targeting a concealed, hidden or undetected creature, attacking while blinded or dazzled, casting while stupefied, a manipulate action while grabbed, an auditory action while deafened, and confused's recovery check on taking damage from an attack or spell. The check goes on its own card, with a Void for the GM.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(ID, "afterEffects", { name: "Put after-effects on by themselves", hint: "What an action leaves behind: Treat Wounds and Battle Medicine immunity on the patient (PF2e's own action or PF2e Workbench's macro), Shield Immunity after a Shield Block with the Shield spell (the spell ends), Guidance's hour of immunity, Demoralize's frightened and its 10 minutes of immunity, and Treat Poison's and Treat Disease's bonus to the next save, a buff that lasts one Strike (Weapon Surge) taken off once that Strike is done, and a champion's Smite kept going while the marked enemy takes hostile actions against the champion or an ally each turn. The card says what went on, with an Undo for the GM.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(ID, "dcs", { name: "Remember save DCs, with Retch and new-save buttons", hint: "A condition put on after a save (sickened from a failed Fortitude save, a spell's slowed) keeps that save's DC. Sickened gets a Retch button (a Fortitude save against it: success -1, critical success -2), on its card and at the start of each of the creature's turns; a condition whose source lets it try a new save at the end of its turns gets a Save button then. The GM can set a DC when none is known, and Undo a Retch.", scope: "world", config: true, type: Boolean, default: true });
@@ -100,21 +75,6 @@ Hooks.once("init", () => {
   dyingHooks();
 });
 
-/* Code review CMS-1 (0.13.4): this module's card data written by a player's page (a forged card, made from the console) is taken off
-   again before anything reads it: at once on every GM page (so no GM page draws an Undo from it), and for good by the active GM's page.
-   Registered before every other chat hook of this module, so the queued jobs read the cleaned card. guardlogic.mjs says which keys a
-   player's page may write. */
-function stripForged(message, scope, userId) {
-  if (!game.user?.isGM || !scope || game.users.get(userId)?.isGM) return;
-  const keys = forgedKeys(scope); if (!keys.length) return;
-  const del = () => Object.fromEntries(keys.map(k => [`flags.${ID}.${k}`, new foundry.data.operators.ForcedDeletion()]));   /* v14: the -= form warns; a fresh one per write */
-  console.warn(`${ID} | a card made or changed by a player's page carried this module's ${keys.join(", ")}: taken off (message ${message.id})`);
-  try { message.updateSource(del()); } catch (e) { console.warn(`${ID} | forged card`, e); }
-  if (isActiveGM()) message.update(del(), { diff: false, [ID]: { guard: true } })   /* test build 1: with diff the update found nothing to change (the page's own copy was already clean) and never reached the database */
-    .catch(e => console.warn(`${ID} | forged card`, e));
-}
-Hooks.on("createChatMessage", (message, options, userId) => { stripForged(message, message.flags?.[ID], userId); });
-Hooks.on("updateChatMessage", (message, changes, options, userId) => { stripForged(message, changes?.flags?.[ID], userId); });
 
 Hooks.on("preCreateChatMessage", (message, data, options, userId) => {
   stampTargets(message, data, userId);
@@ -162,14 +122,14 @@ Hooks.once("ready", () => {
         id, the GM's Undo of a stunned card by id, and PF2e Workbench's settings switched to match (0.7.0). */
     reduceStunned: async c => later(() => reduceStunned(c)), reduceFrightened: async c => later(() => reduceFrightened(c)),
     handleTurnCard: async id => { const m = game.messages.get(id); return m ? later(() => handleTurnCard(m)) : null; },
-    undoStun: async id => undoStun(game.messages.get(id)), syncWorkbench,
+    undoStun: async id => undoById(id, "stunCard"), syncWorkbench,
     /** Dying, wounded and unconscious (0.8.0): a creature's state, and each job by hand (for tests): knocked out, hurt while dying, back
         up, a recovery card or a damage-taken card by id, the recovery prompt at a combatant's turn start, and the GM's Undo of a card. */
     dyingOf,
     knockout: async (actor, facts = {}) => later(() => knockout(actor, { dropped: true, ...facts })), hurt: async (actor, facts = {}) => later(() => hurt(actor, facts)),
     healedUp: async actor => later(() => healedUp(actor)), recovery: async id => { const m = game.messages.get(id); return m ? later(() => recovery(m)) : null; },
     damageTaken: async id => { const m = game.messages.get(id); return m ? later(() => damageTaken(m)) : null; }, recoveryTurn: async c => later(() => recoveryTurn(c)),
-    undoDying: async id => { const m = game.messages.get(id); return m ? later(() => undoDying(m)) : null; },
+    undoDying: async id => undoById(id, "dyingCard"),
     /** Any other creature at 0 HP (0.9.0): dies or is knocked out, by hand (for tests); "Knocked out instead" on its card by id; whether a
         creature gets the dying rules (characters, familiars, and creatures the GM marked). */
     enemyDown: async (actor, facts = {}) => later(() => enemyDown(actor, facts)), knockedOutInstead: async id => { const m = game.messages.get(id); return m ? later(() => knockedOutInstead(m)) : null; }, usesDying,
@@ -178,29 +138,29 @@ Hooks.once("ready", () => {
         Grapple ("grab" or "prone"), a grip put on by another module (grip(grapplerToken, targetToken, "grabbed"|"restrained"): on any GM's page since 0.11.0; it then
         ends at the end of the grappler's next turn or when it moves), and a turn edge by hand (for tests). */
     handleManeuver: async (id, { force = false } = {}) => { const m = game.messages.get(id); if (!m || !isActiveGM() || !game.settings.get(ID, "maneuvers")) return null; return later(() => handleManeuver(m, force ? maneuverKind(m) : maneuverCardKind(m), { force })); },
-    undoManeuver: async id => undoManeuver(game.messages.get(id)), maneuverChoice: async (id, pick) => gmChoice(game.messages.get(id), pick),
+    undoManeuver: async id => undoById(id, "maneuver"), maneuverChoice: async (id, pick) => { const m = game.messages.get(id); return m && game.user.isGM ? askActiveGM(m, "maneuverChoice", { pick }) : null; },
     grip: async (grapplerToken, targetToken, what = "grabbed") => game.user.isGM ? later(() => grip(grapplerToken?.document ?? grapplerToken, targetToken?.document ?? targetToken, what)) : null,
     turnEdge: async (combatant, when) => later(() => turnEdge(combatant, when)),
     applyEffect, effectsFrom, ownedElsewhere,
     /** Act on a cast card again by id (for tests): only on the active GM's page. */
     handleCast: async id => { const m = game.messages.get(id); if (!m || !isActiveGM()) return null; return later(() => handleCast(m)).then(() => m.flags?.[ID]?.buff ?? null); },
-    undo: async id => undo(game.messages.get(id)),
+    undo: async id => undoById(id, "buff"),
     /** Bard Helper's gaps (0.12.1): act on its composition card by id (for tests), and the GM's Undo. */
     handleBardCard: async id => { const m = game.messages.get(id), k = bardCardKind(m); return m && k && isActiveGM() ? onBardCard(m, k) : null; },
-    undoBardGap: async id => undoBardGap(game.messages.get(id)),
+    undoBardGap: async id => undoById(id, "bardGap"),
     /** Restoration (0.12.1): act on its cast card by id (for tests), pick an option by its key, and the GM's Undo. */
     handleRelief: async id => { const m = game.messages.get(id); return m && reliefCardKind(m) && isActiveGM() ? later(() => handleRelief(m)) : null; },
     reliefPick: async (id, key) => { const m = game.messages.get(id); return m && isActiveGM() ? later(() => reliefPick(m, key)) : null; },
-    undoRelief: async id => undoRelief(game.messages.get(id)),
+    undoRelief: async id => undoById(id, "relief"),
     /** Smite (0.12.1): the GM's Undo of an extension or ending card. */
-    undoSmite: async id => undoSmite(game.messages.get(id)),
+    undoSmite: async id => undoById(id, "smiteCard"),
     /** The flat check one creature's token needs to target another's (0.2.0): { dc, why, by }. */
     flatCheck: (attackerToken, targetToken) => flatToTarget(attackerToken?.actor, attackerToken, targetToken),
     /** The GM's Void on a flat card's check, by the card's id and the check's index. */
     voidFlat: async (id, i = 0) => voidFlat(game.messages.get(id), i),
     /** Act on a card's after-effects again by id (for tests), and the GM's Undo of them (0.3.0). */
     handleAfter: async id => { const m = game.messages.get(id); if (!m || !isActiveGM()) return null; return later(() => handleAfter(m)).then(() => m.flags?.[ID]?.after ?? null); },
-    undoAfter: async id => undoAfter(game.messages.get(id)),
+    undoAfter: async id => undoById(id, "after"),
     /** The conditions on a creature with a remembered DC (0.4.0): [{ slug, value, dc, stat, source, how, set, item }]. */
     dcsOf,
     /** The GM sets a condition's DC: setDC(actor, slug, dc, stat). */
@@ -213,7 +173,7 @@ Hooks.once("ready", () => {
     holdersOf: actor => holdersOf(actor?.actor ?? actor),
     /** Act on a Retch or new-save card again by id (for tests), and the GM's Undo of it. */
     handleReduce: async id => { const m = game.messages.get(id); if (!m || !isActiveGM()) return null; return later(() => handleReduce(m)); },
-    undoReduce: async id => undoReduce(game.messages.get(id)),
+    undoReduce: async id => undoById(id, "reduce"),
     /** The Timers list (0.5.0): open it (GMs), and its data: [{ uuid, name, timers: [{ id, kind, name, remaining, words, ... }] }]. */
     timers: () => openTimers(), timerList: () => game.user.isGM ? timerList() : [], timersOf: actor => game.user.isGM || actor?.isOwner ? timersOf(actor) : [],   /* review 11 */
     /** The timed-condition tool: its window for tokens (or the selected ones), or put one on with no window:
@@ -227,7 +187,7 @@ Hooks.once("ready", () => {
     afflictionsOf: actor => afflictionsOf(actor).map(e => { const a = afflictionOf(e); return { id: e.id, source: a.source, stage: a.stage, maxStage: Math.max(...a.stages.map(s => s.n)), dc: a.dc, stat: a.stat, nextAt: a.nextAt, endsAt: a.endsAt, turns: a.turns, seq: a.seq }; }),
     stageSave: async (actor, effectId) => rollStageSave(actor, actor?.items?.get(effectId)),
     handleStageSave: async id => { const m = game.messages.get(id); if (!m || !isActiveGM()) return null; return later(() => handleStageSave(m, saveFacts(m.flags?.pf2e?.context))); },
-    undoAfflict: async id => undoAfflict(game.messages.get(id)),
+    undoAfflict: async id => undoById(id, "afflictCard"),
     sweep: async () => later(sweep),
     /** Abilities that fire when a creature takes damage (0.12.0, cm-8): a creature's readings [{ item, trigger, auto, gm }], fire one by
         hand (for tests; its card id), act on a damage-taken or save card again by id (for tests), roll a row's save on this page, and the
@@ -252,7 +212,7 @@ Hooks.once("ready", () => {
     runningWithTies: caster => runningWithTies(caster?.actor ?? caster).map(r => ({ key: r.key, name: r.name, sustained: r.sustained, cast: r.cast, kept: r.kept, tied: r.tie.tied.length, holds: r.tie.holds })),
     endSpell: async (caster, key, why = "gm") => isActiveGM() ? later(() => endSpell(caster?.actor ?? caster, key, why)) : null,
     markKept: async (caster, key) => isActiveGM() ? later(() => markKept(caster?.actor ?? caster, key)) : null,
-    undoSpellEnd: async id => { const m = game.messages.get(id); return m && isActiveGM() ? later(() => undoSpellEnd(m)) : null; },
+    undoSpellEnd: async id => undoById(id, "spellEnd"),
     recordRunning: async id => { const m = game.messages.get(id); return m && isActiveGM() ? later(() => recordRunning(m)) : null; },
     /** Lowering by feats, actions and items (0.13.0): act on a use card or an area spell's cast card again by id (for tests), pick an
         option by its key, the GM's Undo, a creature's turn-end aura ({ by, floor, names }), run a turn-end aura by hand, and a
@@ -260,7 +220,7 @@ Hooks.once("ready", () => {
     handleUse: async id => { const m = game.messages.get(id), k = m && useCardKind(m); return k && isActiveGM() ? later(() => handleUse(m, k)) : null; },
     handleAreaFoes: async id => { const m = game.messages.get(id); return m && isActiveGM() ? later(() => handleAreaFoes(m)) : null; },
     pickLowering: async (id, p, key) => { const m = game.messages.get(id); return m && isActiveGM() ? later(() => pickLowering(m, p, key)) : null; },
-    undoLowering: async id => { const m = game.messages.get(id); return m && game.user.isGM ? later(() => undoLowering(m)) : null; },
+    undoLowering: async id => undoById(id, "lowering"),
     auraAtTurnEnd: actor => auraAtTurnEnd(actor?.actor ?? actor),
     auraTurnEnd: async c => isActiveGM() ? later(() => auraTurnEnd(c)) : null,
     wouldGain: async item => isActiveGM() ? later(() => wouldGain(item)) : null,
@@ -271,7 +231,7 @@ Hooks.once("ready", () => {
     pickCounter: async (id, key) => { const m = game.messages.get(id); return m && isActiveGM() ? later(() => pickCounter(m, key)) : null; },
     rollCounter: async (id, opts = {}) => rollCounter(game.messages.get(id), opts),
     resolveCounter: async (id, roll) => { const m = game.messages.get(id); return m && isActiveGM() ? later(() => resolveCounter(m, roll)) : null; },
-    undoCounter: async id => { const m = game.messages.get(id); return m && game.user.isGM ? later(() => undoCounter(m)) : false; },
+    undoCounter: async id => undoById(id, "counter"),
     gmEndCounter: async (id, i) => { const m = game.messages.get(id); return m && isActiveGM() ? later(() => gmEnd(m, i)) : null; },
     liftSuppression: async (actor, id) => isActiveGM() ? later(() => liftSuppression(actor?.actor ?? actor, id)) : null,
     /** First aid and help (0.13.1): act on a first aid card again by id, a help on a persistent damage card (fitting: DC 10), an
@@ -280,8 +240,8 @@ Hooks.once("ready", () => {
     gmFirstAid: async (id, how) => { const m = game.messages.get(id); return m && isActiveGM() ? later(() => gmFirstAid(m, how)) : null; },
     helpRecover: async (id, fitting = false) => { const m = game.messages.get(id); return m && isActiveGM() ? later(() => helpRecover(m, fitting, game.user.id)) : null; },
     interact: async (id, slot, i) => { const m = game.messages.get(id); return m && isActiveGM() ? later(() => interactStep(m, slot, i)) : null; },
-    undoInteract: async (id, slot, i) => { const m = game.messages.get(id); return m && game.user.isGM ? later(() => undoInteract(m, slot, i)) : false; },
-    undoHelp: async id => { const m = game.messages.get(id); return m && game.user.isGM ? later(() => undoHelp(m)) : false; },
-    undoTrigger: async id => { const m = game.messages.get(id); return m && game.user.isGM ? askUndo(m) : false; },   /* review 0.12.0, 11: through the active GM's queue */
+    undoInteract: async (id, slot, i) => { const m = game.messages.get(id); return m && game.user.isGM ? askActiveGM(m, "undoInteract", { slot, i }) : false; },
+    undoHelp: async id => undoById(id, "help"),
+    undoTrigger: async id => undoById(id, "trigger"),
   };
 });

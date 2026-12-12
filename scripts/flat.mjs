@@ -3,6 +3,7 @@
    confused's recovery check when the creature takes damage from an attack or spell. Rolled on the active GM's page the moment the
    card posts, on one public card of their own (with the GM's Void), and noted on the card that asked for them. */
 import { ID } from "./effect.mjs";
+import { docSync, later } from "./shared.mjs";
 import { ownedElsewhere, handleCast } from "./buffs.mjs";
 import { afterCardKind, handleAfter } from "./after.mjs";
 import { reliefCardKind, handleRelief } from "./relief.mjs";
@@ -48,8 +49,6 @@ export function flatCardKind(message) {
 }
 
 /* the module's queue (main.mjs), so a Void's buff work waits for a cast still being handled (review 1) */
-let queued = job => job();
-export const useQueue = later => { queued = later; };
 
 const rollRow = async (rows, row) => { const r = await new Roll("1d20").evaluate(); row.total = r.total; row.ok = r.total >= row.dc; row.roll = r; rows.push(row); return row.ok; };
 
@@ -160,7 +159,7 @@ export async function voidFlat(card, i) {
   }
   const source = game.messages.get(fc.source);
   if (!source || row.ok) return true;
-  return queued(async () => {
+  return later(async () => {
     const flat = foundry.utils.deepClone(source.flags?.[ID]?.flat ?? {});
     if (row.kind === "target") { flat.blocked = (flat.blocked ?? []).filter(u => u !== row.token); flat.secret = (flat.secret ?? []).filter(u => u !== row.token); }
     if (row.kind === "action") flat.lost = rows.some(r => r.kind === "action" && !r.ok && !r.void);
@@ -188,7 +187,7 @@ export async function voidFlat(card, i) {
     them) reads "the target" (review 10). */
 function shownTarget(r) {
   if (game.user.isGM || !r.token) return r;
-  let t = null; try { t = fromUuidSync(r.token); } catch { /* gone */ }
+  let t = null; try { t = docSync(r.token); } catch { /* gone */ }
   const M = CONST.TOKEN_DISPLAY_MODES ?? {}, open = [M.ALWAYS, M.HOVER].filter(x => x != null);
   if (!t || open.includes(t.displayName) || t.actor?.isOwner) return r;
   return { ...r, target: "the target" };

@@ -5,6 +5,7 @@
    lowers through the source record's one path. Automatic work runs on the active GM's page; B5 runs on the page that makes the
    condition, before it is made. */
 import { ID } from "./effect.mjs";
+import { askActiveGM, button as cardButton, askUndo, docSync, esc, isActiveGM, later, onAsk, tokenOf, undoFor, undoOnce } from "./shared.mjs";
 import { isCastCard, feetBetween, spaceOf } from "./logic.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { readOnGain, readWouldGain, readTurnAura, readUse, lowerWords } from "./lowerlogic.mjs";
@@ -12,12 +13,7 @@ import { readHolds, sentences } from "./sourcelogic.mjs";
 import { lowerCondition, turnEndTime, restoreLowered, addHolds, dropHolds, runningOf, recordRunning, copiesOf } from "./sources.mjs";
 import { counteracts } from "./counteract.mjs";
 
-const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 export const loweringOn = () => { try { return game.settings.get(ID, "lowering"); } catch { return false; } };
-let later = job => job();
-export const useLoweringQueue = q => { later = q; };
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const tokenOf = actor => actor?.token ?? actor?.getActiveTokens?.(false, true)?.[0] ?? null;
 const isDead = actor => !!actor?.isDead || (actor?.hitPoints?.value === 0 && actor?.hasCondition?.("dead"));
 const enemyOf = (a, b) => typeof a?.isEnemyOf === "function" ? a.isEnemyOf(b) : !a?.isAllyOf?.(b) && a !== b;
 const MAGIC = new Set(["magical", "arcane", "divine", "occult", "primal"]);
@@ -31,14 +27,14 @@ function ownTexts(actor) {
   for (const i of actor?.items ?? []) {
     if (["feat", "action"].includes(i.type) && (i.system?.actionType?.value ?? "passive") === "passive") out.push({ name: i.name, text: i.system?.description?.value ?? "" });
     else if (i.type === "effect" && !i.flags?.[ID]?.timed && !i.flags?.[ID]?.affliction) {
-      const o = i.system?.context?.origin?.item ? fromUuidSync(i.system.context.origin.item, { strict: false }) : null;
+      const o = i.system?.context?.origin?.item ? docSync(i.system.context.origin.item) : null;
       out.push({ name: i.name, text: `${i.system?.description?.value ?? ""} ${o?.system?.description?.value ?? ""}` });
     } else if (i.isOfType?.("physical") && i.isInvested === true) out.push({ name: i.name, text: i.system?.description?.value ?? "" });
   }
   for (const r of runningOf(actor)) {
     if (Number.isFinite(r.seconds) && game.time.worldTime - r.at >= r.seconds) continue;
     if ((r.targets ?? []).length && !(r.targets.length === 1 && r.targets[0] === r.token)) continue;   /* only a spell on its caster itself */
-    const s = r.uuid ? fromUuidSync(r.uuid, { strict: false }) : null; if (s) out.push({ name: s.name, text: s.system?.description?.value ?? "" });
+    const s = r.uuid ? docSync(r.uuid) : null; if (s) out.push({ name: s.name, text: s.system?.description?.value ?? "" });
   }
   return out;
 }
@@ -214,11 +210,9 @@ export async function pickLowering(message, p, key) {
 }
 
 /** The GM's Undo of a lowering card (a use, a would-gain check, a turn-end aura, an area spell's foes). */
-const undoing = new Set();
 export async function undoLowering(message) {
-  const rec = message?.flags?.[ID]?.lowering; if (!game.user.isGM || !rec || rec.undone || undoing.has(message.id)) return false;
-  undoing.add(message.id);
-  try {
+  /* code review CM-2 (0.13.5): the one Undo ("undoing" on the card, in the active GM's queue; review A3's "undone once the restores are done") */
+  return undoOnce(message, "lowering", async rec => {
   for (const c of rec.changes ?? []) { const a = await fromUuid(c.actor).catch(() => null); if (a) await asRaw(a, () => restoreLowered(a, c.changes)); }
   for (const m of rec.made ?? []) {   /* an area spell's conditions and holds */
     const a = await fromUuid(m.actor).catch(() => null); if (!a) continue;
@@ -226,10 +220,9 @@ export async function undoLowering(message) {
     if (m.item && a.items.has(m.item) && (m.to == null || Number(a.items.get(m.item).value ?? m.to) === Number(m.to))) await a.deleteEmbeddedDocuments("Item", [m.item]);
     else if (m.raised && a.items.has(m.raised) && Number(a.items.get(m.raised).value) === m.to) await a.items.get(m.raised).update({ "system.value.value": m.from }, { [ID]: { raw: true } });
   }
-  await message.update({ [`flags.${ID}.lowering.undone`]: true });   /* review A3: marked once the restores are done, so a failed one can be tried again */
-  } finally { undoing.delete(message.id); }
-  return true;
+  });
 }
+undoFor("lowering", undoLowering);
 
 /* ---------- turn-end auras ---------- */
 
@@ -339,20 +332,13 @@ function cardLines(rec, gm) {
   return lines;
 }
 
-const button = (label, fn) => {
-  const b = document.createElement("button"); b.type = "button"; b.textContent = label;
-  b.style.cssText = "margin:4px 4px 0 0;width:auto;line-height:20px;padding:0 10px;";
-  b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); b.disabled = true; Promise.resolve(fn()).catch(e => { console.error(`${ID} | lowering`, e); b.disabled = false; }); });
-  return b;
-};
+const button = (label, fn) => cardButton(label, fn, { what: "lowering" });
 const mayPick = (message, user) => !!user?.isGM || !!message.actor?.testUserPermission?.(user, "OWNER");
-async function ask(message, p, key) {
-  if (isActiveGM()) return later(() => pickLowering(message, p, key));
-  return ChatMessage.implementation.create({ content: "<p>A choice, for the GM's page.</p>", whisper: game.users.filter(u => u.isGM).map(u => u.id), flags: { [ID]: { lowerPick: { card: message.id, p, key } } } });
-}
+/* code review CM-2 (0.13.5): a pick goes to the active GM's page by the one request (shared.mjs askActiveGM) */
+onAsk("lowerPick", (card, d) => pickLowering(card, d.p, d.key), (card, user) => mayPick(card, user));
+const ask = (message, p, key) => askActiveGM(message, "lowerPick", { p, key });
 
 export function renderLowering(message, html) {
-  if (message?.flags?.[ID]?.lowerPick && html?.style) { html.style.display = "none"; return; }
   const rec = message?.flags?.[ID]?.lowering; if (!rec || !html?.querySelector) return;
   html.querySelector(".acm-lowering")?.remove();
   const lines = cardLines(rec, game.user.isGM);
@@ -364,7 +350,7 @@ export function renderLowering(message, html) {
     for (const o of pk.options) box.append(button(o.by == null ? `Remove ${o.slug}` : `Reduce ${o.slug} by ${o.by}`, () => ask(message, i, o.key)));
   });
   const undoable = (rec.changes ?? []).length || (rec.made ?? []).length;
-  if (game.user.isGM && !rec.undone && undoable) box.append(button("Undo", () => later(() => undoLowering(message))));
+  if (game.user.isGM && !rec.undone && undoable) box.append(button("Undo", () => askUndo(message, "lowering")));
   if (!box.childElementCount) return;
   const content = html.querySelector(".message-content"); if (content) content.after(box); else html.append(box);
 }
@@ -376,15 +362,8 @@ export function loweringHooks() {
   Hooks.on("createItem", (item, options) => {   /* review A2: an Undo's write (options raw, or asRaw on this page) is never checked again */
     if (isActiveGM() && item.type === "condition" && !options?.[ID]?.raw && !raw.has(item.actor?.uuid)) later(() => wouldGain(item)).catch(e => console.error(`${ID} | lowering`, e)); });
   Hooks.on("pf2e.endTurn", (combatant) => { if (!isActiveGM()) return; const end = turnEndTime(combatant); later(() => auraTurnEnd(combatant, end)); });   /* 0.13.3 */
-  Hooks.once("ready", () => { if (!isActiveGM()) return;
-    for (const m of game.messages.contents.slice(-50)) { const p = m.flags?.[ID]?.lowerPick; if (!p) continue;
-      const card = game.messages.get(p.card), user = m.author;
-      later(async () => { if (card && mayPick(card, user)) await pickLowering(card, p.p, p.key); await m.delete().catch(() => null); }); } });
-  Hooks.on("createChatMessage", (m, _o, userId) => {
+  Hooks.on("createChatMessage", (m) => {
     if (!isActiveGM()) return;
-    const p = m.flags?.[ID]?.lowerPick;
-    if (p) { const card = game.messages.get(p.card), user = game.users.get(userId);
-      later(async () => { if (card && mayPick(card, user)) await pickLowering(card, p.p, p.key); await m.delete().catch(() => null); }); return; }
     if (isCastCard(m)) { if (ownedElsewhere(m)) return; if (loweringOn() && areaFoesOf(m.item)) later(() => handleAreaFoes(m)); return; }
     const kind = useCardKind(m); if (kind) later(() => handleUse(m, kind));
   });

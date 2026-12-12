@@ -1,6 +1,7 @@
 /* Buffs from the party's and the GM's own casts (0.1.0): a spell with no damage, save or attack whose text links one spell effect
    goes on by itself, on the active GM's page, and the cast card says who got it. */
 import { ID, applyEffect, spreadsItself, restoreCopies } from "./effect.mjs";
+import { askUndo, button, undoFor, undoOnce } from "./shared.mjs";
 import { SPELL_COOLDOWN } from "./afterlogic.mjs";
 export { isCastCard };
 import { isCastCard, spellEffectLinks, onlyForOthers, undeadDiffers, buffShape, noTargetFallback, areaIncludesCaster, feetBetween, spaceOf, cardWords, harmingParts } from "./logic.mjs";
@@ -120,10 +121,8 @@ export async function handleCast(message, { blocked = [], secret = [], lost = fa
 
 /** The GM's Undo: take off what this card put on, and put back an older copy a recast had replaced. */
 export async function undo(message) {
-  const buff = message?.flags?.[ID]?.buff; if (!game.user.isGM || !buff || buff.undone) return false;
-  /* review 15/16: marked undone first (a second press, or a second GM, finds it done), and the kept copies are dropped from the card */
-  const rows = (buff.rows ?? []).map(r => ({ ...r, old: null }));
-  await message.update({ [`flags.${ID}.buff.undone`]: true, [`flags.${ID}.buff.rows`]: rows });
+  /* code review CM-2 (0.13.5): the one Undo (shared.mjs undoOnce, in the active GM's queue); the kept copies are dropped from the card */
+  return undoOnce(message, "buff", async buff => {
   for (const r of buff.rows ?? []) {
     if (!r.effect && !r.imm) continue;
     const doc = await fromUuid(r.token ?? r.actor).catch(() => null), actor = doc?.actor ?? doc;
@@ -133,8 +132,10 @@ export async function undo(message) {
     await actor.deleteEmbeddedDocuments("Item", [r.effect]);
     if (r.old?.length) await restoreCopies(actor, r.old).catch(e => console.warn(`${ID} | undo`, e));
   }
-  return true;
+  return { [`flags.${ID}.buff.rows`]: (buff.rows ?? []).map(r => ({ ...r, old: null })) };
+  });
 }
+undoFor("buff", undo);
 
 /** The card's line, under the cast card's content: for everyone; the Undo button for a GM only. */
 export function renderLine(message, html) {
@@ -148,10 +149,7 @@ export function renderLine(message, html) {
   p.textContent = words.join(" ");
   box.append(p);
   if (game.user.isGM && !buff.undone && (buff.rows ?? []).some(r => r.effect || r.old || r.imm)) {
-    const b = document.createElement("button"); b.type = "button"; b.dataset.acmUndo = "1"; b.textContent = "Undo";
-    b.style.cssText = "margin-top:4px;width:auto;line-height:20px;padding:0 10px;";
-    b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); b.disabled = true; undo(message).catch(e => { console.error(`${ID} | undo`, e); b.disabled = false; }); });
-    box.append(b);
+    box.append(button("Undo", () => askUndo(message, "buff"), { style: "margin-top:4px;", what: "undo", data: { acmUndo: "1" } }));
   }
   const content = html.querySelector(".message-content");
   if (content) content.after(box); else html.append(box);

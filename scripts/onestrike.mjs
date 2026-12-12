@@ -2,6 +2,7 @@
    rolled, or the attack missed), on the active GM's page, with a line on the card and the GM's Undo. A hero point's reroll that turns
    the miss into a hit puts it back for the damage. */
 import { ID, restoreCopies } from "./effect.mjs";
+import { askUndo, button, undoFor, undoOnce } from "./shared.mjs";
 import { ONE_STRIKE, strikeStep, weaponOf, oneStrikeAction, oneStrikeWords } from "./onestrikelogic.mjs";
 
 const REROLL_WITHIN = 300000;   /* as after-effects: a reroll replaces the bearer's latest Strike card within 5 minutes */
@@ -62,8 +63,7 @@ export async function handleOneStrike(message, step, { lost = false } = {}) {
 
 /** The GM's Undo: what came off goes back (unless a copy is on again), what came back comes off. */
 export async function undoOneStrike(message) {
-  const os = message?.flags?.[ID]?.oneStrike; if (!game.user.isGM || !os || os.undone) return false;
-  await message.update({ [`flags.${ID}.oneStrike.undone`]: true });
+  return undoOnce(message, "oneStrike", async os => {   /* code review CM-2 (0.13.5): the one Undo */
   for (const r of os.rows ?? []) {
     const actor = await fromUuid(r.actor).catch(() => null); if (!actor) continue;
     if (r.state === "ended") {
@@ -71,8 +71,9 @@ export async function undoOneStrike(message) {
       if (!(actor.itemTypes?.effect ?? []).some(e => slugs.has(e.slug))) await restoreCopies(actor, r.removed ?? []).catch(e => console.warn(`${ID} | undo`, e));
     } else if (r.state === "back" && r.made && actor.items.has(r.made)) await actor.deleteEmbeddedDocuments("Item", [r.made]);
   }
-  return true;
+  });
 }
+undoFor("oneStrike", undoOneStrike);
 
 export function renderOneStrike(message, html) {
   const os = message?.flags?.[ID]?.oneStrike; if (!os || !html?.querySelector) return;
@@ -83,10 +84,7 @@ export function renderOneStrike(message, html) {
   box.style.cssText = "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
   const p = document.createElement("p"); p.style.margin = "0"; p.textContent = words.join(" "); box.append(p);
   if (game.user.isGM && !os.undone) {
-    const b = document.createElement("button"); b.type = "button"; b.dataset.acmUndoOnestrike = "1"; b.textContent = "Undo";
-    b.style.cssText = "margin-top:4px;width:auto;line-height:20px;padding:0 10px;";
-    b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); b.disabled = true; undoOneStrike(message).catch(e => { console.error(`${ID} | undo`, e); b.disabled = false; }); });
-    box.append(b);
+    box.append(button("Undo", () => askUndo(message, "oneStrike"), { style: "margin-top:4px;", what: "undo", data: { acmUndoOnestrike: "1" } }));
   }
   const content = html.querySelector(".message-content");
   if (content) content.after(box); else html.append(box);

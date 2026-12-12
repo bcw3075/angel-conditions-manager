@@ -5,6 +5,7 @@
    condition gets a button on the save card for that creature's players and the GM. Every ending goes through the source record's one
    lowering path; the GM has an Undo. Automatic work runs on the active GM's page. */
 import { ID } from "./effect.mjs";
+import { askActiveGM, button as cardButton, askUndo, docSync, esc, isActiveGM, later, onAsk, tokenOf, trusted, undoFor, undoOnce } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { degreeOf } from "./afterlogic.mjs";
 import { degreeFrom } from "./counteractlogic.mjs";
@@ -13,12 +14,7 @@ import { copiesOf, lowerCondition, restoreLowered } from "./sources.mjs";
 import { asRaw } from "./lowering.mjs";
 import { stabilized, hurt, undoDying } from "./dying.mjs";
 
-const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 export const helpsOn = () => { try { return game.settings.get(ID, "helps"); } catch { return false; } };
-let later = job => job();
-export const useHelpQueue = q => { later = q; };
-const tokenOf = actor => actor?.token ?? actor?.getActiveTokens?.(false, true)?.[0] ?? null;
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const bleedsOf = actor => (actor?.itemTypes?.condition ?? []).filter(c => c.slug === "persistent-damage" && c.system?.persistent?.damageType === "bleed");
 
 /* ---------- Administer First Aid ---------- */
@@ -120,7 +116,7 @@ export async function gmFirstAid(message, how) {
 /** A persistent damage turn card's condition (still on), or null. */
 const persistentOf = message => {
   if (message?.flags?.[ID]?.turnApplied !== "damage") return null;
-  const c = fromUuidSync(message.flags?.pf2e?.origin?.uuid ?? "", { strict: false });
+  const c = docSync(message.flags?.pf2e?.origin?.uuid ?? "");
   return c?.isOfType?.("condition") && c.actor?.items?.has(c.id) ? c : null;
 };
 /* review B9: out of a fight, once per persistent damage card */
@@ -163,7 +159,7 @@ export async function interactStep(message, slot, i) {
 
 /** The GM's Undo of an Interact. */
 export async function undoInteract(message, slot, i) {
-  const entry = message?.flags?.[ID]?.spellSaves?.[slot], row = entry?.rows?.[i]; if (!game.user.isGM || !row?.interact?.ended) return false;
+  const entry = message?.flags?.[ID]?.spellSaves?.[slot], row = entry?.rows?.[i]; if (!game.user.isGM || !row?.interact?.ended || !trusted(message)) return false;
   const actor = await fromUuid(row.actor).catch(() => null); if (!actor) return false;
   await asRaw(actor, () => restoreLowered(actor, row.interact.changes ?? []));
   const rows = foundry.utils.deepClone(entry.rows); rows[i].interact = { ...row.interact, ended: false, undone: false, done: 0, changes: [] };
@@ -173,20 +169,22 @@ export async function undoInteract(message, slot, i) {
 
 /* ---------- the GM's Undo of a help card ---------- */
 export async function undoHelp(message) {
-  const rec = message?.flags?.[ID]?.help; if (!game.user.isGM || !rec || rec.undone || !(rec.changes ?? []).length) return false;
-  const actor = await fromUuid(rec.actor).catch(() => null); if (!actor) return false;
-  await message.update({ [`flags.${ID}.help.undone`]: true });
-  await asRaw(actor, () => restoreLowered(actor, rec.changes));
-  return true;
+  if (!(message?.flags?.[ID]?.help?.changes ?? []).length) return false;
+  return undoOnce(message, "help", async rec => {   /* code review CM-2 (0.13.5): the one Undo */
+    const actor = await fromUuid(rec.actor).catch(() => null); if (!actor) return false;
+    await asRaw(actor, () => restoreLowered(actor, rec.changes));
+  });
 }
+undoFor("help", undoHelp);
+/* the Undo of an Interact resets its row (it can be done again), so it has no "undone" mark: in the queue, its own `ended` test stops a
+   second click */
+onAsk("undoInteract", (card, d) => undoInteract(card, d.slot, d.i));
 
 /* ---------- asks from players, rendering, hooks ---------- */
 
-async function ask(message, what) {
-  if (isActiveGM()) return later(() => doAsk(message, what, game.user.id));
-  return ChatMessage.implementation.create({ content: "<p>A help request, for the GM's page.</p>", whisper: game.users.filter(u => u.isGM).map(u => u.id),
-    flags: { [ID]: { helpAsk: { card: message.id, ...what } } } });
-}
+/* code review CM-2 (0.13.5): to the active GM's page by the one request; doAsk checks who may ask for each kind */
+onAsk("help", (card, d, user) => doAsk(card, d, user?.id), () => true);
+const ask = (message, what) => askActiveGM(message, "help", what);
 async function doAsk(message, what, userId) {
   const user = game.users.get(userId);
   if (what.recover != null) return helpRecover(message, !!what.recover, userId);
@@ -197,12 +195,7 @@ async function doAsk(message, what, userId) {
   return null;
 }
 
-const button = (label, fn) => {
-  const b = document.createElement("button"); b.type = "button"; b.textContent = label;
-  b.style.cssText = "margin:4px 4px 0 0;width:auto;line-height:20px;padding:0 10px;";
-  b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); b.disabled = true; Promise.resolve(fn()).catch(e => { console.error(`${ID} | help`, e); b.disabled = false; }); });
-  return b;
-};
+const button = (label, fn) => cardButton(label, fn, { what: "help" });
 const boxOf = (html, cls) => { html.querySelector(`.${cls}`)?.remove(); const box = document.createElement("div"); box.className = cls;
   box.style.cssText = "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);"; return box; };
 const place = (html, box) => { const content = html.querySelector(".message-content"); if (content) content.after(box); else html.append(box); };
@@ -210,14 +203,13 @@ const line = (box, text) => { const p = document.createElement("p"); p.style.mar
 
 export function renderHelp(message, html) {
   if (!html?.querySelector) return;
-  if (message?.flags?.[ID]?.helpAsk && html.style) { html.style.display = "none"; return; }
   const gm = game.user.isGM;
   const rec = message?.flags?.[ID]?.help;
   if (rec) {
     const box = boxOf(html, "acm-help");
     for (const w of helpWords(rec, { gm })) line(box, w);
     if (gm && rec.ask && !rec.undone) { box.append(button("It succeeded", () => ask(message, { firstAid: "success" }))); box.append(button("Critical failure", () => ask(message, { firstAid: "critfail" }))); }
-    if (gm && !rec.undone && (rec.changes ?? []).length) box.append(button("Undo", () => later(() => undoHelp(message))));
+    if (gm && !rec.undone && (rec.changes ?? []).length) box.append(button("Undo", () => askUndo(message, "help")));
     if (box.childElementCount) place(html, box);
   }
   /* help buttons on a persistent damage card, for anyone at the table (an ally helps), while the condition lasts and wasn't helped this round */
@@ -237,10 +229,10 @@ export function renderHelp(message, html) {
       if (entry?.undone || entry?.replaced) continue;
       (entry.rows ?? []).forEach((r, i) => {
         if (!r.interact || (r.hidden && !gm)) return;
-        const owner = gm || fromUuidSync(r.actor, { strict: false })?.testUserPermission?.(game.user, "OWNER");
+        const owner = gm || docSync(r.actor)?.testUserPermission?.(game.user, "OWNER");
         if (r.interact.ended) {
           line(box, r.interact.gone ? `${r.name}: ${r.cond} is already gone.` : r.interact.held ? `${r.name}: ${r.cond} is held${gm ? ` (${r.interact.held})` : ""}.` : `${r.name}: ${r.cond} ${r.interact.to === 0 ? "ends" : `goes from ${r.interact.from} to ${r.interact.to}`} (an Interact).`);
-          if (gm && (r.interact.changes ?? []).length) box.append(button(`Undo the Interact (${r.name})`, () => later(() => undoInteract(message, slot, i))));
+          if (gm && (r.interact.changes ?? []).length) box.append(button(`Undo the Interact (${r.name})`, () => askActiveGM(message, "undoInteract", { slot, i })));
         } else if (owner) box.append(button(`${r.name}: ${interactLabel(r.interact, r.interact.done ?? 0)}`, () => ask(message, { interact: { slot, i } })));
         else if (r.interact.done) line(box, `${r.name}: Interact ${r.interact.done} of ${r.interact.n} on ${r.cond}.`);
       });
@@ -250,15 +242,10 @@ export function renderHelp(message, html) {
 }
 
 export function helpHooks() {
-  Hooks.on("createChatMessage", (m, _o, userId) => {
+  Hooks.on("createChatMessage", (m) => {
     if (!isActiveGM()) return;
-    const a = m.flags?.[ID]?.helpAsk;
-    if (a) { const card = game.messages.get(a.card); later(async () => { await m.delete().catch(() => null); if (card) await doAsk(card, a, userId); }); return; }   /* review B4 */
     const kind = firstAidCard(m); if (kind) later(() => handleFirstAid(m, kind));
   });
-  Hooks.once("ready", () => { if (!isActiveGM()) return;
-    for (const m of game.messages.contents.slice(-50)) { const a = m.flags?.[ID]?.helpAsk; if (!a) continue;
-      const card = game.messages.get(a.card), by = m.author?.id; later(async () => { await m.delete().catch(() => null); if (card) await doAsk(card, a, by); }); } });
   /* the help buttons follow the condition: a card is drawn again when it is helped or ends */
   for (const h of ["updateItem", "deleteItem"]) Hooks.on(h, (item) => {
     if (item?.slug !== "persistent-damage") return;

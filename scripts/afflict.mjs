@@ -4,17 +4,13 @@
    active GM's page. A Strike that hits with a poison (its attack effects) asks for the first save the same way. All automatic work
    on the active GM's page. (PF2e 8.7.0's own affliction item throws in a release build.) */
 import { ID, restoreCopies, handedOver } from "./effect.mjs";
+import { askUndo, docSync, esc, isActiveGM, later, tokenOf, undoFor, undoOnce } from "./shared.mjs";
 import { parseAffliction, isAfflictionItem, initialStage, exposeAgain, stageAfterSave, afflictWords, nextDue, secondsOf, stageWords } from "./afflictlogic.mjs";
 
-let queued = job => job();
-export const useAfflictQueue = later => { queued = later; };
 
-const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 export const afflictOn = () => { try { return game.settings.get(ID, "afflictions"); } catch { return false; } };
-const tokenOf = actor => actor?.token ?? actor?.getActiveTokens?.(false, true)?.[0] ?? null;
 const now = () => game.time.worldTime;
 const Forced = v => new foundry.data.operators.ForcedReplacement(v);
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const slugOf = s => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const cap = s => String(s ?? "").charAt(0).toUpperCase() + String(s ?? "").slice(1);
 const TRAITS = ["poison", "disease", "curse", "virulent", "inhaled", "ingested", "injury", "contact"];
@@ -111,7 +107,7 @@ async function revertDamage(actor, undo) {
   for (const id of undo?.cards ?? []) {
     const m = game.messages.get(id), applied = m?.flags?.pf2e?.appliedDamage;
     if (!applied || applied.isReverted) continue;
-    const target = fromUuidSync(applied.uuid);
+    const target = docSync(applied.uuid);
     if (target?.undoDamage) { await target.undoDamage(applied); await m.update({ "flags.pf2e.appliedDamage.isReverted": true }); }
   }
   const items = (undo?.items ?? []).filter(id => actor.items.has(id));
@@ -358,15 +354,14 @@ async function restore(actor, card, { bump = true } = {}) {
 
 /** The GM's Undo on an affliction card (afflicted, exposed again, a save's result, cured by a reroll). */
 export async function undoAfflict(message) {
-  return queued(async () => {
-    const c = message?.flags?.[ID]?.afflictCard; if (!game.user.isGM || !c || c.undone || !["start", "again", "save"].includes(c.kind)) return false;
-    const actor = fromUuidSync(c.actor)?.actor ?? fromUuidSync(c.actor);
-    if (!await restore(actor, message, { bump: true })) return false;
-    await message.update({ [`flags.${ID}.afflictCard.undone`]: true });
-    const e = actor.items.get(c.effect ?? c.kept?._id); if (e) await checkOne(actor, e);
-    return true;
-  });
+  /* code review CM-2 (0.13.5): the one Undo, in the active GM's queue (it was queued here before; now askUndo queues it) */
+  const c = message?.flags?.[ID]?.afflictCard; if (!c || !["start", "again", "save"].includes(c.kind)) return false;
+  const actor = docSync(c.actor)?.actor ?? docSync(c.actor);
+  const done = await undoOnce(message, "afflictCard", async () => await restore(actor, message, { bump: true }) ? true : false);
+  const e = done ? actor?.items?.get(c.effect ?? c.kept?._id) : null; if (e) await checkOne(actor, e);
+  return done;
 }
+undoFor("afflictCard", undoAfflict);
 
 /** A save against a poison or disease from its source (a save card or a Toolbelt row): the affliction, when it failed. */
 export async function afflictFromSave(actor, { origin, dc, stat, degree, key, reroll = false }) {
@@ -425,7 +420,7 @@ export async function handleExposeSave(message, facts) {
 
 /** Wire the hooks (main.mjs, at init). */
 export function afflictHooks() {
-  const go = job => { if (isActiveGM() && afflictOn()) queued(job); };
+  const go = job => { if (isActiveGM() && afflictOn()) later(job); };
   Hooks.on("updateWorldTime", () => { go(sweep); });
   Hooks.on("deleteCombat", () => { go(sweep); });
   Hooks.on("pf2e.startTurn", (combatant) => { go(() => onTurn(combatant, "start")); });
@@ -448,12 +443,7 @@ function refreshCards(actor) {
   for (const m of game.messages.contents.slice(-60)) if (m.flags?.[ID]?.afflictCard?.actor === uuid) try { ui.chat.updateMessage(m); } catch { /* not drawn */ }
 }
 
-const button = (label, title, fn) => {
-  const b = document.createElement("button"); b.type = "button"; b.textContent = label; if (title) b.title = title;
-  b.style.cssText = "margin:4px 4px 0 0;width:auto;line-height:20px;padding:0 10px;";
-  b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); b.disabled = true; Promise.resolve(fn()).catch(e => console.error(`${ID} | afflict`, e)).finally(() => { b.disabled = false; }); });
-  return b;
-};
+const button = (label, title, fn) => cardButton(label, fn, { title, again: true, what: "afflict" });
 
 /** Draw an affliction card's buttons: Save (its owners and the GM, while that save is still the one due, or the first save not yet
     made) and the GM's Undo. */
@@ -462,13 +452,13 @@ export function renderAfflict(message, html) {
   const content = html.querySelector(".message-content"); if (!content) return;
   content.querySelectorAll(".acm-afflict").forEach(n => n.remove());
   const box = document.createElement("div"); box.className = "acm-afflict";
-  const doc = fromUuidSync?.(c.actor), actor = doc?.actor ?? doc, effect = actor?.items?.get(c.effect), aff = afflictionOf(effect);
+  const doc = docSync(c.actor), actor = doc?.actor ?? doc, effect = actor?.items?.get(c.effect), aff = afflictionOf(effect);
   const line = text => { const p = document.createElement("p"); p.style.margin = "2px 0 0"; p.textContent = text; box.append(p); };
   if (c.hurt) line(`Damage: ${c.hurt}.`);
   if (c.undone) line(c.rerolled ? "Replaced by a reroll." : "Undone by the GM.");
   const mine = game.user.isGM || actor?.isOwner;
   if (c.kind === "due" && aff && aff.seq === c.seq && mine) box.append(button("Save", `${cap(aff.stat)} save against ${aff.source}`, () => rollStageSave(actor, effect)));
   if (c.kind === "exposed" && !c.used && actor && mine) box.append(button("Save", `${cap(c.stat)} save`, () => rollExposure(actor, message)));
-  if (game.user.isGM && !c.undone && ["start", "again", "save"].includes(c.kind)) box.append(button("Undo", null, () => undoAfflict(message)));
+  if (game.user.isGM && !c.undone && ["start", "again", "save"].includes(c.kind)) box.append(button("Undo", null, () => askUndo(message, "afflictCard")));
   if (box.childNodes.length) content.append(box);
 }

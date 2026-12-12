@@ -3,15 +3,13 @@
    does them for every creature, the Encounter Runner's monsters included, exactly where Workbench did (they belong to the creature's
    turn, not to a card, so cm-1's card rule doesn't apply). All of it runs on the active GM's page only, where PF2e fires its turn
    events. */
-import { ID, nameHidden, escHTML } from "./effect.mjs";
+import { ID, nameHidden } from "./effect.mjs";
+import { askUndo, button, docSync, esc, isActiveGM, later, undoFor, undoOnce } from "./shared.mjs";
 import { WORKBENCH, DOUBLE_FRIGHT, stunPlan, stunFlag, stunReduced, stunWords, isPersistentDamage, isPersistentHealing } from "./turnlogic.mjs";
 import { takingOver, workbenchDoes } from "./takeover.mjs";
 import { lowerCondition, turnEndTime } from "./sources.mjs";
 import { auraAtTurnEnd } from "./lowering.mjs";
 
-const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
-let later = job => job();
-export const useTurnQueue = q => { later = q; };
 
 /** The creature and the minions that act on its turn (they have no combatant of their own: PF2e makes none for the minion trait): a
     character's familiar, and minion-trait creatures on its scene owned by the same players. */
@@ -83,7 +81,7 @@ export async function reduceStunned(combatant) {
     /* review 6: to the GM only when players can't see the creature or its name */
     const name = token?.name ?? actor.name, hidden = !!token?.hidden || (actor === combatant.actor && !!combatant.hidden) || nameHidden(token);   /* code review CM-1 (0.13.4): the name rule first */
     const card = await ChatMessage.implementation.create({
-      speaker: ChatMessage.implementation.getSpeaker({ actor, token }), content: `<p>${escHTML(stunWords(name, plan))}</p>`,
+      speaker: ChatMessage.implementation.getSpeaker({ actor, token }), content: `<p>${esc(stunWords(name, plan))}</p>`,
       whisper: hidden ? ChatMessage.implementation.getWhisperRecipients("GM").map(u => u.id) : [],
       flags: { [ID]: { handled: true, stunCard: { actor: actor.uuid, lose: plan.lose, left: plan.left, combat: combat.id, round: combat.round } } },
     });
@@ -94,16 +92,16 @@ export async function reduceStunned(combatant) {
 
 /** The GM's Undo of a stunned card: the stunned value back, the turn's reduction cleared. */
 export async function undoStun(message) {
-  const s = message?.flags?.[ID]?.stunCard; if (!s || s.undone || !game.user.isGM) return false;
-  const actor = await fromUuid(s.actor); if (!actor) return false;
-  await message.update({ [`flags.${ID}.stunCard.undone`]: true });   /* review 2: first, so a second GM's click finds it done */
+  return undoOnce(message, "stunCard", async s => {   /* code review CM-2 (0.13.5): the one Undo ("undoing" first, so a second GM's click finds it under way) */
+  const actor = await fromUuid(s.actor).catch(() => null); if (!actor) return false;
   /* increaseCondition adds its value to a stunned still there (traps, PF2e 8.7.0): left + lose is the value before; with none left
      it makes stunned at lose, which was the value before too */
   await actor.increaseCondition("stunned", { value: s.lose });
   await actor.unsetFlag(ID, "stunReduction");
   if (game.modules.get(WORKBENCH)?.active && actor.flags?.[WORKBENCH]?.stunReduction) await actor.unsetFlag(WORKBENCH, "stunReduction");
-  return true;
+  });
 }
+undoFor("stunCard", undoStun);
 
 /** The card for a stun, its Undo for the GM. */
 export function renderStun(message, html) {
@@ -112,10 +110,7 @@ export function renderStun(message, html) {
   const box = document.createElement("div"); box.className = "acm-stun"; box.style.cssText = "margin-top:4px;font-size:var(--font-size-12, 12px);";
   if (s.undone) { const p = document.createElement("p"); p.style.margin = "2px 0"; p.textContent = "Undone by the GM: the stunned value is back."; box.append(p); }
   else if (game.user.isGM) {
-    const b = document.createElement("button"); b.type = "button"; b.textContent = "Undo"; b.title = "Put the stunned value back";
-    b.style.cssText = "margin:0 0 4px;width:auto;line-height:20px;padding:0 10px;";
-    b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); b.disabled = true; undoStun(message).catch(e => { console.error(`${ID} | undo stun`, e); b.disabled = false; }); });
-    box.append(b);
+    box.append(button("Undo", () => askUndo(message, "stunCard"), { title: "Put the stunned value back", style: "margin:0 0 4px;", what: "undo stun" }));
   } else return;
   const content = html.querySelector(".message-content"); if (content) content.after(box); else html.append(box);
 }
@@ -149,7 +144,7 @@ async function applyTurnCard(message, kind) {
   const actor = message.actor, token = message.token ?? actor.getActiveTokens?.()[0]?.document ?? null;
   const rolls = message.rolls;
   if (kind === "damage") {
-    const condition = fromUuidSync(message.flags?.pf2e?.origin?.uuid ?? "") ?? null;
+    const condition = docSync(message.flags?.pf2e?.origin?.uuid ?? "") ?? null;
     const item = condition?.isOfType?.("condition") ? condition : message.item ?? null;
     const rollOptions = new Set([...(item?.getRollOptions?.("item") ?? []), ...(actor.getSelfRollOptions?.() ?? [])]);
     await actor.applyDamage({ damage: rolls[0], token, item, rollOptions });

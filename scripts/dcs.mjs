@@ -1,7 +1,8 @@
 /* Remembered DCs and the save buttons (0.4.0): a condition put on after a save keeps that save's DC; sickened gets a Retch button
    (a Fortitude save against it, success −1, critical success −2) and a condition whose source lets the creature try a new save at the
    end of its turns gets a Save button there; the GM can set a DC when none is known. All automatic work on the active GM's page. */
-import { handedOver, ID, escHTML } from "./effect.mjs";
+import { handedOver, ID } from "./effect.mjs";
+import { askUndo, docSync, esc, isActiveGM, later, tokenOf, undoFor, undoOnce } from "./shared.mjs";
 import { lowerCondition, restoreLowered } from "./sources.mjs";
 import { asRaw } from "./lowering.mjs";
 import { onSpellSave, spellSavesOn } from "./spellsaves.mjs";
@@ -12,13 +13,9 @@ import { SAVE_CONDITIONS, RETCH, NEVER_REDUCE, plainText, conditionsNamed, infli
 const EB = "lythara-encounter-builder", TOOLBELT = "pf2e-toolbelt";
 const WITHIN = 600000;   /* a save is remembered for 10 minutes (real time) for the condition it gives */
 
-let queued = job => job();
-export const useDcQueue = later => { queued = later; };
 
-const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 const on = () => { try { return game.settings.get(ID, "dcs"); } catch { return false; } };
 const showDC = () => { if (game.user.isGM) return true; try { return !!game.settings.get("pf2e", "metagame_showDC"); } catch { return false; } };
-const tokenOfActor = actor => actor?.token ?? actor?.getActiveTokens?.(false, true)?.[0] ?? null;
 /** A description with PF2e's @Localize[...] turned into its words. */
 const localized = html => String(html ?? "").replace(/@Localize\[([^\]]+)\]/g, (m, k) => game.i18n.localize(k));
 const tracked = slug => SAVE_CONDITIONS.includes(slug) && !NEVER_REDUCE.has(slug);
@@ -109,14 +106,14 @@ function recipients(actor, token) {
 
 /** The module's small card about a condition. kind: remembered, nodc, remind, retry. */
 export async function postCard(kind, item, { auto = false } = {}) {
-  const actor = item.actor, token = tokenOfActor(actor);
+  const actor = item.actor, token = tokenOf(actor);
   /* the Runner plays it: its packet reads the DC instead (api.dcsOf); a save the rules roll by themselves (auto) is still ours (0.9.0) */
   if (!actor || (!auto && runnerPlays(token))) return null;
   const rec = recordOf(item) ?? {};
   const r = { name: token?.name ?? actor.name, slug: item.slug, value: item.value, dc: rec.dc, stat: rec.stat, source: rec.source, how: rec.how };
   return ChatMessage.implementation.create({
     speaker: ChatMessage.implementation.getSpeaker({ token: token?.document ?? token, actor }),
-    content: `<p>${escHTML(dcCardWords(kind, r, { showDC: false }))}</p>`,
+    content: `<p>${esc(dcCardWords(kind, r, { showDC: false }))}</p>`,
     whisper: rec.hidden || auto ? game.users.filter(u => u.isGM).map(u => u.id) : recipients(actor, token),   /* the GM hid it from players (0.5.0 tool); a save rolled for the GM is hers (0.9.0) */
     flags: { [ID]: { handled: true, dcCard: { kind, actor: actor.uuid, item: item.id, slug: item.slug, at: Date.now(), ...(auto ? { auto: true } : {}) } } },
   });
@@ -236,18 +233,18 @@ export async function handleReduce(message, facts = saveFacts(message?.flags?.pf
 
 /** The GM's Undo of a Retch or new save: the condition back at the value it had, with its remembered DC. */
 export async function undoReduce(message) {
-  return queued(async () => {   /* review 6: one at a time, so two presses can't both pass */
-    const res = message?.flags?.[ID]?.reduce; if (!game.user.isGM || !res || res.undone || !(res.kept || res.changes?.length)) return false;
-    if (!await putBack(message.actor, res).catch(e => { console.warn(`${ID} | undo`, e); return false; })) {
-      ui.notifications?.warn("The condition has changed since this roll, so it wasn't put back: set it by hand.");
-      return false;
-    }
-    await message.update({ [`flags.${ID}.reduce.undone`]: true });
-    const last = message.actor?.flags?.[ID]?.lastReduce;
-    if (last?.card === message.id) await setLast(message.actor, { ...last, undone: true });
-    return true;
+  /* code review CM-2 (0.13.5): the one Undo, in the active GM's queue (review 6's one-at-a-time now comes from askUndo) */
+  const res = message?.flags?.[ID]?.reduce; if (!res || !(res.kept || res.changes?.length)) return false;
+  const done = await undoOnce(message, "reduce", async r => {
+    if (await putBack(message.actor, r).catch(e => { console.warn(`${ID} | undo`, e); return false; })) return true;
+    ui.notifications?.warn("The condition has changed since this roll, so it wasn't put back: set it by hand.");
+    return false;
   });
+  const last = done ? message.actor?.flags?.[ID]?.lastReduce : null;
+  if (last?.card === message.id) await setLast(message.actor, { ...last, undone: true });
+  return done;
 }
+undoFor("reduce", undoReduce);
 
 /** The GM sets (or changes) a condition's DC. */
 export async function setDC(item, dc, stat) {
@@ -341,15 +338,15 @@ export async function onSaveCard(message) {
 export function dcHooks() {
   Hooks.on("createChatMessage", (message) => {
     if (!isActiveGM() || !(on() || afflictOn() || spellSavesOn()) || message.flags?.[ID]?.dcCard || message.flags?.[ID]?.afflictCard) return;
-    if (message.flags?.pf2e?.context?.type === "saving-throw") queued(() => onSaveCard(message));
+    if (message.flags?.pf2e?.context?.type === "saving-throw") later(() => onSaveCard(message));
   });
   Hooks.on("updateChatMessage", (message, change) => {
     if (!isActiveGM() || !(on() || afflictOn() || spellSavesOn()) || !foundry.utils.hasProperty(change, `flags.${TOOLBELT}.targetHelper`)) return;
-    queued(() => onToolbeltSaves(message));
+    later(() => onToolbeltSaves(message));
   });
   Hooks.on("createItem", (item, options) => {
     if (!isActiveGM() || !on() || item.type !== "condition" || options?.[ID]?.raw) return;   /* 0.13.0: an Undo's restore is no new condition (putBack posts its own card) */
-    queued(() => onCondition(item));
+    later(() => onCondition(item));
   });
   /* the value before the change, from the page that makes it (operation options reach every page) */
   Hooks.on("preUpdateItem", (item, change, options) => {
@@ -357,25 +354,20 @@ export function dcHooks() {
   });
   Hooks.on("updateItem", (item, change, options) => {
     if (!isActiveGM() || !on() || item.type !== "condition" || !foundry.utils.hasProperty(change, "system.value.value")) return;
-    queued(() => onCondition(item, { raised: true, from: options?.[`${ID}From`] ?? null }));
+    later(() => onCondition(item, { raised: true, from: options?.[`${ID}From`] ?? null }));
   });
   for (const hook of ["createItem", "updateItem", "deleteItem"]) Hooks.on(hook, (item) => { refreshCards(item); });
   Hooks.on("pf2e.startTurn", (combatant) => {
     if (!isActiveGM() || !on()) return;
-    queued(() => onTurn(combatant, "start"));
+    later(() => onTurn(combatant, "start"));
   });
   Hooks.on("pf2e.endTurn", (combatant) => {
     if (!isActiveGM() || !on()) return;
-    queued(() => onTurn(combatant, "end"));
+    later(() => onTurn(combatant, "end"));
   });
 }
 
-const button = (label, title, fn) => {
-  const b = document.createElement("button"); b.type = "button"; b.textContent = label; if (title) b.title = title;
-  b.style.cssText = "margin:4px 4px 0 0;width:auto;line-height:20px;padding:0 10px;";
-  b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); b.disabled = true; Promise.resolve(fn()).catch(e => console.error(`${ID} | dcs`, e)).finally(() => { b.disabled = false; }); });
-  return b;
-};
+const button = (label, title, fn) => cardButton(label, fn, { title, again: true, what: "dcs" });
 
 /** Draw the module's DC cards (every page, with the DC only where PF2e shows DCs) and the line on a Retch or new save. */
 export function renderDcs(message, html) {
@@ -383,8 +375,8 @@ export function renderDcs(message, html) {
   const card = message?.flags?.[ID]?.dcCard;
   if (card) {
     const content = html.querySelector(".message-content"); if (!content) return;
-    const doc = fromUuidSync?.(card.actor), actor = doc?.actor ?? doc, item = actor?.items?.get(card.item) ?? null;
-    const rec = recordOf(item) ?? {}, token = tokenOfActor(actor);
+    const doc = docSync(card.actor), actor = doc?.actor ?? doc, item = actor?.items?.get(card.item) ?? null;
+    const rec = recordOf(item) ?? {}, token = tokenOf(actor);
     const r = { name: token?.name ?? actor?.name ?? "?", slug: card.slug, value: item?.value, dc: rec.dc, stat: rec.stat, source: rec.source, how: rec.how };
     content.replaceChildren();
     const p = document.createElement("p"); p.style.margin = "0";
@@ -406,7 +398,7 @@ export function renderDcs(message, html) {
   const p = document.createElement("p"); p.style.margin = "0";
   p.textContent = `${res.how === "retch" ? "Retch" : "New save"}: ${resultWords(res, { gm: game.user.isGM })}`; box.append(p);
   if (res.rerolled) p.textContent += " (replaced by a reroll)";
-  if (game.user.isGM && !res.undone && (res.kept || res.changes?.length)) box.append(button("Undo", null, () => undoReduce(message)));
+  if (game.user.isGM && !res.undone && (res.kept || res.changes?.length)) box.append(button("Undo", null, () => askUndo(message, "reduce")));
   const content = html.querySelector(".message-content");
   if (content) content.after(box); else html.append(box);
 }

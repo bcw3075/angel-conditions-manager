@@ -4,6 +4,7 @@
    the text says in a way this can't read is left to the GM on a GM-only line. The card says what went on, with the GM's Undo. A hero
    point's reroll of the save takes back what the first result put on. */
 import { ID, immuneTo, notUnderstood, nameHidden } from "./effect.mjs";
+import { askUndo, button, tokenOf, undoFor, undoOnce } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { putTimed } from "./timers.mjs";
 import { readResults, readResult, degreeTexts, spellSaveWords } from "./spellsavelogic.mjs";
@@ -16,7 +17,6 @@ import { helpsOn } from "./helps.mjs";
 const EB = "lythara-encounter-builder";
 const REROLL_WITHIN = 300000;
 export const spellSavesOn = () => { try { return game.settings.get(ID, "spellSaves"); } catch { return false; } };
-const tokenOfActor = actor => actor?.token ?? actor?.getActiveTokens?.(false, true)?.[0] ?? null;
 const runnerPlays = token => { if (!game.modules.get(EB)?.active) return false; try { return (token?.document ?? token)?.getFlag?.(EB, "run") === true; } catch { return false; } };
 const localized = html => String(html ?? "").replace(/@Localize\[([^\]]+)\]/g, (m, k) => game.i18n.localize(k));
 
@@ -25,7 +25,7 @@ const localized = html => String(html ?? "").replace(/@Localize\[([^\]]+)\]/g, (
     card (a Toolbelt row's token id, or "save"). */
 export async function onSpellSave(saver, save, message, slot) {
   if (!spellSavesOn() || save?.degree == null || !message) return null;
-  const actor = saver?.actor ?? saver, token = saver?.actor ? saver : tokenOfActor(actor); if (!actor) return null;
+  const actor = saver?.actor ?? saver, token = saver?.actor ? saver : tokenOf(actor); if (!actor) return null;
   /* 0.12.1 live test: a spell lost to a flat check, or a target its targeting flat check failed against, takes nothing from the spell
      (the cast card says so); read from the card the save is on (a Toolbelt row sits on the cast card) */
   const flat = message.flags?.[ID]?.flat;
@@ -35,7 +35,7 @@ export async function onSpellSave(saver, save, message, slot) {
   if (had && had.key === save.key && had.degree === save.degree && had.value === (save.value ?? null)) return null;
   const spell = (message.item?.type === "spell" ? message.item : null) ?? await fromUuid(save.origin).catch(() => null);
   if (spell?.type !== "spell") return null;
-  const caster = spell.actor, casterToken = tokenOfActor(caster);
+  const caster = spell.actor, casterToken = tokenOf(caster);
   /* cm-1: a card the Runner made, or a monster the Runner plays, is the Runner's */
   if (ownedElsewhere(message) || runnerPlays(casterToken)) return null;
   const html = localized(spell.description ?? spell.system?.description?.value);
@@ -133,16 +133,17 @@ async function undoRows(rows) {
 }
 
 export async function undoSpellSaves(message, slot) {
-  const s = message?.flags?.[ID]?.spellSaves?.[slot]; if (!game.user.isGM || !s || s.undone) return false;
-  await message.update({ [`flags.${ID}.spellSaves.${slot}.undone`]: true });
-  /* review 7: a later reroll must not take these back a second time */
-  for (const a of new Set((s.rows ?? []).map(r => r.actor).filter(Boolean))) {
-    const actor = await fromUuid(a).catch(() => null), l = actor?.flags?.[ID]?.lastSpellSave;
-    if (l && l.card === message.id && l.slot === slot) await actor.update({ [`flags.${ID}.lastSpellSave.replaced`]: true }).catch(() => {});
-  }
-  await undoRows(s.rows);
-  return true;
+  if (!/^[\w-]+$/.test(String(slot ?? ""))) return false;
+  return undoOnce(message, `spellSaves.${slot}`, async s => {   /* code review CM-2 (0.13.5): the one Undo */
+    /* review 7: a later reroll must not take these back a second time */
+    for (const a of new Set((s.rows ?? []).map(r => r.actor).filter(Boolean))) {
+      const actor = await fromUuid(a).catch(() => null), l = actor?.flags?.[ID]?.lastSpellSave;
+      if (l && l.card === message.id && l.slot === slot) await actor.update({ [`flags.${ID}.lastSpellSave.replaced`]: true }).catch(() => {});
+    }
+    await undoRows(s.rows);
+  });
 }
+undoFor("spellSaves", (message, data) => undoSpellSaves(message, data?.slot));
 
 export function renderSpellSaves(message, html) {
   const all = message?.flags?.[ID]?.spellSaves; if (!all || !html?.querySelector) return;
@@ -156,10 +157,7 @@ export function renderSpellSaves(message, html) {
     const words = spellSaveWords(rows, { undone: s.undone, gm: game.user.isGM }); if (!words.length) continue;
     const p = document.createElement("p"); p.style.margin = "0"; p.textContent = words.join(" "); box.append(p);
     if (game.user.isGM && !s.undone && (s.rows ?? []).some(r => r.state === "on")) {
-      const b = document.createElement("button"); b.type = "button"; b.dataset.acmUndoSpellsave = slot; b.textContent = "Undo";
-      b.style.cssText = "margin:2px 0 4px;width:auto;line-height:20px;padding:0 10px;";
-      b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); b.disabled = true; undoSpellSaves(message, slot).catch(e => { console.error(`${ID} | undo`, e); b.disabled = false; }); });
-      box.append(b);
+      box.append(button("Undo", () => askUndo(message, "spellSaves", { slot }), { style: "margin:2px 0 4px;", what: "undo", data: { acmUndoSpellsave: slot } }));
     }
   }
   if (!box.children.length) return;

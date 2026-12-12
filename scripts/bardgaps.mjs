@@ -3,13 +3,11 @@
    effects follow onto ours: a longer duration (a hero point's reroll, Martial Performance), the clean-up when the encounter ends, and a
    Fortissimo upgrade that takes the song off and puts it back on. */
 import { ID, immuneTo, nameHidden } from "./effect.mjs";
+import { askUndo, button, docSync, isActiveGM, later, undoFor, undoOnce } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { BH, BH_FLAG, optionValues, bhUnderstands, wronglyLeftOut, bhRange, songSide, gapWords } from "./bardgaplogic.mjs";
 
-let later = job => job();
-export const useBardQueue = q => { later = q; };
 
-const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 const sourceOf = e => e?._stats?.compendiumSource ?? e?.flags?.core?.sourceId ?? null;
 const theirs = e => !!e?.flags?.[BH_FLAG]?.stamped && !e?.flags?.[ID]?.bardGap;   /* Bard Helper's own, not our copy */
 const ours = e => e?.flags?.[ID]?.bardGap ?? null;
@@ -151,7 +149,7 @@ export function bardGapHooks() {
       /* a fresh cast has its own card, handled by onBardCard */
       if (game.messages.contents.slice(-30).some(m => bardCardKind(m) === comp.slug && m.actor?.uuid === bard && Date.now() - (m.timestamp ?? 0) < 20000)) return;
       const card = cardOf(bard, comp.slug); if (!card || Date.now() - (card.timestamp ?? 0) > 3600000) return;   /* only a song this module filled */
-      if (card.flags?.[ID]?.bardGap?.rows?.some(r => r.state === "on" && r.effects?.some(id => (fromUuidSync(r.actor)?.items ?? fromUuidSync(r.token)?.actor?.items)?.get?.(id)))) return;   /* the copies are still on: a fresh cast, not a re-apply */
+      if (card.flags?.[ID]?.bardGap?.rows?.some(r => r.state === "on" && r.effects?.some(id => (docSync(r.actor)?.items ?? docSync(r.token)?.actor?.items)?.get?.(id)))) return;   /* the copies are still on: a fresh cast, not a re-apply */
       later(() => fillGaps(card, comp.slug, { since: Date.now() - 10000, refill: true }));
     }, 1500));
   });
@@ -159,14 +157,14 @@ export function bardGapHooks() {
 
 /** The GM's Undo: take our copies off. */
 export async function undoBardGap(message) {
-  const g = message?.flags?.[ID]?.bardGap; if (!game.user.isGM || !g || g.undone) return false;
-  await message.update({ [`flags.${ID}.bardGap.undone`]: true });
-  for (const r of g.rows ?? []) {
-    const doc = await fromUuid(r.token ?? r.actor).catch(() => null), actor = doc?.actor ?? doc;
-    const ids = (r.effects ?? []).filter(id => actor?.items?.get(id)); if (ids.length) await actor.deleteEmbeddedDocuments("Item", ids);
-  }
-  return true;
+  return undoOnce(message, "bardGap", async g => {   /* code review CM-2 (0.13.5): the one Undo */
+    for (const r of g.rows ?? []) {
+      const doc = await fromUuid(r.token ?? r.actor).catch(() => null), actor = doc?.actor ?? doc;
+      const ids = (r.effects ?? []).filter(id => actor?.items?.get(id)); if (ids.length) await actor.deleteEmbeddedDocuments("Item", ids);
+    }
+  });
 }
+undoFor("bardGap", undoBardGap);
 
 /** The card's line: for everyone; the Undo for a GM only. */
 export function renderBardGap(message, html) {
@@ -177,10 +175,7 @@ export function renderBardGap(message, html) {
   box.style.cssText = "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
   const p = document.createElement("p"); p.style.margin = "0"; p.textContent = words.join(" "); box.append(p);
   if (game.user.isGM && !g.undone && (g.rows ?? []).some(r => r.effects?.length)) {
-    const b = document.createElement("button"); b.type = "button"; b.textContent = "Undo";
-    b.style.cssText = "margin-top:4px;width:auto;line-height:20px;padding:0 10px;";
-    b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); b.disabled = true; undoBardGap(message).catch(e => { console.error(`${ID} | undo`, e); b.disabled = false; }); });
-    box.append(b);
+    box.append(button("Undo", () => askUndo(message, "bardGap"), { style: "margin-top:4px;", what: "undo" }));
   }
   const content = html.querySelector(".message-content");
   if (content) content.after(box); else html.append(box);

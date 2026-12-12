@@ -1,5 +1,5 @@
 /* Unit tests for the pure logic: node tools/test/unit.mjs */
-import { forgedKeys, PLAYER_KEYS } from "../../scripts/guardlogic.mjs";
+import { forgedKeys, PLAYER_KEYS, ACTOR_KEYS, forgedActorKeys, guardedPart, canonical, judge } from "../../scripts/guardlogic.mjs";
 import assert from "node:assert/strict";
 import { degreeTexts, durationOf, spellDuration, readResult, readResults, spellSaveWords } from "../../scripts/spellsavelogic.mjs";
 import { ONE_STRIKE, strikeStep, weaponOf, oneStrikeAction, oneStrikeWords } from "../../scripts/onestrikelogic.mjs";
@@ -638,10 +638,30 @@ t("dying: a damage card's words", () => {
   assert.equal(D.damageWords("Goblin takes 5 damage.", { none: ["{name}: 0"] }), "hit");
 });
 t("guard: card data a player's page may not write (CMS-1)", () => {
-  assert.deepEqual(forgedKeys({ targets: [], dealt: 3, handled: true, counterAsk: {} }), []);
+  assert.deepEqual(forgedKeys({ targets: [], dealt: 3, handled: true, ask: {} }), []);
   assert.deepEqual(forgedKeys({ targets: [], buff: { rows: [] }, "-=lowering": null }), ["buff", "lowering"]);
   assert.deepEqual(forgedKeys(null), []); assert.deepEqual(forgedKeys("x"), []);
-  assert.ok(PLAYER_KEYS.includes("lowerPick") && !PLAYER_KEYS.includes("trigger"));
+  assert.ok(PLAYER_KEYS.includes("ask") && !PLAYER_KEYS.includes("trigger"));
+  /* 0.13.5: the old per-feature request keys are gone (one request, `ask`) */
+  for (const k of ["counterAsk", "reliefPick", "helpAsk", "spellEndAsk", "lowerPick"]) assert.deepEqual(forgedKeys({ [k]: {} }), [k]);
+});
+t("guard: creature flags and the record of what a GM wrote (CMS-1's gap, 0.13.5)", () => {
+  assert.deepEqual(forgedActorKeys({ lastReduce: {}, suppressed: [], running: [] }), ["lastReduce", "suppressed"]);
+  assert.deepEqual(forgedActorKeys({ "-=lastFirstAid": null }), ["lastFirstAid"]);
+  assert.deepEqual(forgedActorKeys(null), []);
+  for (const k of ["lastAfter", "lastReduce", "lastFirstAid", "lastRecovery", "lastManeuver", "lastSpellSave", "lastStrike", "suppressed"]) assert.ok(ACTOR_KEYS.includes(k), k);
+  /* canonical: key order never changes the text; undefined is left out */
+  assert.equal(canonical({ b: 1, a: { d: [1, { y: 2, x: 1 }], c: null } }), canonical({ a: { c: null, d: [1, { x: 1, y: 2 }] }, b: 1 }));
+  assert.equal(canonical({ a: undefined, b: 2 }), '{"b":2}');
+  assert.notEqual(canonical({ a: [1, 2] }), canonical({ a: [2, 1] }));
+  /* guardedPart keeps only the named keys */
+  assert.deepEqual(guardedPart({ buff: { rows: [] }, targets: [1], dealt: 2 }, ["buff"]), { buff: { rows: [] } });
+  assert.deepEqual(guardedPart(undefined, ["x"]), {});
+  /* judge: nothing guarded is fine; a fingerprint the record knows is fine; any other is stripped */
+  assert.deepEqual(judge({}, "f1", undefined), { verdict: "ok", keys: [] });
+  assert.deepEqual(judge({ buff: {} }, "f1", "f1"), { verdict: "ok", keys: ["buff"] });
+  assert.deepEqual(judge({ buff: {} }, "f2", "f1"), { verdict: "strip", keys: ["buff"] });
+  assert.deepEqual(judge({ buff: {} }, "f2", undefined), { verdict: "strip", keys: ["buff"] });
 });
 t("dying: knocked out, hurt, recovery", () => {
   assert.deepEqual(D.knockOut({}), { dying: 1, dead: false, unconscious: false });

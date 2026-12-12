@@ -4,14 +4,12 @@
    every character, the Encounter Runner's fights included: they belong to the creature, not to a card (cm-1's card rule doesn't apply to
    a damage-taken card; it does to a recovery check card). All of it runs on the active GM's page, one job at a time (main.mjs's queue).
    Each change gets a card with the GM's Undo. */
-import { ID, nameHidden, escHTML } from "./effect.mjs";
+import { ID, nameHidden } from "./effect.mjs";
+import { askActiveGM, button as cardButton, askUndo, docSync, esc, isActiveGM, later, onAsk, tokenOf, undoFor, undoOnce } from "./shared.mjs";
 import { takingOver, workbenchDoes } from "./takeover.mjs";
 import { goesDying, hitFacts, hpChange, damageWords, knockOut, hurtWhileDying, afterRecovery, isRecoveryCard, dyingAtRoll, FEATS, USED, usedEffect,
   sparedWounded, ferocity, initiativeBefore, heldItems, dyingWords, enemyAtZero } from "./dyinglogic.mjs";
 
-const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
-let later = job => job();
-export const useDyingQueue = q => { later = q; };
 const REROLL_WITHIN = 300000;   /* a hero point's reroll replaces the creature's latest recovery result within 5 minutes */
 const on = () => takingOver("dying");
 
@@ -53,7 +51,6 @@ const valueOf = (actor, slug) => Number(actor?.getCondition?.(slug)?.value) || 0
 const hpOf = actor => Number(actor?.system?.attributes?.hp?.value) || 0;
 const maxOf = actor => { const m = Number(actor?.system?.attributes?.dying?.max); return Number.isFinite(m) ? m : 4; };   /* review 13: 0 at doomed 4 */
 const slugs = (actor, type) => (actor?.itemTypes?.[type] ?? []).filter(i => type !== "effect" || !i.isExpired).map(i => i.slug).filter(Boolean);
-const tokenOf = actor => actor?.token ?? actor?.getActiveTokens?.(false, true)?.[0] ?? null;
 function combatantOf(actor, token = tokenOf(actor)) {
   for (const c of game.combats ?? []) {
     if (!c.started) continue;
@@ -133,7 +130,7 @@ async function moveBefore(combatant, by) {
 /** PF2e hides a token's name from players only when "tokens set name visibility" is on; otherwise every name shows (seen live in 0.8.0). */
 function moverFor(combatant, originUuid) {
   const combat = combatant?.parent; if (!combat) return null;
-  let origin = null; try { origin = originUuid ? fromUuidSync(originUuid, { strict: false }) : null; } catch { origin = null; }   /* review 16 */
+  let origin = null; try { origin = originUuid ? docSync(originUuid) : null; } catch { origin = null; }   /* review 16 */
   const oa = origin?.actor ?? origin;
   const by = oa ? combat.combatants.find(c => c.actor === oa || (oa.token && c.tokenId === oa.token.id)) : null;
   if (by && by.id !== combatant.id) return by;
@@ -197,7 +194,7 @@ async function card(actor, token, e, data = {}) {
   const text = dyingWords({ ...e, name });
   const flags = { kind: e.kind, actor: actor.uuid, words: e, snap: data.snap ?? null, items: data.items ?? [], made: data.made ?? [], facts: data.facts ?? null, undone: false };
   const m = await ChatMessage.implementation.create({
-    speaker: ChatMessage.implementation.getSpeaker({ actor, token }), content: `<p>${escHTML(text)}</p>`,
+    speaker: ChatMessage.implementation.getSpeaker({ actor, token }), content: `<p>${esc(text)}</p>`,
     whisper: hidden ? ChatMessage.implementation.getWhisperRecipients("GM").map(u => u.id) : [],
     flags: { [ID]: { handled: true, dyingCard: flags } },
   });
@@ -344,7 +341,7 @@ export async function recovery(message) {
   const done = game.messages.contents.findLast(x => x.flags?.[ID]?.recoveryTurn?.actor === actor.uuid);
   const fight = combatantOf(actor)?.parent ?? null;   /* code review CM-12 (0.13.4): worked out once */
   if (!ctx.isReroll && done?.flags[ID].recoveryTurn.rolled && done.flags[ID].recoveryTurn.round === (fight?.round ?? -1) && done.flags[ID].recoveryTurn.combat === (fight?.id ?? null)) {
-    await ChatMessage.implementation.create({ content: `<p>${escHTML(`${actor.name} already rolled a recovery check this turn: this one isn't applied (the GM can change dying by hand).`)}</p>`, whisper: ChatMessage.implementation.getWhisperRecipients("GM").map(u => u.id), flags: { [ID]: { handled: true } } });
+    await ChatMessage.implementation.create({ content: `<p>${esc(`${actor.name} already rolled a recovery check this turn: this one isn't applied (the GM can change dying by hand).`)}</p>`, whisper: ChatMessage.implementation.getWhisperRecipients("GM").map(u => u.id), flags: { [ID]: { handled: true } } });
     return null;
   }
   const token = tokenOf(actor), combatant = combatantOf(actor, token), snap = snapshot(actor, combatant);
@@ -374,7 +371,7 @@ export async function recoveryTurn(combatant) {
   if (!actor.hasPlayerOwner) { await actor.rollRecovery?.(); return { rolled: true }; }
   const text = dyingWords({ kind: "turn", name: token?.name ?? actor.name, dying, dc });
   const m = await ChatMessage.implementation.create({
-    speaker: ChatMessage.implementation.getSpeaker({ actor, token }), content: `<p>${escHTML(text)}</p>`,
+    speaker: ChatMessage.implementation.getSpeaker({ actor, token }), content: `<p>${esc(text)}</p>`,
     flags: { [ID]: { handled: true, recoveryTurn: { actor: actor.uuid, dying, dc, rolled: false, round: combatant.parent?.round ?? null, combat: combatant.parent?.id ?? null } } },
   });
   return { card: m?.id ?? null };
@@ -453,23 +450,24 @@ async function hpChanged(actor, was) {
 
 /** The GM's Undo: everything the card changed put back. Undoing Orc Ferocity knocks the character out as the rules would have. */
 export async function undoDying(message, { keepHp = false } = {}) {
-  const d = message?.flags?.[ID]?.dyingCard; if (!d || d.undone || !game.user.isGM) return false;
+  /* code review CM-2 (0.13.5): the one Undo, in the active GM's queue (askUndo; PF2e's own damage undo and helps call it from the queue) */
+  return undoOnce(message, "dyingCard", async d => {
   /* review 10: only the creature's latest change can be undone, so an old card never puts back a state that has moved on */
   const newer = game.messages.contents.findLast(x => x.flags?.[ID]?.dyingCard?.actor === d.actor && !x.flags[ID].dyingCard.undone && x.flags[ID].dyingCard.snap);
   if (newer && newer.id !== message.id && (newer.timestamp ?? 0) > (message.timestamp ?? 0)) {
     ui.notifications?.warn?.("Conditions Manager: undo the newer dying card first; this one is older.");
-    if (message.flags[ID].dyingCard.ask) await message.update({ [`flags.${ID}.dyingCard.-=ask`]: null }).catch(() => {});
     return false;
   }
-  await message.update({ [`flags.${ID}.dyingCard.undone`]: true });
   const doc = await fromUuid(d.actor).catch(() => null), actor = doc?.actor ?? doc; if (!actor) return false;
   if (d.items?.length) await hushed(actor, () => putHeldBack(actor, d.items));
   if (d.snap) await restore(actor, d.snap, { keepHp: keepHp || d.kind === "woke" });   /* waking changed no HP: later damage stays */
   for (const id of d.made ?? []) if (actor.items.get(id)) await hushed(actor, () => actor.deleteEmbeddedDocuments("Item", [id])).catch(() => {});
   if (actor.flags?.[ID]?.lastRecovery?.result === message.id) await actor.update({ [`flags.${ID}.lastRecovery.replaced`]: true }).catch(() => {});
   if (d.kind === "ferocity") await knockout(actor, { ...(d.facts ?? {}), noFerocity: true }).catch(e => console.error(`${ID} | ferocity undo`, e));
-  return true;
+  });
 }
+undoFor("dyingCard", message => undoDying(message));
+onAsk("dyingInstead", card => { const d = card.flags?.[ID]?.dyingCard; return d && !d.undone ? knockedOutInstead(card) : null; });
 
 /* ---------- drawing ---------- */
 export function renderDying(message, html) {
@@ -478,37 +476,25 @@ export function renderDying(message, html) {
   if (!d && !t) return;
   html.querySelector(".acm-dying")?.remove();
   const box = document.createElement("div"); box.className = "acm-dying"; box.style.cssText = "margin-top:4px;font-size:var(--font-size-12, 12px);";
-  const button = (label, title, fn) => {
-    const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.title = title;
-    b.style.cssText = "margin:0 0 4px;width:auto;line-height:20px;padding:0 10px;";
-    b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); b.disabled = true; Promise.resolve(fn()).catch(e => { console.error(`${ID} | dying`, e); b.disabled = false; }); });
-    return b;
-  };
+  const button = (label, title, fn) => cardButton(label, fn, { title, style: "margin:0 0 4px;", what: "dying" });
   if (d) {
     if (d.undone) { const p = document.createElement("p"); p.style.margin = "2px 0"; p.textContent = d.rerolled ? "Replaced by a hero point's reroll." : "Undone by the GM."; box.append(p); }
     else if (game.user.isGM && (d.snap || d.items?.length)) {
-      box.append(button("Undo", "Put back what this changed", () => askUndo(message)));
+      box.append(button("Undo", "Put back what this changed", () => askUndo(message, "dyingCard")));
       if (d.kind === "enemy" && d.words?.how !== "ko") box.append(button("Knocked out instead", "A significant creature: it gets the dying rules (from now on) and is knocked out by them", () => askInstead(message)));
     }
     else return;
   } else {
     if (t.rolled) return;
-    const doc = fromUuidSync(t.actor), actor = doc?.actor ?? doc;
+    const doc = docSync(t.actor), actor = doc?.actor ?? doc;
     if (!actor?.isOwner) return;
     box.append(button("Recovery Check", `Flat check DC ${t.dc}`, () => actor.rollRecovery()));
   }
   const content = html.querySelector(".message-content"); if (content) content.after(box); else html.append(box);
 }
-/** The Undo is done on the active GM's page (in its queue, where its own hooks know the change is ours): another GM's click asks for it. */
-async function askUndo(message) {
-  if (isActiveGM()) return later(() => undoDying(message));
-  return message.update({ [`flags.${ID}.dyingCard.ask`]: game.user.id });
-}
-
-async function askInstead(message) {
-  if (isActiveGM()) return later(() => knockedOutInstead(message));
-  return message.update({ [`flags.${ID}.dyingCard.insteadAsk`]: game.user.id });
-}
+/* The Undo and "Knocked out instead" are done on the active GM's page (in its queue, where its own hooks know the change is ours): a
+   click on any GM page asks for it by the one request (code review CM-2, 0.13.5). */
+const askInstead = message => askActiveGM(message, "dyingInstead");
 
 /* ---------- hooks ---------- */
 export function dyingHooks() {
@@ -532,11 +518,7 @@ export function dyingHooks() {
     if (message.flags?.pf2e?.context?.type === "damage-taken") { const hpAt = message.actor ? hpOf(message.actor) : null; later(() => damageTaken(message, hpAt)); return; }
     if (isRecoveryCard(message.flags) && !message.flags?.[ID]?.handled && !workbenchDoes("handleDyingRecoveryRollAllow")) later(() => recovery(message));
   });
-  Hooks.on("updateChatMessage", (message, changes) => {
-    if (isActiveGM() && foundry.utils.hasProperty(changes, `flags.${ID}.dyingCard.insteadAsk`) && message.flags?.[ID]?.dyingCard?.insteadAsk && !message.flags[ID].dyingCard.undone) { later(() => knockedOutInstead(message)); return; }
-    if (!isActiveGM() || !foundry.utils.hasProperty(changes, `flags.${ID}.dyingCard.ask`)) return;
-    if (message.flags?.[ID]?.dyingCard?.ask && !message.flags[ID].dyingCard.undone) later(() => undoDying(message));
-  });
+
   Hooks.on("deleteItem", (item, options, userId) => {
     if (!isActiveGM() || !on() || item.type !== "condition" || item.slug !== "dying") return;
     const actor = item.parent; if (!actor || isQuiet(actor, userId) || workbenchDoes("giveWoundedWhenDyingRemoved")) return;

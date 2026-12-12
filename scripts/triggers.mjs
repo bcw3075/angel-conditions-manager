@@ -5,23 +5,19 @@
    button for a creature a player owns, rolled at once for any other, damage by degree), a creature effect, condition or persistent
    damage on itself. Whatever it can't do goes to the GMs as a reminder with the ability's text. Every card has the GM's Undo. */
 import { ID, applyEffect, restoreCopies, nameHidden } from "./effect.mjs";
+import { askUndo, button as cardButton, docSync, esc, isActiveGM, later, tokenOf, undoFor, undoOnce } from "./shared.mjs";
 import { readAbility, setsOff, dealtFromOptions, basicMultiplier, triggerWords, wordsOf, takenTypes } from "./triggerlogic.mjs";
 import { feetBetween, spaceOf } from "./logic.mjs";
 import { damageWords } from "./dyinglogic.mjs";
 import { degreeOf } from "./afterlogic.mjs";
 import { putTimed } from "./timers.mjs";
 
-let later = job => job();
-export const useTriggerQueue = q => { later = q; };
 
-const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 export const triggersOn = () => { try { return game.settings.get(ID, "damageAbilities"); } catch { return false; } };
-const tokenOf = actor => actor?.token ?? actor?.getActiveTokens?.(false, true)?.[0] ?? null;
 const isDead = actor => !!actor?.isDead || (actor?.hitPoints?.value === 0 && actor?.hasCondition?.("dead"));
 /* PF2e's playersCanSeeName is false for every NPC token unless its name rule is on (traps; dying.mjs 0.9.0): found live in 0.12.0's test build */
 const secretName = t => nameHidden(t);
 const gms = () => game.users.filter(u => u.isGM).map(u => u.id);
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const DamageRollClass = () => CONFIG.Dice.rolls.find(r => r.name === "DamageRoll");
 const MAX_DEPTH = 2;   /* a splash that sets off another creature's ability may set off one more, no further */
 
@@ -259,15 +255,14 @@ async function revert(ids) {
   for (const id of ids) {
     const m = game.messages.get(id), applied = m?.flags?.pf2e?.appliedDamage;
     if (!applied || applied.isReverted) continue;
-    const target = fromUuidSync(applied.uuid);
+    const target = docSync(applied.uuid);
     if (target?.undoDamage) { await target.undoDamage(applied); await m.update({ "flags.pf2e.appliedDamage.isReverted": true }); }
   }
 }
 
 /** The GM's Undo: the splash's damage taken back, and what went on the creature itself removed or put back. */
 export async function undoTrigger(message) {
-  const c = message?.flags?.[ID]?.trigger; if (!c || c.undone || !game.user.isGM) return false;
-  await message.update({ [`flags.${ID}.trigger.undone`]: true, [`flags.${ID}.trigger.-=ask`]: null });
+  return undoOnce(message, "trigger", async c => {   /* code review CM-2 (0.13.5): the one Undo */
   await revert(c.rows.map(r => r.card).filter(Boolean));
   const doc = await fromUuid(c.actor).catch(() => null), actor = doc?.actor ?? doc;
   if (actor) {
@@ -277,12 +272,9 @@ export async function undoTrigger(message) {
     if (back.length) await restoreCopies(actor, back);
     for (const k of c.undo?.conds ?? []) { const it = actor.items.get(k.id); if (it && k.was != null) await game.pf2e.ConditionManager.updateConditionValue(it.id, actor, k.was); }
   }
-  return true;
+  });
 }
-export async function askUndo(message) {
-  if (isActiveGM()) return later(() => undoTrigger(message));
-  return message.update({ [`flags.${ID}.trigger.ask`]: game.user.id });
-}
+undoFor("trigger", undoTrigger);
 
 /* ---------- drawing ---------- */
 const showDC = () => { if (game.user.isGM) return true; try { return !!game.settings.get("pf2e", "metagame_showDC"); } catch { return false; } };
@@ -296,20 +288,15 @@ export function renderTrigger(message, html) {
   const shown = gm ? c : { ...c, name: c.secret ? "A creature" : c.name, rows: c.rows.map(r => r.secret ? { ...r, name: "a creature" } : r) };   /* review 0.12.0, 7 */
   for (const w of triggerWords(shown, { gm, showDC: showDC() })) { const p = document.createElement("p"); p.style.margin = "2px 0"; p.textContent = w; box.append(p); }
   if (gm && c.gm && c.text) { const d = document.createElement("details"), s = document.createElement("summary"); s.textContent = "Ability text"; d.append(s); const p = document.createElement("p"); p.textContent = c.text; d.append(p); box.append(d); }
-  const button = (label, title, fn) => {
-    const b = document.createElement("button"); b.type = "button"; b.textContent = label; if (title) b.title = title;
-    b.style.cssText = "margin:4px 4px 0 0;width:auto;line-height:20px;padding:0 10px;";
-    b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); b.disabled = true; Promise.resolve(fn()).catch(e => console.error(`${ID} | trigger`, e)).finally(() => { b.disabled = false; }); });
-    return b;
-  };
+  const button = (label, title, fn) => cardButton(label, fn, { title, again: true, what: "trigger" });
   if (!c.undone) for (const [i, r] of c.rows.entries()) {
     if (r.state !== "waiting" || (r.hidden && !gm)) continue;
-    const doc = fromUuidSync?.(r.token), actor = doc?.actor ?? fromUuidSync?.(r.actor);
+    const doc = docSync(r.token), actor = doc?.actor ?? docSync(r.actor);
     if (!actor || !(gm || actor.isOwner)) continue;
     const p = c.parts[r.part];
     box.append(button(`Save: ${r.name}`, `Basic ${p.save.stat} save`, () => rollTriggerSave(message, i)));
   }
-  if (gm && !c.undone && (c.rows.some(r => r.card) || c.undo?.made?.length || c.undo?.conds?.length)) box.append(button("Undo", "Take back what this did", () => askUndo(message)));
+  if (gm && !c.undone && (c.rows.some(r => r.card) || c.undo?.made?.length || c.undo?.conds?.length)) box.append(button("Undo", "Take back what this did", () => askUndo(message, "trigger")));
   content.append(box);
 }
 
@@ -320,8 +307,5 @@ export function triggerHooks() {
     const type = message.flags?.pf2e?.context?.type;
     if (type === "damage-taken") later(() => onDamageTaken(message));
     else if (type === "saving-throw" && (message.flags.pf2e.context.options ?? []).some(o => o.startsWith("acm:trigger:"))) later(() => onTriggerSave(message));
-  });
-  Hooks.on("updateChatMessage", (message, changes) => {
-    if (isActiveGM() && foundry.utils.hasProperty(changes, `flags.${ID}.trigger.ask`) && message.flags?.[ID]?.trigger?.ask && !message.flags[ID].trigger.undone) later(() => undoTrigger(message));
   });
 }

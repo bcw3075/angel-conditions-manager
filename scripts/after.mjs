@@ -3,6 +3,7 @@
    Shield Immunity after a Shield Block with the Shield spell (the spell ends), Demoralize's frightened and its 10-minute immunity,
    Treat Poison's and Treat Disease's bonus. Guidance's and Shield's own cooldowns on a cast are in buffs.mjs. */
 import { ID, restoreCopies } from "./effect.mjs";
+import { askUndo, button, undoFor, undoOnce } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { treatWoundsEnds, putWoundedBack } from "./dying.mjs";
 import { FX, afterKind, shieldBlocked, medicineDuration, demoralizeFrightened, treatBonus, frightenedImmunity, degreeOf, afterWords } from "./afterlogic.mjs";
@@ -215,14 +216,14 @@ export async function handleAfter(message, kind = afterCardKind(message), { lost
 
 /** The GM's Undo: take off what the card put on, give back the Shield spell and the frightened it raised, and the bonus it replaced. */
 export async function undoAfter(message) {
-  const after = message?.flags?.[ID]?.after; if (!game.user.isGM || !after || after.undone) return false;
-  await message.update({ [`flags.${ID}.after.undone`]: true });
-  /* review 0.6.1: an undone card is never put back again by a later reroll */
-  const roller = message.actor;
-  if (roller?.flags?.[ID]?.lastAfter?.card === message.id) await roller.update({ [`flags.${ID}.lastAfter.replaced`]: true }).catch(e => console.warn(`${ID} | lastAfter`, e));
-  await undoRows(after.rows ?? []);
-  return true;
+  return undoOnce(message, "after", async after => {   /* code review CM-2 (0.13.5): the one Undo */
+    /* review 0.6.1: an undone card is never put back again by a later reroll */
+    const roller = message.actor;
+    if (roller?.flags?.[ID]?.lastAfter?.card === message.id) await roller.update({ [`flags.${ID}.lastAfter.replaced`]: true }).catch(e => console.warn(`${ID} | lastAfter`, e));
+    await undoRows(after.rows ?? []);
+  });
 }
+undoFor("after", undoAfter);
 
 /** Take off what these rows put on, and give back the Shield spell, the bonus they replaced and the frightened they raised (the GM's
     Undo; a hero point's reroll, 0.6.1). */
@@ -258,10 +259,7 @@ export function renderAfter(message, html) {
   box.style.cssText = "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
   const p = document.createElement("p"); p.style.margin = "0"; p.textContent = words.join(" "); box.append(p);
   if (game.user.isGM && !after.undone && (after.rows ?? []).some(r => r.effect || r.removed || r.frightened)) {
-    const b = document.createElement("button"); b.type = "button"; b.dataset.acmUndoAfter = "1"; b.textContent = "Undo";
-    b.style.cssText = "margin-top:4px;width:auto;line-height:20px;padding:0 10px;";
-    b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); b.disabled = true; undoAfter(message).catch(e => { console.error(`${ID} | undo`, e); b.disabled = false; }); });
-    box.append(b);
+    box.append(button("Undo", () => askUndo(message, "after"), { style: "margin-top:4px;", what: "undo", data: { acmUndoAfter: "1" } }));
   }
   const content = html.querySelector(".message-content");
   if (content) content.after(box); else html.append(box);

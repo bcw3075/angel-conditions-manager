@@ -2,23 +2,20 @@
    party's and the GM's own checks, put on by the active GM's page the moment the card posts, with a line on the card and the GM's
    Undo. A grip, a Feint's off-guard and Disarm's weakened grasp end on the right creature's turn (and a grip when its grappler moves);
    fascinated ends on a hostile action against the creature or its allies, for every creature. */
-import { ID, restoreCopies, handedOver, nameHidden, escHTML } from "./effect.mjs";
+import { ID, restoreCopies, handedOver, nameHidden } from "./effect.mjs";
+import { askActiveGM, button as cardButton, askUndo, esc, isActiveGM, later, onAsk, tokenOf, undoFor, undoOnce } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { degreeOf } from "./afterlogic.mjs";
 import { maneuverKind, maneuverResult, endsOn, turnEdgeEnds, fascinationEnds, hostileCheck, maneuverWords } from "./maneuverlogic.mjs";
 
-const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 const on = () => { try { return game.settings.get(ID, "maneuvers"); } catch { return false; } };
 const REROLL_WITHIN = 300000;
 const DISARM = "Compendium.pf2e.other-effects.Item.PuDS0DEq0CnaSIFV";   /* Effect: Disarm (Success), PF2e 8.7.2 */
-let later = job => job();
 let nowAt = undefined;   /* review 9: whose turn it was when the card posted (the queue can run the job after the turn moved on) */
-export const useManeuverQueue = fn => { later = fn; };
 
 const hiddenTok = tok => !!tok?.hidden || nameHidden(tok);
 /** A name players may read: "a creature" for a token whose name they can't see (review 1). */
 const shownName = tok => hiddenTok(tok) ? "a creature" : (tok?.name ?? tok?.actor?.name ?? "a creature");
-const tokenOfActor = actor => actor?.token ?? actor?.getActiveTokens?.(false, true)?.[0] ?? null;
 const condUuid = slug => { const c = game.pf2e?.ConditionManager?.getCondition?.(slug); return c?.sourceId ?? c?.uuid ?? null; };
 const immuneTo = (actor, slug) => (actor?.attributes?.immunities ?? []).some(i => i.type === slug);
 const isGrip = e => !!e?.flags?.[ID]?.maneuver?.grip;
@@ -46,9 +43,9 @@ function endsFor(tokenDoc, when, { current = false } = {}) {
 function heldData(actor, what) {
   return { type: "effect", name: what.name, img: what.img ?? "icons/svg/net.svg",
     system: { tokenIcon: { show: true }, duration: { value: -1, unit: "unlimited", expiry: null, sustained: false }, rules: what.rules ?? [], slug: what.slug ?? null,
-      description: { value: `<p>${escHTML(what.text)} (Put on by the Conditions Manager.)</p>` },
+      description: { value: `<p>${esc(what.text)} (Put on by the Conditions Manager.)</p>` },
       context: what.origin ? { origin: { actor: what.origin.actor?.uuid ?? null, token: what.origin.token?.uuid ?? null, item: null, spellcasting: null, rollOptions: [] },
-        target: { actor: actor.uuid, token: tokenOfActor(actor)?.uuid ?? null }, roll: null } : null },
+        target: { actor: actor.uuid, token: tokenOf(actor)?.uuid ?? null }, roll: null } : null },
     flags: { [ID]: { maneuver: { card: what.card ?? null, kind: what.kind, grip: what.grip ?? null, by: what.by ?? null, ends: what.ends ?? null, endsOnMove: what.endsOnMove ?? null, oneAttack: what.oneAttack ?? null } } } };
 }
 
@@ -110,7 +107,7 @@ export async function handleManeuver(message, kind = maneuverCardKind(message), 
 
 async function maneuverOn(message, kind, blocked) {
   const ctx = message.flags?.pf2e?.context ?? {}, degree = degreeOf(ctx.outcome);
-  const actor = message.actor, tok = message.token ?? tokenOfActor(actor); if (!actor || !tok) return null;
+  const actor = message.actor, tok = message.token ?? tokenOf(actor); if (!actor || !tok) return null;
   const targetTok = ctx.target?.token ? await fromUuid(ctx.target.token).catch(() => null) : null, target = targetTok?.actor ?? null;
   if (targetTok && (blocked ?? []).includes(targetTok.uuid)) return null;   /* review 5: its flat check against the target failed */
   const rows = [], by = tok.name ?? actor.name;
@@ -159,7 +156,7 @@ async function fallDamage(message, tok, targetTok, formula) {
     const roll = await new DamageRoll(formula).evaluate();
     /* review 3: the GMs' only (the damage is applied here, so no one should press its apply buttons; PF2e's damage-taken card is public) */
     /* roll.toMessage drops a whisper (found live): the card is made here */
-    await ChatMessage.implementation.create({ speaker: ChatMessage.implementation.getSpeaker({ token: tok }), flavor: `Trip: critical success, ${escHTML(shownName(targetTok))} falls (1d6 bludgeoning, applied by the Conditions Manager)`,
+    await ChatMessage.implementation.create({ speaker: ChatMessage.implementation.getSpeaker({ token: tok }), flavor: `Trip: critical success, ${esc(shownName(targetTok))} falls (1d6 bludgeoning, applied by the Conditions Manager)`,
       rolls: [roll], whisper: ChatMessage.implementation.getWhisperRecipients("GM").map(u => u.id), flags: { [ID]: { handled: true } } });
     await target.applyDamage({ damage: roll, token: targetTok, item: null, shieldBlockRequest: false });
     return { state: "damage", name, what: roll.total, actor: target.uuid, hp: [was, target.hitPoints?.value ?? null], temp: [wasTemp, target.hitPoints?.temp ?? 0], hidden: hiddenTok(targetTok) || hiddenTok(tok) };
@@ -338,7 +335,7 @@ export async function fascinationCheck(message) {
 /** The GM picks what the target does after a critically failed Grapple: grab the grappler, or knock it prone. */
 export async function gmChoice(message, pick) {
   const mv = message?.flags?.[ID]?.maneuver; if (!game.user.isGM || !mv || mv.undone || mv.picked) return null;
-  const ctx = message.flags.pf2e?.context ?? {}, tok = message.token ?? tokenOfActor(message.actor);
+  const ctx = message.flags.pf2e?.context ?? {}, tok = message.token ?? tokenOf(message.actor);
   const targetTok = ctx.target?.token ? await fromUuid(ctx.target.token).catch(() => null) : null; if (!tok || !targetTok) return null;
   const row = pick === "grab" ? await grip(targetTok, tok, "grabbed", { card: message.id }) : await prone(tok, tok.actor);
   await message.update({ [`flags.${ID}.maneuver.rows`]: [...mv.rows, row], [`flags.${ID}.maneuver.picked`]: pick });
@@ -347,13 +344,13 @@ export async function gmChoice(message, pick) {
 
 /** The GM's Undo: take off what the card put on, put back what it took off. */
 export async function undoManeuver(message) {
-  const mv = message?.flags?.[ID]?.maneuver; if (!game.user.isGM || !mv || mv.undone) return false;
-  await message.update({ [`flags.${ID}.maneuver.undone`]: true });
-  const roller = message.actor;
-  if (roller?.flags?.[ID]?.lastManeuver?.card === message.id) await roller.update({ [`flags.${ID}.lastManeuver.replaced`]: true }).catch(e => console.warn(`${ID} | lastManeuver`, e));
-  await undoRows(mv.rows ?? []);
-  return true;
+  return undoOnce(message, "maneuver", async mv => {   /* code review CM-2 (0.13.5): the one Undo */
+    const roller = message.actor;
+    if (roller?.flags?.[ID]?.lastManeuver?.card === message.id) await roller.update({ [`flags.${ID}.lastManeuver.replaced`]: true }).catch(e => console.warn(`${ID} | lastManeuver`, e));
+    await undoRows(mv.rows ?? []);
+  });
 }
+undoFor("maneuver", undoManeuver);
 
 async function undoRows(rows) {
   for (const r of [...rows].reverse()) {
@@ -385,12 +382,7 @@ export function renderManeuver(message, html) {
   const box = document.createElement("div"); box.className = "acm-maneuver";
   box.style.cssText = "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
   const p = document.createElement("p"); p.style.margin = "0"; p.textContent = words.join(" "); box.append(p);
-  const button = (label, title, flag) => {
-    const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.title = title; b.dataset.acmManeuver = flag;
-    b.style.cssText = "margin:4px 4px 0 0;width:auto;line-height:20px;padding:0 10px;";
-    b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); b.disabled = true; ask(message, flag).catch(e => { console.error(`${ID} | maneuver`, e); b.disabled = false; }); });
-    box.append(b);
-  };
+  const button = (label, title, flag) => { box.append(cardButton(label, () => ask(message, flag), { title, what: "maneuver", data: { acmManeuver: flag } })); };
   if (game.user.isGM && !mv.undone) {
     if ((mv.rows ?? []).some(r => r.choice) && !mv.picked) {
       button("Target grabs back", "The target grabs the grappler, as a successful Grapple", "grab");
@@ -402,19 +394,11 @@ export function renderManeuver(message, html) {
   if (content) content.after(box); else html.append(box);
 }
 
-/** A GM's click: done here on the active GM's page, otherwise asked of it through the card. */
-async function ask(message, what) {
-  if (isActiveGM()) return later(() => what === "undo" ? undoManeuver(message) : gmChoice(message, what));
-  return message.update({ [`flags.${ID}.maneuverAsk`]: what });
-}
+/** A GM's click: to the active GM's page by the one request (code review CM-2, 0.13.5; only a GM may ask, review 6). */
+onAsk("maneuverChoice", (card, d) => gmChoice(card, d.pick));
+const ask = (message, what) => what === "undo" ? askUndo(message, "maneuver") : askActiveGM(message, "maneuverChoice", { pick: what });
 
 export function maneuverHooks() {
-  Hooks.on("updateChatMessage", (message, changes, options, userId) => {
-    if (!isActiveGM() || !foundry.utils.hasProperty(changes, `flags.${ID}.maneuverAsk`)) return;
-    if (!game.users.get(userId)?.isGM) return;   /* review 6: only a GM's click */
-    const what = message.flags?.[ID]?.maneuverAsk; if (!what) return;
-    later(async () => { await message.update({ [`flags.${ID}.maneuverAsk`]: null }); return what === "undo" ? undoManeuver(message) : gmChoice(message, what); });
-  });
   Hooks.on("pf2e.startTurn", (combatant) => { if (isActiveGM()) later(() => turnEdge(combatant, "start")); });
   Hooks.on("pf2e.endTurn", (combatant) => { if (isActiveGM()) later(() => turnEdge(combatant, "end")); });
   Hooks.on("moveToken", (tokenDoc, movement) => {

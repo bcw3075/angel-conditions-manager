@@ -3,16 +3,13 @@
    flags[ID].timed.running; a hold: source.running), and a sustained spell's own effects keep it as their origin item. When the spell
    ends (not Sustained by the end of the caster's turn, Dismissed, or PF2e Sustain Reminder's "Sustaining:" effect taken off), those
    end with it, with the GM's Undo. Its duration running out is the timed copies' own timer. Writes run on the active GM's page. */
-import { ID, restoreCopies, escHTML } from "./effect.mjs";
+import { ID, restoreCopies } from "./effect.mjs";
+import { askActiveGM, button as cardButton, askUndo, docSync, esc, isActiveGM, later, onAsk, undoFor, undoOnce } from "./shared.mjs";
 import { runningOf, holdsOf, runningAlive, castTurn } from "./sources.mjs";
 import { actionCardKind, endedRound, judgeSustain, offerSustain, meant, endWords, sustainWords, pickWords, sustainingSlug, SUSTAINING_PREFIX } from "./spellendlogic.mjs";
 
-let later = job => job();
-export const useSpellEndQueue = q => { later = q; };
-const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 export const spellEndsOn = () => { try { return game.settings.get(ID, "spellEnds"); } catch { return false; } };
 const RAW = { [ID]: { raw: true } };
-const esc = escHTML;   /* code review CMS-4 (0.13.4) */
 const Forced = v => new foundry.data.operators.ForcedReplacement(v);
 const cap = s => String(s ?? "").charAt(0).toUpperCase() + String(s ?? "").slice(1).replace(/-/g, " ");
 
@@ -22,7 +19,7 @@ const cap = s => String(s ?? "").charAt(0).toUpperCase() + String(s ?? "").slice
 function actorsAround(caster, rec) {
   const out = new Map(), add = a => { if (a?.uuid) out.set(a.uuid, a); };
   add(caster);
-  for (const u of rec?.targets ?? []) { const d = fromUuidSync(u); add(d?.actor ?? d); }
+  for (const u of rec?.targets ?? []) { const d = docSync(u); add(d?.actor ?? d); }
   for (const c of game.combat?.combatants ?? []) add(c.actor);
   for (const sc of new Set([canvas?.scene, game.scenes?.active].filter(Boolean))) for (const t of sc.tokens ?? []) add(t.actor);
   return [...out.values()];
@@ -86,11 +83,8 @@ export async function endSpell(caster, key, why, { turn = null } = {}) {
 }
 
 /** The GM's Undo: the effects come back with their values, the running record (kept for the turn it was judged in) and the reminder. */
-const undoing = new Set();
 export async function undoSpellEnd(message) {
-  const c = message?.flags?.[ID]?.spellEnd; if (!game.user.isGM || !c || c.undone || undoing.has(message.id)) return false;
-  undoing.add(message.id);
-  try {
+  return undoOnce(message, "spellEnd", async c => {   /* code review CM-2 (0.13.5): the one Undo */
     for (const ch of [...(c.changes ?? [])].reverse()) {
       const actor = await fromUuid(ch.actor).catch(() => null); if (!actor || actor.items.has(ch.kept._id)) continue;
       const [made] = await restoreCopies(actor, [ch.kept], RAW);
@@ -108,10 +102,9 @@ export async function undoSpellEnd(message) {
       }
       if (c.reminder && !caster.items.has(c.reminder._id)) await restoreCopies(caster, [c.reminder], RAW);
     }
-    await message.update({ [`flags.${ID}.spellEnd.undone`]: true });
-  } finally { undoing.delete(message.id); }
-  return true;
+  });
 }
+undoFor("spellEnd", undoSpellEnd);
 
 /* ---------- Sustain ---------- */
 
@@ -194,18 +187,16 @@ async function onReminderGone(item) {
 /** The caster's turn as an ask arrives (review B2: read before the queue, which may run after the turn has moved on). */
 function turnFor(what) {
   const card = game.messages.get(what?.card), f = card?.flags?.[ID], u = f?.sustainCard?.caster ?? f?.spellPick?.caster;
-  const a = u ? fromUuidSync(u) : null; return a ? castTurn(a) : null;
+  const a = u ? docSync(u) : null; return a ? castTurn(a) : null;
 }
 
-const mayAct = (casterUuid, user) => { if (user?.isGM) return true; const a = fromUuidSync(casterUuid); return !!a?.testUserPermission?.(user, "OWNER"); };
-async function ask(what) {
-  if (isActiveGM()) { const turn = turnFor(what); return later(() => doAsk(what, game.user, turn)); }
-  return ChatMessage.implementation.create({ content: "<p>A spell's Sustain or Dismiss, for the GM's page.</p>", whisper: game.users.filter(u => u.isGM).map(u => u.id),
-    flags: { [ID]: { spellEndAsk: what } } });
-}
+const mayAct = (casterUuid, user) => { if (user?.isGM) return true; const a = docSync(casterUuid); return !!a?.testUserPermission?.(user, "OWNER"); };
+/* code review CM-2 (0.13.5): Sustain, Dismiss and a pick go to the active GM's page by the one request; the turn is read as it arrives
+   (review B2); doAsk checks who may ask */
+onAsk("spellEnd", (card, d, user, turn) => doAsk({ ...d, card: card.id }, user, turn ?? null), () => true, (card, d) => turnFor({ ...d, card: card.id }));
+const ask = what => what.undo ? askUndo(game.messages.get(what.card), "spellEnd") : askActiveGM(game.messages.get(what.card), "spellEnd", what);
 async function doAsk(what, user, turn = null) {
   const card = game.messages.get(what.card); if (!card) return null;
-  if (what.undo) return user?.isGM ? undoSpellEnd(card) : null;
   const s = card.flags?.[ID]?.sustainCard, p = card.flags?.[ID]?.spellPick, casterUuid = s?.caster ?? p?.caster;
   if (!casterUuid || !mayAct(casterUuid, user)) return null;
   const caster = await fromUuid(casterUuid).catch(() => null); if (!caster) return null;
@@ -216,16 +207,10 @@ async function doAsk(what, user, turn = null) {
   return null;
 }
 
-const button = (label, fn) => {
-  const b = document.createElement("button"); b.type = "button"; b.textContent = label;
-  b.style.cssText = "margin:4px 4px 0 0;width:auto;line-height:20px;padding:0 10px;";
-  b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); b.disabled = true; Promise.resolve(fn()).catch(e => { console.error(`${ID} | spell end`, e); b.disabled = false; }); });
-  return b;
-};
+const button = (label, fn) => cardButton(label, fn, { what: "spell end" });
 
 export function renderSpellEnd(message, html) {
   const f = message?.flags?.[ID]; if (!f || !html?.querySelector) return;
-  if (f.spellEndAsk && html.style) { html.style.display = "none"; return; }
   const gm = game.user.isGM;
   let words = [], buttons = [];
   if (f.spellEnd) {
@@ -262,8 +247,6 @@ export function spellActionKind(message) {
 export function spellEndHooks() {
   Hooks.on("createChatMessage", (m, _o, userId) => {
     if (!isActiveGM()) return;
-    const a = m.flags?.[ID]?.spellEndAsk;
-    if (a) { const user = game.users.get(userId), turn = turnFor(a); later(async () => { await m.delete().catch(() => null); await doAsk(a, user, turn); }); return; }
     if (!spellEndsOn() || m.flags?.[ID]?.handled) return;
     const kind = spellActionKind(m); if (!kind) return;
     const user = game.users.get(userId), turn = m.actor ? castTurn(m.actor) : null;
@@ -279,7 +262,4 @@ export function spellEndHooks() {
     const combat = combatant?.parent ?? combatant?.combat, round = endedRound(combat, combatant?.id);   /* before the queue: combat.previous moves on */
     later(() => onTurnEnd(combatant, round));
   });
-  Hooks.once("ready", () => { if (!isActiveGM()) return;
-    for (const m of game.messages.contents.slice(-50)) { const a = m.flags?.[ID]?.spellEndAsk; if (!a) continue;
-      const user = m.author; later(async () => { await m.delete().catch(() => null); await doAsk(a, user); }); } });
 }

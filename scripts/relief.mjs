@@ -3,6 +3,7 @@
    choices to the caster's players and the GM. A player's pick reaches the active GM's page as a short whispered card it answers and
    deletes. Once-a-day spells are kept per creature; the GM has an Undo. */
 import { ID } from "./effect.mjs";
+import { askActiveGM, button as cardButton, askUndo, isActiveGM, onAsk, undoFor, undoOnce } from "./shared.mjs";
 import { isCastCard, ownedElsewhere } from "./buffs.mjs";
 import { afflictionsOf, afflictionOf, lowerStage, restoreStage } from "./afflict.mjs";
 import { secondsOf } from "./afflictlogic.mjs";
@@ -11,9 +12,6 @@ import { RELIEF, reliefOptions, restoredToday, reliefWords } from "./relieflogic
 import { lowerCondition, restoreLowered } from "./sources.mjs";
 import { asRaw } from "./lowering.mjs";
 
-let later = job => job();
-export const useReliefQueue = q => { later = q; };
-const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 export const reliefOn = () => { try { return game.settings.get(ID, "relief"); } catch { return false; } };
 const slugOf = m => (m?.flags?.pf2e?.origin?.rollOptions ?? []).find(o => o.startsWith("origin:item:slug:"))?.slice(17) ?? m?.item?.slug ?? null;
 
@@ -118,9 +116,9 @@ export async function pick(message, key) {
 
 /** The GM's Undo: each change put back if nothing has moved it since; the day's restoration given back. */
 export async function undoRelief(message) {
-  const rec = message?.flags?.[ID]?.relief; if (!game.user.isGM || rec?.state !== "done" || rec.undone) return false;
+  if (message?.flags?.[ID]?.relief?.state !== "done") return false;
+  return undoOnce(message, "relief", async rec => {   /* code review CM-2 (0.13.5): the one Undo */
   const actor = (await fromUuid(rec.token).catch(() => null))?.actor; if (!actor) return false;   /* review 4: nothing marked undone that wasn't */
-  await message.update({ [`flags.${ID}.relief.undone`]: true });
   for (const c of rec.changes ?? []) {
     if (c.stabilized) continue;
     if (c.ended) { if (c.kept) await actor.createEmbeddedDocuments("Item", [c.kept], { keepId: !actor.items.get(c.kept._id) }); continue; }
@@ -133,42 +131,24 @@ export async function undoRelief(message) {
   }
   const daily = RELIEF[rec.slug ?? "restoration"]?.daily;
   if (daily) { if (rec.before == null) await actor.unsetFlag(ID, daily); else await actor.setFlag(ID, daily, rec.before); }
-  return true;
+  });
 }
+undoFor("relief", undoRelief);
 
 /** Who may pick: a GM, or an owner of the caster. */
 const mayPick = (message, user) => !!user?.isGM || !!message.actor?.testUserPermission?.(user, "OWNER");
 
-/** A pick from this page: done here on the active GM's page, else sent to it as a whispered card. */
-async function ask(message, key) {
-  if (isActiveGM()) return later(() => pick(message, key));
-  return ChatMessage.implementation.create({ content: "<p>A spell's choice, for the GM's page.</p>", whisper: game.users.filter(u => u.isGM).map(u => u.id),
-    flags: { [ID]: { reliefPick: { card: message.id, key } } } });
-}
+/** A pick from this page: done on the active GM's page, by the one request (code review CM-2, 0.13.5; a pick sent while no GM was on is
+    answered when one comes, review 7). */
+onAsk("reliefPick", (card, d) => pick(card, d.key), (card, user) => mayPick(card, user));
+const ask = (message, key) => askActiveGM(message, "reliefPick", { key });
 
-export function reliefHooks() {
-  /* review 7: a pick sent while no GM was on is answered when one comes */
-  Hooks.once("ready", () => { if (!isActiveGM()) return;
-    for (const m of game.messages.contents.slice(-50)) { const p = m.flags?.[ID]?.reliefPick; if (!p) continue;
-      const card = game.messages.get(p.card), user = m.author;
-      later(async () => { if (card && mayPick(card, user)) await pick(card, p.key); await m.delete().catch(() => null); }); } });
-  Hooks.on("createChatMessage", (m, _o, userId) => {
-    const p = m.flags?.[ID]?.reliefPick; if (!p || !isActiveGM()) return;
-    const card = game.messages.get(p.card), user = game.users.get(userId);
-    later(async () => { if (card && mayPick(card, user)) await pick(card, p.key); await m.delete().catch(() => null); });
-  });
-}
+export function reliefHooks() { /* 0.13.5: its only hooks were the pick requests, now shared.mjs askHooks */ }
 
-const button = (label, fn) => {
-  const b = document.createElement("button"); b.type = "button"; b.textContent = label;
-  b.style.cssText = "margin:4px 4px 0 0;width:auto;line-height:20px;padding:0 10px;";
-  b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); b.disabled = true; Promise.resolve(fn()).catch(e => { console.error(`${ID} | relief`, e); b.disabled = false; }); });
-  return b;
-};
+const button = (label, fn) => cardButton(label, fn, { what: "relief" });
 
 /** The card's line and buttons: the choices for the caster's players and the GM; the Undo for the GM. */
 export function renderRelief(message, html) {
-  if (message?.flags?.[ID]?.reliefPick && html?.style) { html.style.display = "none"; return; }
   const rec = message?.flags?.[ID]?.relief; if (!rec || !html?.querySelector) return;
   html.querySelector(".acm-relief")?.remove();
   const words = rec.hidden && !game.user.isGM ? [] : reliefWords(rec, { gm: game.user.isGM }); if (!words.length) return;
@@ -177,7 +157,7 @@ export function renderRelief(message, html) {
   const p = document.createElement("p"); p.style.margin = "0"; p.textContent = words.join(" "); box.append(p);
   if (rec.state === "choose" && mayPick(message, game.user)) for (const o of rec.options ?? [])
     box.append(button(o.toxin && !game.user.isGM ? "Lessen the affliction" : o.label, () => ask(message, o.key)));   /* review 2: an affliction's name is the GM's */
-  if (rec.state === "done" && !rec.undone && game.user.isGM && (rec.changes ?? []).some(c => !c.stabilized && !c.held)) box.append(button("Undo", () => later(() => undoRelief(message))));
+  if (rec.state === "done" && !rec.undone && game.user.isGM && (rec.changes ?? []).some(c => !c.stabilized && !c.held)) box.append(button("Undo", () => askUndo(message, "relief")));
   const content = html.querySelector(".message-content");
   if (content) content.after(box); else html.append(box);
 }

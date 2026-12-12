@@ -5,9 +5,9 @@
    by the active GM's page and their old values kept (`workbenchWas`), so turning `replaceWorkbench` (or the part) off puts them back;
    per-browser settings are switched on every page that loads this module and kept in that browser (`workbenchWasClient`). */
 import { ID } from "./effect.mjs";
+import { isActiveGM } from "./shared.mjs";
 import { WORKBENCH, WORKBENCH_PARTS, offValue, isOn } from "./turnlogic.mjs";
 
-const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 const has = key => game.settings.settings.has(`${WORKBENCH}.${key}`);
 const get = key => { try { return game.settings.get(WORKBENCH, key); } catch { return undefined; } };
 

@@ -3,18 +3,16 @@
    feature that lowers or ends a condition goes through lowerCondition, so floors and locks count and every copy is lowered (Rules
    2456: "lowering a value lowers every copy"), the module's own timed copies included. Writes run on the active GM's page. */
 import { ID, restoreCopies } from "./effect.mjs";
+import { docSync, isActiveGM, later, tokenOf } from "./shared.mjs";
 import { readHolds, tieStands, holdOn, lowerPlan, holdWords, turnEndAt, roundsAlive } from "./sourcelogic.mjs";
 import { feetBetween, spaceOf, isCastCard } from "./logic.mjs";
 import { spellDuration } from "./spellsavelogic.mjs";
 
 const WORKBENCH = "xdy-pf2e-workbench";
-const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 const now = () => game.time?.worldTime ?? 0;
 const SECONDS = { rounds: 6, minutes: 60, hours: 3600, days: 86400 };
-let later = job => job();
 /** The "holds" setting: floors, locks and steady holds are kept and counted. Off: none is made and none counts. */
 export const holdsSettingOn = () => { try { return game.settings.get(ID, "holds"); } catch { return false; } };
-export const useSourceQueue = q => { later = q; };
 
 /* ---------- running spells (a spell with a duration and no effect item of its own) ---------- */
 
@@ -83,7 +81,6 @@ export async function recordRunning(message, { cast } = {}) {
 /** A creature's holds: [{ id, slug, kind, min, except, ties, words, source: { name, item, actor, token, effect, running, center, feet }, at, turn }]. */
 export const holdsOf = actor => actor?.flags?.[ID]?.holds ?? [];
 
-const tokenOf = actor => actor?.token ?? actor?.getActiveTokens?.(false, true)?.[0] ?? null;
 const docOf = t => t?.document ?? t ?? null;
 
 /** Has the turn a "turn" tie waits for come? turn: { combat, round, at (turn index when made), who (combatant id), edge }. */
@@ -104,13 +101,13 @@ function stateFor(actor, h, at = now(), pos = null) {
   st.conditions = conds.map(c => c.slug);
   st.persistentTypes = conds.filter(c => c.slug === "persistent-damage").map(c => c.system?.persistent?.damageType).filter(Boolean);
   if (s.effect) st.effectAlive = actor.items.has(s.effect);
-  if (s.running) { const caster = s.actor ? fromUuidSync(s.actor) : null; st.runningAlive = caster ? runningAlive(caster, s.running, at, pos) : false; }
+  if (s.running) { const caster = s.actor ? docSync(s.actor) : null; st.runningAlive = caster ? runningAlive(caster, s.running, at, pos) : false; }
   if (s.affliction) st.afflictionAlive = actor.items.has(s.affliction);
   if (s.item) { const it = actor.items.get(s.item); st.itemKept = !!it && (it.isInvested ?? it.isEquipped ?? true) !== false; }
   if (h.turn) st.turnPassed = turnPassed(h.turn);
   else if ((h.ties ?? []).some(t => t.k === "turn")) st.turnPassed = true;   /* review A-C: a turn tie with no fight to count it in ends */
   if ((h.ties ?? []).some(t => t.k === "area")) {
-    const center = s.center ? fromUuidSync(s.center) : null, me = tokenOf(actor);
+    const center = s.center ? docSync(s.center) : null, me = tokenOf(actor);
     const feet = (h.ties.find(t => t.k === "area")?.feet) ?? s.feet;
     if (center && me && center.parent && center.parent === me.parent && Number.isFinite(feet)) {
       const grid = center.parent.grid?.size ?? 100, sq = center.parent.grid?.distance ?? 5;

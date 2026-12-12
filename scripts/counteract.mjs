@@ -6,20 +6,17 @@
    suppresses it until the caster's next turn (Sound Body, Clear Mind, Sure Footing). The GM has an Undo. Automatic work runs on the
    active GM's page. */
 import { ID, restoreCopies, nameHidden } from "./effect.mjs";
+import { askActiveGM, button as cardButton, askUndo, docSync, isActiveGM, later, onAsk, tokenOf, undoFor, undoOnce } from "./shared.mjs";
 import { isCastCard, ownedElsewhere } from "./buffs.mjs";
 import { readCounteract, myRank, theirRank, reaches, outcomeFor, counterWords, nameOf } from "./counteractlogic.mjs";
 import { copiesOf, lowerCondition, restoreLowered } from "./sources.mjs";
 import { asRaw } from "./lowering.mjs";
 import { RELIEF } from "./relieflogic.mjs";
 
-const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 export const counterOn = () => { try { return game.settings.get(ID, "counteract"); } catch { return false; } };
-let later = job => job();
-export const useCounterQueue = q => { later = q; };
 const RAW = { [ID]: { raw: true } };
 const MAGIC = new Set(["magical", "arcane", "divine", "occult", "primal"]);
-const tokenOf = actor => actor?.token ?? actor?.getActiveTokens?.(false, true)?.[0] ?? null;
-const sync = u => { try { return u ? fromUuidSync(u, { strict: false }) : null; } catch { return null; } };
+const sync = u => { try { return u ? docSync(u) : null; } catch { return null; } };
 const actorOf = d => d?.actor ?? (d?.documentName === "Actor" ? d : null);
 const slugOf = item => item?.slug ?? item?.system?.slug ?? String(item?.name ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
@@ -347,13 +344,11 @@ async function undoChanges(rec) {
 }
 
 /** The GM's Undo. */
-const undoing = new Set();
 export async function undoCounter(message) {
-  const rec = message?.flags?.[ID]?.counter; if (!game.user.isGM || rec?.state !== "done" || rec.undone || undoing.has(message.id)) return false;
-  undoing.add(message.id);
-  try { await undoChanges(rec); await message.update({ [`flags.${ID}.counter.undone`]: true }); } finally { undoing.delete(message.id); }
-  return true;
+  if (message?.flags?.[ID]?.counter?.state !== "done") return false;
+  return undoOnce(message, "counter", rec => undoChanges(rec));   /* code review CM-2 (0.13.5): the one Undo */
 }
+undoFor("counter", undoCounter);
 
 /** The GM ends a row whose source wasn't known ("End it"), on the active GM's page. */
 export async function gmEnd(message, i) {
@@ -391,27 +386,14 @@ function actorsAround(combat) {
 /* ---------- picks from players, rendering, hooks ---------- */
 
 const mayAct = (message, user) => !!user?.isGM || !!message.actor?.testUserPermission?.(user, "OWNER");
-async function askGM(message, what) {
-  if (isActiveGM()) return later(() => doAsk(message, what));
-  return ChatMessage.implementation.create({ content: "<p>A counteract choice, for the GM's page.</p>", whisper: game.users.filter(u => u.isGM).map(u => u.id),
-    flags: { [ID]: { counterAsk: { card: message.id, ...what } } } });
-}
-async function doAsk(message, what) {
-  if (what.undo) return undoCounter(message);
-  if (what.pick != null) return pickCounter(message, what.pick);
-  if (what.gmEnd != null) return gmEnd(message, what.gmEnd);
-  return null;
-}
+/* code review CM-2 (0.13.5): picks and the GM's End go to the active GM's page by the one request (review A15) */
+onAsk("counterPick", (card, d) => pickCounter(card, d.pick), (card, user) => mayAct(card, user));
+onAsk("counterEnd", (card, d) => gmEnd(card, d.i));
+const askGM = (message, what) => what.undo ? askUndo(message, "counter") : what.pick != null ? askActiveGM(message, "counterPick", { pick: what.pick }) : askActiveGM(message, "counterEnd", { i: what.gmEnd });
 
-const button = (label, fn) => {
-  const b = document.createElement("button"); b.type = "button"; b.textContent = label;
-  b.style.cssText = "margin:4px 4px 0 0;width:auto;line-height:20px;padding:0 10px;";
-  b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); b.disabled = true; Promise.resolve(fn()).catch(e => { console.error(`${ID} | counteract`, e); b.disabled = false; }); });
-  return b;
-};
+const button = (label, fn) => cardButton(label, fn, { what: "counteract" });
 
 export function renderCounter(message, html) {
-  if (message?.flags?.[ID]?.counterAsk && html?.style) { html.style.display = "none"; return; }
   const rec = message?.flags?.[ID]?.counter; if (!rec || !html?.querySelector) return;
   html.querySelector(".acm-counter")?.remove();
   const gm = game.user.isGM, words = rec.hidden && !gm ? [] : counterWords(rec, { gm }); if (!words.length) return;
@@ -432,18 +414,11 @@ export function renderCounter(message, html) {
 export function counterHooks() {
   Hooks.on("createChatMessage", (m, _o, userId) => {
     if (!isActiveGM()) return;
-    const ask = m.flags?.[ID]?.counterAsk;
-    if (ask) { const card = game.messages.get(ask.card), user = game.users.get(userId);
-      /* review B4: the request goes first, so a reload can't answer it twice */
-      later(async () => { await m.delete().catch(() => null); if (card && (ask.gmEnd == null && !ask.undo ? mayAct(card, user) : user?.isGM)) await doAsk(card, ask); }); return; }
     if ((m.flags?.pf2e?.context?.options ?? []).some(o => o.startsWith("acm:counter:"))) { later(() => onCounterRoll(m)); return; }
     const kind = counterCardKind(m); if (kind) later(() => handleCounter(m, kind));
   });
   Hooks.once("ready", () => { if (!isActiveGM()) return;
-    later(sweepSuppressed);
-    for (const m of game.messages.contents.slice(-50)) { const a = m.flags?.[ID]?.counterAsk; if (!a) continue;
-      const card = game.messages.get(a.card), user = m.author;
-      later(async () => { await m.delete().catch(() => null); if (card && (a.gmEnd == null && !a.undo ? mayAct(card, user) : user?.isGM)) await doAsk(card, a); }); } });
+    later(sweepSuppressed); });
   Hooks.on("pf2e.startTurn", (combatant) => { if (isActiveGM()) later(() => onTurnStart(combatant)); });
   Hooks.on("deleteCombat", (combat) => { if (isActiveGM()) later(() => onCombatEnd(combat)); });
 }

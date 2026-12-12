@@ -1,20 +1,17 @@
 /* Smite (0.12.1): PF2e puts Effect: Smite on the champion, marks the enemy and ends it at the start of the champion's next turn. This
    keeps it going while the marked enemy stays hostile (see smitelogic.mjs), ends an earlier Smite when it is used again, and ends an
    extended one when the enemy leaves the fight or the encounter ends. Active GM's page, in an encounter. */
-import { ID, restoreCopies, nameHidden as nameRuleHides, escHTML } from "./effect.mjs";
+import { ID, restoreCopies, nameHidden as nameRuleHides } from "./effect.mjs";
+import { askUndo, button, docSync, esc, isActiveGM, later, undoFor, undoOnce } from "./shared.mjs";
 import { hostileAct } from "./maneuvers.mjs";
 import { SMITE_EFFECT, ENDS_ON_HOSTILE, hostileEnds, onHostile, onEnemyTurnEnd, hostileToSmiter, smiteWords } from "./smitelogic.mjs";
 
-let later = job => job();
-export const useSmiteQueue = q => { later = q; };
-const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
 const on = () => { try { return game.settings.get(ID, "afterEffects"); } catch { return false; } };
 const Forced = v => new foundry.data.operators.ForcedReplacement(v);
 const sourceOf = e => e?._stats?.compendiumSource ?? e?.flags?.core?.sourceId ?? null;
 const isSmite = e => e?.type === "effect" && sourceOf(e) === SMITE_EFFECT;
 const markOf = e => (e?.system?.rules ?? []).find(r => r.key === "TokenMark")?.uuid ?? null;
 const stateOf = e => e?.flags?.[ID]?.smite ?? null;
-const esc = escHTML;   /* code review CMS-4 (0.13.4) */
 const restoring = new Set();   /* effects an Undo is putting back: not a new use of Smite (review 1) */
 
 /** Every Smite effect on the encounter's creatures, with its champion and marked enemy. */
@@ -22,7 +19,7 @@ function smites(combat) {
   const out = [];
   for (const c of combat?.combatants ?? []) for (const e of c.actor?.itemTypes?.effect ?? []) {
     if (!isSmite(e)) continue;
-    const mark = markOf(e), tok = mark ? fromUuidSync(mark) : null;
+    const mark = markOf(e), tok = mark ? docSync(mark) : null;
     out.push({ effect: e, champion: c.actor, championTok: c.token, enemyTok: tok, enemy: tok?.actor ?? null, enemyCombatant: tok ? combat.combatants.find(x => x.tokenId === tok.id) ?? null : null });
   }
   return out;
@@ -105,13 +102,13 @@ export async function smiteSweep(combat) {
 
 /** The GM's Undo of an extension or an ending. */
 export async function undoSmite(message) {
-  const d = message?.flags?.[ID]?.smiteCard; if (!game.user.isGM || !d || d.undone) return false;
+  return undoOnce(message, "smiteCard", async d => {   /* code review CM-2 (0.13.5): the one Undo */
   const doc = await fromUuid(d.actor).catch(() => null), actor = doc?.actor ?? doc; if (!actor) return false;
   if (d.kept) { if (!actor.items.get(d.kept._id)) { restoring.add(d.kept._id); try { await restoreCopies(actor, [d.kept]); } finally { restoring.delete(d.kept._id); } } }
   else if (d.was) { const e = actor.items.get(d.effect); if (!e) return false; await e.update({ "system.duration": d.was.duration, "system.start": d.was.start, [`flags.${ID}.smite`]: Forced(null) }); }
-  await message.update({ [`flags.${ID}.smiteCard.undone`]: true });   /* review 7: marked once done */
-  return true;
+  });   /* review 7: marked once done */
 }
+undoFor("smiteCard", undoSmite);
 
 export function smiteHooks() {
   Hooks.on("createChatMessage", message => { if (isActiveGM() && on() && !message.flags?.[ID]?.handled && message.flags?.pf2e?.context?.type) { later(() => smiteHostile(message)); later(() => hostileEndsEffects(message)); } });
@@ -123,7 +120,7 @@ export function smiteHooks() {
     later(async () => {
       const actor = item.actor, tok = actor.token ?? actor.getActiveTokens?.(false, true)?.[0] ?? null;
       for (const e of actor.itemTypes.effect.filter(x => isSmite(x) && x.id !== item.id && (x._stats?.createdTime ?? 0) <= (item._stats?.createdTime ?? Infinity))) {
-        const mark = markOf(e), enemyTok = mark ? fromUuidSync(mark) : null;
+        const mark = markOf(e), enemyTok = mark ? docSync(mark) : null;
         await end("replaced", { effect: e, champion: actor, championTok: tok, enemyTok });   /* review 2: a card, with the Undo */
       }
     });
@@ -149,9 +146,7 @@ export function renderSmite(message, html) {
   const box = document.createElement("div"); box.className = "acm-smite";
   if (d.undone) { const p = document.createElement("p"); p.style.margin = "4px 0 0"; p.textContent = smiteWords({ ...d, undone: true }); box.append(p); }
   else if (game.user.isGM && (d.kept || d.was)) {
-    const b = document.createElement("button"); b.type = "button"; b.textContent = "Undo"; b.style.cssText = "margin-top:4px;width:auto;line-height:20px;padding:0 10px;";
-    b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); b.disabled = true; later(() => undoSmite(message)).catch?.(e => { console.error(`${ID} | smite`, e); b.disabled = false; }); });
-    box.append(b);
+    box.append(button("Undo", () => askUndo(message, "smiteCard"), { style: "margin-top:4px;", what: "smite" }));
   }
   if (!box.childNodes.length) return;
   const content = html.querySelector(".message-content"); if (content) content.after(box); else html.append(box);
