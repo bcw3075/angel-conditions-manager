@@ -32,7 +32,8 @@ function actorsOfTurn(combatant) {
 }
 
 /** The roll options' "has this feat" test, by slug. */
-const hasFeat = (actor, slug) => (actor.itemTypes?.feat ?? []).some(f => f.slug === slug) || (actor.items ?? []).some?.(i => i.slug === slug);
+/* code review CM-15 (0.13.6): a feat, or an action or ability (an NPC's own copy of the feat), never any other item with that slug */
+const hasFeat = (actor, slug) => [...(actor.itemTypes?.feat ?? []), ...(actor.itemTypes?.action ?? [])].some(f => f.slug === slug);
 
 /** Frightened down at the end of the turn. Answers [{ name, from, to }]. */
 export async function reduceFrightened(combatant, end = {}) {

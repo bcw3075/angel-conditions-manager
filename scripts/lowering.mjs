@@ -22,6 +22,8 @@ const enemyOf = (a, b) => typeof a?.isEnemyOf === "function" ? a.isEnemyOf(b) : 
 
 /** The texts of a creature's own abilities that act on its conditions: passive feats and actions, effects on it (with the spell or
     feat that gave each), invested or worn items, and its own running spells on itself (Veil of Confidence). [{ name, text }] */
+/** The spells running from this creature that the clock hasn't ended. */
+const liveRunning = actor => runningOf(actor).filter(r => !(Number.isFinite(r.seconds) && game.time.worldTime - r.at >= r.seconds));
 function ownTexts(actor) {
   const out = [];
   for (const i of actor?.items ?? []) {
@@ -31,8 +33,7 @@ function ownTexts(actor) {
       out.push({ name: i.name, text: `${i.system?.description?.value ?? ""} ${o?.system?.description?.value ?? ""}` });
     } else if (i.isOfType?.("physical") && i.isInvested === true) out.push({ name: i.name, text: i.system?.description?.value ?? "" });
   }
-  for (const r of runningOf(actor)) {
-    if (Number.isFinite(r.seconds) && game.time.worldTime - r.at >= r.seconds) continue;
+  for (const r of liveRunning(actor)) {
     if ((r.targets ?? []).length && !(r.targets.length === 1 && r.targets[0] === r.token)) continue;   /* only a spell on its caster itself */
     const s = r.uuid ? docSync(r.uuid) : null; if (s) out.push({ name: s.name, text: s.system?.description?.value ?? "" });
   }
@@ -42,7 +43,9 @@ const cache = new Map();
 /** What a creature's own abilities say: { gains: [{ slug, by, min, avoid, name }], woulds: [...], auras: { lower, floor } with names }. */
 export function ownRules(actor) {
   if (!actor) return { gains: [], woulds: [], auras: { lower: [], floor: [] } };
-  const stamp = `${actor.items.map(i => i.id).join(",")}|${runningOf(actor).length}|${game.time.worldTime}`;
+  /* code review CM-11 (0.13.6): keyed on each item's last change (an edited description counts) and on the running spells still
+     going, not on the world clock, which threw the cache away at every tick */
+  const stamp = `${actor.items.map(i => `${i.id}:${i._stats?.modifiedTime ?? 0}`).join(",")}|${liveRunning(actor).map(r => r.key ?? r.uuid).join(",")}`;
   const hit = cache.get(actor.uuid); if (hit?.stamp === stamp) return hit.rules;
   const rules = { gains: [], woulds: [], auras: { lower: [], floor: [] } };
   for (const { name, text } of ownTexts(actor)) {
@@ -53,6 +56,7 @@ export function ownRules(actor) {
     rules.auras.lower.push(...a.lower.map(r => ({ ...r, name })));
     rules.auras.floor.push(...a.floor.map(r => ({ ...r, name })));
   }
+  if (cache.size > 500) cache.clear();   /* code review CM-11: bounded */
   cache.set(actor.uuid, { stamp, rules });
   return rules;
 }
@@ -87,9 +91,19 @@ function preCreate(item, data, options, userId) {
   const v = Number(item.system?.value?.value ?? 1) || 1, granted = !!(data?.flags?.pf2e?.grantedBy ?? item.flags?.pf2e?.grantedBy);
   let to = Math.max(r.min, v - r.by); if (granted) to = Math.max(1, to);   /* an effect's grant can't be refused: it stays at 1 at least */
   if (to >= v) return;
-  gainCard(actor, item.slug, v, to, r.names);
-  if (to <= 0) return false;
+  if (to <= 0) { gainCard(actor, item.slug, v, to, r.names); return false; }   /* refused here: nothing else can make it fail */
   item.updateSource({ "system.value.value": to });
+  laterCard(options, actor, item.slug, v, to, r.names);
+}
+/* code review CM-15 (0.13.6): the card for a condition that arrives lower waits for the write (createItem, updateItem on this page,
+   which get the same options), so a write that fails posts nothing */
+const GAINED = "acmGained";
+function laterCard(options, actor, slug, from, to, names) { if (options) (options[GAINED] ??= []).push({ actor: actor.uuid, slug, from, to, names }); }
+function gainWritten(item, options, userId) {
+  if (userId !== game.user.id || item?.type !== "condition" || !options?.[GAINED]?.length) return;
+  const i = options[GAINED].findIndex(g => g.actor === item.parent?.uuid && g.slug === item.slug); if (i < 0) return;
+  const [g] = options[GAINED].splice(i, 1);
+  gainCard(item.parent, g.slug, g.from, g.to, g.names);
 }
 function preUpdate(item, changes, options, userId) {
   if (userId !== game.user.id || item.type !== "condition" || options?.[ID]?.raw || !item.system?.value?.isValued) return;
@@ -100,7 +114,7 @@ function preUpdate(item, changes, options, userId) {
   const to = Math.max(old, r.min, Number(next) - r.by);
   if (to >= Number(next)) return;
   foundry.utils.setProperty(changes, "system.value.value", to);
-  gainCard(actor, item.slug, Number(next), to, r.names);
+  laterCard(options, actor, item.slug, Number(next), to, r.names);
 }
 
 /* ---------- B6: a flat check when it would arrive ---------- */
@@ -359,6 +373,8 @@ export function renderLowering(message, html) {
 export function loweringHooks() {
   Hooks.on("preCreateItem", preCreate);
   Hooks.on("preUpdateItem", preUpdate);
+  Hooks.on("createItem", gainWritten);
+  Hooks.on("updateItem", (item, _changes, options, userId) => { gainWritten(item, options, userId); });
   Hooks.on("createItem", (item, options) => {   /* review A2: an Undo's write (options raw, or asRaw on this page) is never checked again */
     if (isActiveGM() && item.type === "condition" && !options?.[ID]?.raw && !raw.has(item.actor?.uuid)) later(() => wouldGain(item)).catch(e => console.error(`${ID} | lowering`, e)); });
   Hooks.on("pf2e.endTurn", (combatant) => { if (!isActiveGM()) return; const end = turnEndTime(combatant); later(() => auraTurnEnd(combatant, end)); });   /* 0.13.3 */

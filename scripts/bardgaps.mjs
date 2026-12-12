@@ -6,6 +6,7 @@ import { ID, immuneTo, nameHidden } from "./effect.mjs";
 import { askUndo, button, docSync, isActiveGM, later, undoFor, undoOnce } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { BH, BH_FLAG, optionValues, bhUnderstands, wronglyLeftOut, bhRange, songSide, gapWords } from "./bardgaplogic.mjs";
+import { ageOf, madeAt, serverNow } from "./clock.mjs";
 
 
 const sourceOf = e => e?._stats?.compendiumSource ?? e?.flags?.core?.sourceId ?? null;
@@ -57,7 +58,7 @@ export async function onBardCard(message, slug) {
   const comp = (await bhLists()).comps.find(c => c.slug === slug);
   const bard = message.actor, scene = message.token?.parent;
   if (!comp || comp.targetMode !== "emanation" || !bard || !scene) return null;   /* a single target is the player's pick */
-  const since = (message.timestamp ?? Date.now()) - 30000;
+  const since = (madeAt(message) ?? serverNow()) - 30000;   /* code review CM-13: compared with effects' server-stamped times */
   for (let i = 0; i < 4 && !songEffects(scene, comp, bard, since).length; i++) await pause(1000);
   return later(() => fillGaps(message, slug, { since }));
 }
@@ -147,10 +148,10 @@ export function bardGapHooks() {
       pending.delete(key);
       const { comps } = await bhLists(), comp = comps.find(c => songUuids(c).has(sourceOf(item))); if (!comp) return;
       /* a fresh cast has its own card, handled by onBardCard */
-      if (game.messages.contents.slice(-30).some(m => bardCardKind(m) === comp.slug && m.actor?.uuid === bard && Date.now() - (m.timestamp ?? 0) < 20000)) return;
-      const card = cardOf(bard, comp.slug); if (!card || Date.now() - (card.timestamp ?? 0) > 3600000) return;   /* only a song this module filled */
+      if (game.messages.contents.slice(-30).some(m => bardCardKind(m) === comp.slug && m.actor?.uuid === bard && ageOf(m) < 20000)) return;
+      const card = cardOf(bard, comp.slug); if (!card || ageOf(card) > 3600000) return;   /* only a song this module filled */
       if (card.flags?.[ID]?.bardGap?.rows?.some(r => r.state === "on" && r.effects?.some(id => (docSync(r.actor)?.items ?? docSync(r.token)?.actor?.items)?.get?.(id)))) return;   /* the copies are still on: a fresh cast, not a re-apply */
-      later(() => fillGaps(card, comp.slug, { since: Date.now() - 10000, refill: true }));
+      later(() => fillGaps(card, comp.slug, { since: serverNow() - 10000, refill: true }));
     }, 1500));
   });
 }

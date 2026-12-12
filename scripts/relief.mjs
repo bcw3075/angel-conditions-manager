@@ -121,7 +121,7 @@ export async function undoRelief(message) {
   const actor = (await fromUuid(rec.token).catch(() => null))?.actor; if (!actor) return false;   /* review 4: nothing marked undone that wasn't */
   for (const c of rec.changes ?? []) {
     if (c.stabilized) continue;
-    if (c.ended) { if (c.kept) await actor.createEmbeddedDocuments("Item", [c.kept], { keepId: !actor.items.get(c.kept._id) }); continue; }
+    if (c.ended) { if (c.kept && !actor.items.get(c.kept._id)) await actor.createEmbeddedDocuments("Item", [c.kept], { keepId: true }); continue; }   /* code review CM-15 (0.13.6): still there, so nothing to put back (no second copy) */
     if (c.toxin) { const e = actor.items.get(c.toxin); if (e && afflictionOf(e)?.stage === c.to) await restoreStage(actor, e, c.was); continue; }
     if (c.held) continue;
     if (c.lowered) { await asRaw(actor, () => restoreLowered(actor, c.lowered)); continue; }   /* 0.13.0 */

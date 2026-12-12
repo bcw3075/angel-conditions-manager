@@ -10,7 +10,9 @@ import { DISARM, maneuverKind, maneuverResult, endsOn, turnEdgeEnds, fascination
 import { REROLL_WITHIN } from "./commonlogic.mjs";
 
 const on = () => { try { return game.settings.get(ID, "maneuvers"); } catch { return false; } };
-let nowAt = undefined;   /* review 9: whose turn it was when the card posted (the queue can run the job after the turn moved on) */
+/* review 9: whose turn it was when the card posted (the queue can run the job after the turn moved on). Module state, safe only
+   because the queue runs one job at a time: set and read inside the same queued job (code review CM-15). */
+let nowAt = undefined;
 
 const hiddenTok = tok => !!tok?.hidden || nameHidden(tok);
 /** A name players may read: "a creature" for a token whose name they can't see (review 1). */
@@ -411,6 +413,6 @@ export function maneuverHooks() {
   Hooks.on("createChatMessage", (message) => {
     if (!isActiveGM() || !on()) return;
     if (message.flags?.pf2e?.context?.type === "attack-roll") later(() => feintUsed(message));
-    later(() => fascinationCheck(message));
+    if (message.flags?.pf2e?.context?.type) later(() => fascinationCheck(message));   /* code review CM-11 (0.13.6): only a check, damage or save card can be a hostile act */
   });
 }

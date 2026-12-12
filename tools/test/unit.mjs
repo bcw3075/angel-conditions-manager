@@ -1277,4 +1277,6 @@ t("0.13.2: a sustained spell's results take its longest duration, marked sustain
   assert.equal(readResults(puppet, { durationText: "1 minute", sustained: true, sustainEnds: false })[1].gm, true);   /* live test: the setting off keeps them the GM's */   /* no duration to read: the GM's, as before */
 });
 
+n += await (await import("./fakes.mjs")).fakeTests();   /* code review CM-16 (0.13.6): the Undo order and the clock, with a thin Foundry fake */
+
 console.log(`unit: ${n} groups passed`);

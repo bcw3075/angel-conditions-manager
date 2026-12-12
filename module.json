@@ -27,6 +27,38 @@
           "minimum": "8.7"
         }
       }
+    ],
+    "recommends": [
+      {
+        "id": "lib-wrapper",
+        "type": "module",
+        "reason": "Wraps PF2e's damage application cleanly beside other modules (a plain wrap is used without it)."
+      },
+      {
+        "id": "pf2e-toolbelt",
+        "type": "module",
+        "reason": "Its Target Helper save rows are read; its Condition Manager is switched off while this module's timers replace it."
+      },
+      {
+        "id": "xdy-pf2e-workbench",
+        "type": "module",
+        "reason": "Its Treat Wounds macro cards are read, and its condition automation settings are taken over (and put back when switched off)."
+      },
+      {
+        "id": "pf2e-visioner",
+        "type": "module",
+        "reason": "Per-observer visibility for the flat checks."
+      },
+      {
+        "id": "pf2e-bard-helper",
+        "type": "module",
+        "reason": "Its compositions get the allies it leaves out."
+      },
+      {
+        "id": "lythara-encounter-builder",
+        "type": "module",
+        "reason": "Its Runner's monster cards are left to it, so nothing is applied twice."
+      }
     ]
   }
 }

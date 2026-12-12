@@ -2,7 +2,7 @@
    while blinded or dazzled; casting while stupefied; a manipulate action while grabbed; an auditory action while deafened; and
    confused's recovery check when the creature takes damage from an attack or spell. Rolled on the active GM's page the moment the
    card posts, on one public card of their own (with the GM's Void), and noted on the card that asked for them. */
-import { ID } from "./effect.mjs";
+import { ID, restoreCopies } from "./effect.mjs";
 import { docSync, later } from "./shared.mjs";
 import { ownedElsewhere, handleCast } from "./buffs.mjs";
 import { afterCardKind, handleAfter } from "./after.mjs";
@@ -141,8 +141,9 @@ async function endConfused(card, actor) {
   const granted = c.flags?.pf2e?.grantedBy || c.grantedBy || c.system?.references?.parent;
   const rows = foundry.utils.deepClone(card.flags[ID].flatCard.rows);
   if (granted) { rows[0].kept = "granted"; await card.update({ [`flags.${ID}.flatCard.rows`]: rows }); return; }
+  const was = c.toObject();   /* code review CM-15 (0.13.6): kept whole, so a Void puts back its duration and source too */
   await actor.decreaseCondition?.("confused", { forceRemove: true });
-  rows[0].removed = true; await card.update({ [`flags.${ID}.flatCard.rows`]: rows });
+  rows[0].removed = true; rows[0].item = was; await card.update({ [`flags.${ID}.flatCard.rows`]: rows });
 }
 
 /** The GM's Void on one check: it no longer counts. A target it kept from a buff gets the buff now; a spell it lost goes ahead (its
@@ -154,7 +155,9 @@ export async function voidFlat(card, i) {
   if (row.kind === "confused") {   /* review 12: a damage card has no buff */
     if (!row.removed) return true;
     const doc = await fromUuid(row.actor).catch(() => null), actor = doc?.actor ?? doc;
-    await actor?.increaseCondition?.("confused");
+    if (!actor || actor.hasCondition?.("confused")) return true;   /* something gave it again meanwhile: nothing to put back */
+    if (row.item) await restoreCopies(actor, [row.item]).catch(e => { console.warn(`${ID} | confused`, e); return actor.increaseCondition?.("confused"); });
+    else await actor.increaseCondition?.("confused");   /* a card from before 0.13.6 */
     return true;
   }
   const source = game.messages.get(fc.source);

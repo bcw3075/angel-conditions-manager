@@ -1,12 +1,13 @@
 /* Conditions Manager: settings, hooks and the API. All automatic work runs on the active GM's page only. */
 import { isActiveGM, later, askHooks, askUndo, askActiveGM } from "./shared.mjs";
 import { guardSettings, guardHooks } from "./guard.mjs";
+import { clockHooks } from "./clock.mjs";
 import { outsideHooks, outsideCheck } from "./outside.mjs";
 import { ID, applyEffect, effectsFrom } from "./effect.mjs";
 import { isCastCard, stampTargets, handleCast, renderLine, ownedElsewhere } from "./buffs.mjs";
 import { flatCardKind, handleFlat, voidFlat, renderFlat, flatToTarget } from "./flat.mjs";
 import { afterCardKind, wantsTargets, handleAfter, renderAfter } from "./after.mjs";
-import { timerHooks, openTimers, openTool, putTimed, timersOf, timerList, switchOffToolbelt } from "./timers.mjs";
+import { timerHooks, openTimers, openTool, putTimed, timersOf, timerList, switchOffToolbelt, putBackToolbelt } from "./timers.mjs";
 import { afflictHooks, renderAfflict, afflict, afflictionsOf, afflictionOf, rollStageSave, handleStageSave, sweep } from "./afflict.mjs";
 import { saveFacts } from "./dclogic.mjs";
 import { turnHooks, reduceStunned, reduceFrightened, handleTurnCard, stunReductionOf } from "./turns.mjs";
@@ -32,6 +33,7 @@ import { triggerHooks, wrapApplyDamage, stampDealt, renderTrigger, abilitiesOf, 
    this module, so the queued jobs read cleaned cards (guard.mjs, shared.mjs) */
 guardHooks();
 askHooks();
+clockHooks();   /* code review CM-13 (0.13.6): the gap between this computer's clock and the server's */
 outsideHooks();   /* code review CM-4, CM-6 (0.13.5): every outside PF2e id and name checked when the world loads */
 
 /* The API's Undo of a card by id (for tests): the same request a GM's click sends (code review CM-2, 0.13.5); a spell save's needs its slot. */
@@ -43,12 +45,13 @@ Hooks.once("init", () => {
   game.settings.register(ID, "afterEffects", { name: "Put after-effects on by themselves", hint: "What an action leaves behind: Treat Wounds and Battle Medicine immunity on the patient (PF2e's own action or PF2e Workbench's macro), Shield Immunity after a Shield Block with the Shield spell (the spell ends), Guidance's hour of immunity, Demoralize's frightened and its 10 minutes of immunity, and Treat Poison's and Treat Disease's bonus to the next save, a buff that lasts one Strike (Weapon Surge) taken off once that Strike is done, and a champion's Smite kept going while the marked enemy takes hostile actions against the champion or an ally each turn. The card says what went on, with an Undo for the GM.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(ID, "dcs", { name: "Remember save DCs, with Retch and new-save buttons", hint: "A condition put on after a save (sickened from a failed Fortitude save, a spell's slowed) keeps that save's DC. Sickened gets a Retch button (a Fortitude save against it: success -1, critical success -2), on its card and at the start of each of the creature's turns; a condition whose source lets it try a new save at the end of its turns gets a Save button then. The GM can set a DC when none is known, and Undo a Retch.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(ID, "buffs", { name: "Put buff spell effects on by themselves", hint: "When a player or the GM casts a spell with no damage, save or attack whose text links one spell effect (Shield, Heroism, Haste, Bless, Courageous Anthem...), put it on its target, the caster, or the allies its emanation catches. The cast card says who got it and has an Undo for the GM. With PF2e Bard Helper, its songs stay its own, and an ally it leaves out only for sharing no language with the bard (an animal companion) gets the song too.", scope: "world", config: true, type: Boolean, default: true });
-  game.settings.register(ID, "replaceToolbelt", { name: "Switch off PF2e Toolbelt's Condition Manager", hint: "This module's timed-condition tool (the hourglass on the token HUD and the Timers list in the token controls) replaces it, so the two never both answer one condition. While on, Toolbelt's Condition Manager is switched off for every user each time the world loads.", scope: "world", config: true, type: Boolean, default: true });
+  game.settings.register(ID, "replaceToolbelt", { name: "Switch off PF2e Toolbelt's Condition Manager", hint: "This module's timed-condition tool (the hourglass on the token HUD and the Timers list in the token controls) replaces it, so the two never both answer one condition. While on, Toolbelt's Condition Manager is switched off for every user each time the world loads; turning this off puts it back on for each user it was switched off for.", scope: "world", config: true, type: Boolean, default: true, onChange: v => { if (!v) putBackToolbelt().catch(e => console.error(`${ID} | Toolbelt`, e)); } });
   game.settings.register(ID, "afflictions", { name: "Run poisons and diseases by themselves", hint: "A failed save against a poison or disease (its text's Saving Throw, Onset, Maximum Duration and Stages) puts it on as an affliction: each stage's conditions go on and its damage is applied, and when a stage's time is up (the world clock, or the creature's own turns in an encounter) the creature saves again: a creature a player owns gets a Save button, any other is rolled for it. The cards have an Undo for the GM.", scope: "world", config: true, type: Boolean, default: true });
   const sync = () => { syncWorkbench().catch(e => console.error(`${ID} | Workbench`, e)); };
   game.settings.register(ID, "turns", { name: "Run frightened, stunned and persistent damage at turn start and end", hint: "Stunned lowers the actions a creature regains at the start of its turn (and a card says how many); frightened goes down at the end of each of its turns (by 2 with Dwarven Doughtiness or Calm and Centered, never below PF2e Workbench's Minimum Frightened); the persistent damage PF2e rolls at a turn's end is applied and its recovery flat check rolled, and fast healing and regeneration are applied. For every creature, the Encounter Runner's monsters included.", scope: "world", config: true, type: Boolean, default: true, onChange: sync });
   game.settings.register(ID, "dying", { name: "Run dying, death at 0 HP, wounded and unconscious by the rules", hint: "Any other creature (a monster or NPC) reduced to 0 HP dies (undead and constructs are destroyed), or is knocked out unconscious by nonlethal damage; its card has the GM's Undo and “Knocked out instead”, which gives a significant creature the dying rules from then on. Damage that leaves an unconscious creature above 0 HP, or healing, wakes it. A character reduced to 0 HP is knocked out: dying 1 (2 on a critical hit or its own critical failure) plus its wounded value, or unconscious when the damage was nonlethal; it drops what it holds and its initiative moves to just before whoever dropped it. Damage while dying raises it; a recovery check at the start of each of its turns (a button for the player, rolled for the GM's characters) moves it; dying 4 less doomed is death. Back up at 1 HP or more ends dying and unconscious, losing dying gives wounded, and Treat Wounds ends wounded. Orc Ferocity, Numb to Death and Bounce Back are used once a day. Each change gets a card with the GM's Undo.", scope: "world", config: true, type: Boolean, default: true, onChange: sync });
   game.settings.register(ID, "replaceWorkbench", { name: "Take over PF2e Workbench's condition automation", hint: "While on, PF2e Workbench's settings for what this module does (stunned, frightened, persistent damage and healing, dying, wounded and unconscious) are switched off each time the world loads, in every browser, so the two never both act; the rest of Workbench is untouched. Turning this off (or one of this module's parts) puts Workbench's settings back as they were: do that before switching this module off or removing it, or nobody does those jobs.", scope: "world", config: true, type: Boolean, default: true, onChange: sync });
+  game.settings.register(ID, "toolbeltWas", { scope: "world", config: false, type: Object, default: {} });   /* code review CMS-6 (0.13.6) */
   game.settings.register(ID, "workbenchWas", { scope: "world", config: false, type: Object, default: {} });
   game.settings.register(ID, "workbenchWasClient", { scope: "client", config: false, type: Object, default: {} });
   game.settings.register(ID, "maneuvers", { name: "Run basic actions' results and fascinated", hint: "For the party's and the GM's own checks: Grapple grabs or restrains the target until the end of the grappler's next turn (or until it moves, or the target Escapes), and a failed one lets go; Trip knocks prone (a critical success also deals 1d6 bludgeoning, a critical failure knocks the tripper prone); a Shove's critical failure knocks the shover prone; Disarm weakens the grasp on the target's weapon or drops it, and a critical failure leaves the disarmer off-guard; Feint makes the target off-guard to the feinter's melee attacks (or the feinter to the target's); a successful Escape ends the grip. Fascinated ends on a hostile action against the creature or its allies, for every creature. Each card says what happened, with the GM's Undo; a critically failed Grapple gives the GM the target's choice.", scope: "world", config: true, type: Boolean, default: true });
@@ -115,7 +118,7 @@ Hooks.once("ready", () => {
   wrapApplyDamage();   /* 0.12.0: every page, since damage is applied where it is clicked */
   if (isActiveGM() && game.settings.get(ID, "replaceToolbelt")) switchOffToolbelt().catch(e => console.error(`${ID} | Toolbelt`, e));
   syncWorkbench().catch(e => console.error(`${ID} | Workbench`, e));
-  game.modules.get(ID).api = {
+  const all = {
     /** The flag another module puts on its cards so this one leaves them alone: message.updateSource({ [api.HANDLED]: true }). */
     HANDLED: `flags.${ID}.handled`,
     /** Every PF2e id and name the module leans on, looked up again (0.13.5): { checked, missing: [{ id, feature, what }] }. */
@@ -248,4 +251,12 @@ Hooks.once("ready", () => {
     undoHelp: async id => undoById(id, "help"),
     undoTrigger: async id => undoById(id, "trigger"),
   };
+  /* Code review CMS-5 (0.13.6): the API is two parts. At the top, what other modules and macros may rely on (the Encounter Builder
+     uses HANDLED, stunReductionOf, dcsOf, handOvers, retch, holdersOf and grip); kept stable. Under `api.test`, every entry, the
+     test helpers included, with no promise they stay. The GM checks inside the entries are a convenience on the caller's own page,
+     not a security boundary: Foundry refuses a player's writes (docs/DEVELOPING.md). */
+  const STABLE = ["HANDLED", "outsideCheck", "stunReductionOf", "dyingOf", "usesDying", "handOvers", "holdersOf", "grip", "dcsOf", "setDC", "retch",
+    "timers", "timerList", "timersOf", "openTool", "putTimed", "flatCheck", "afflict", "afflictionsOf", "applyEffect", "effectsFrom", "ownedElsewhere",
+    "holdsOf", "holdLines", "runningOf", "damageAbilitiesOf"];
+  game.modules.get(ID).api = { ...Object.fromEntries(STABLE.filter(k => k in all).map(k => [k, all[k]])), test: all };
 });

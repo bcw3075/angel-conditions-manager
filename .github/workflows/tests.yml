@@ -1,0 +1,19 @@
+# Code review CM-16 (0.13.6): the unit tests on every push and pull request, not only when someone runs the gate.
+name: tests
+on: [push, pull_request]
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tools/test/unit.mjs
+      - name: doccheck (the build tools' doc check, when their repo can be read)
+        run: |
+          if git clone --depth 1 https://github.com/bcw3075/foundry-mod-tools.git ../foundry-mod-tools; then
+            python3 ../foundry-mod-tools/doccheck.py
+          else
+            echo "foundry-mod-tools could not be cloned: doccheck skipped"
+          fi

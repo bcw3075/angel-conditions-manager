@@ -305,7 +305,7 @@ export async function onToolbeltSaves(message) {
   for (const [variant, sv] of Object.entries(th.saveVariants)) {
     for (const [tokenId, s] of Object.entries(sv?.saves ?? {})) {
       const key = `${message.id}:${variant}:${tokenId}`, mark = `${key}:${s.value}:${s.success}`;
-      if (seen.has(mark)) continue; seen.add(mark);
+      if (seen.has(mark)) continue; seen.add(mark); if (seen.size > 2000) seen.delete(seen.values().next().value);   /* code review CM-15 (0.13.6): bounded */
       const uuid = (th.targets ?? []).find(u => u.endsWith(`.Token.${tokenId}`));
       const tok = uuid ? await fromUuid(uuid).catch(() => null) : canvas?.scene?.tokens.get(tokenId);
       if (!tok?.actor) continue;

@@ -213,13 +213,29 @@ const refresh = foundry.utils.debounce(() => { if (app?.rendered) app.render(); 
     drop). Active GM only; once per load, while the setting asks for it. */
 export async function switchOffToolbelt() {
   if (!isActiveGM() || !game.modules.get(TOOLBELT)?.active) return 0;
-  let n = 0;
+  let n = 0; const was = { ...(game.settings.get(ID, "toolbeltWas") ?? {}) };
   for (const s of game.settings.storage.get("user")?.contents ?? [...(game.settings.storage.get("user") ?? [])]) {
     if (s?.key !== TB_KEY) continue;
     let v = s.value; try { if (typeof v === "string") v = JSON.parse(v); } catch { /* keep */ }
-    if (v === true) { await s.update({ value: "false" }); n++; }
+    if (v === true) { await s.update({ value: "false" }); if (s.user) was[s.user] = true; n++; }
   }
-  if (n) console.log(`${ID} | switched PF2e Toolbelt's Condition Manager off for ${n} user(s)`);
+  if (n) { await game.settings.set(ID, "toolbeltWas", was); console.log(`${ID} | switched PF2e Toolbelt's Condition Manager off for ${n} user(s)`); }
+  return n;
+}
+
+/** Code review CMS-6 (0.13.6): the setting switched off again puts back each user's Toolbelt Condition Manager this module switched off
+    (remembered in the world setting `toolbeltWas`, as Workbench's are), unless the user has set it since. Active GM only. */
+export async function putBackToolbelt() {
+  if (!isActiveGM()) return 0;
+  const was = { ...(game.settings.get(ID, "toolbeltWas") ?? {}) }; if (!Object.keys(was).length) return 0;
+  let n = 0;
+  if (game.modules.get(TOOLBELT)?.active) for (const s of game.settings.storage.get("user")?.contents ?? [...(game.settings.storage.get("user") ?? [])]) {
+    if (s?.key !== TB_KEY || !was[s.user]) continue;
+    let v = s.value; try { if (typeof v === "string") v = JSON.parse(v); } catch { /* keep */ }
+    if (v === false) { await s.update({ value: "true" }); n++; }
+  }
+  await game.settings.set(ID, "toolbeltWas", {});
+  if (n) console.log(`${ID} | put PF2e Toolbelt's Condition Manager back on for ${n} user(s)`);
   return n;
 }
 

@@ -1,5 +1,6 @@
 /* Putting a spell effect on a creature, once: the module's shared helper (offered to other modules as api.applyEffect). */
 import { ownedItemChoices, understands } from "./logic.mjs";
+import { ageOf } from "./clock.mjs";
 export const ID = "angel-conditions-manager";
 /** Is a token's name hidden from players? PF2e's playersCanSeeName is false for every NPC token unless its "tokens determine NPC name
     visibility" rule is on (traps; found live in 0.9.0 and 0.12.0's test builds), so the rule is read first: with it off, players see
@@ -51,7 +52,6 @@ export async function restoreCopies(actor, docs, options = {}) {
 }
 
 /** How long ago (ms) a document was made, from its stats; Infinity when unknown. */
-const ageOf = doc => { const t = doc?._stats?.createdTime; return Number.isFinite(t) ? Date.now() - t : Infinity; };
 
 /** Put a spell effect on a creature. opts: { caster (the casting actor), token (its token document), spell (the spell item),
     rank (the cast rank: the effect's level), self (the creature is the caster), cast (the cast card's id) }.

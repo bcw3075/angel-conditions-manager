@@ -8,9 +8,9 @@ import { ownedElsewhere } from "./buffs.mjs";
 import { treatWoundsEnds, putWoundedBack } from "./dying.mjs";
 import { FX, afterKind, shieldBlocked, medicineDuration, demoralizeFrightened, treatBonus, frightenedImmunity, degreeOf, afterWords } from "./afterlogic.mjs";
 import { REROLL_WITHIN } from "./commonlogic.mjs";
+import { ageOf } from "./clock.mjs";
 
 const sourceOf = e => e?._stats?.compendiumSource ?? e?.flags?.core?.sourceId ?? e?.sourceId ?? null;
-const ageOf = doc => { const t = doc?._stats?.createdTime; return Number.isFinite(t) ? Date.now() - t : Infinity; };
 /* feats and class features (PF2e keeps both as items of type feat) */
 const slugsOf = actor => (actor?.itemTypes?.feat ?? []).map(i => i.slug).filter(Boolean);
 const tokenOf = (message, actor) => message.token ?? actor?.getActiveTokens?.(false, true)?.[0] ?? null;
@@ -35,7 +35,7 @@ function isBattleMedicine(message, healer) {
   for (let i = end - 1; i >= Math.max(0, end - 30); i--) {
     const m = all[i];
     if (m.speaker?.actor !== healer.id || m.flags?.[ID]?.flatCard) continue;
-    if (Date.now() - (m.timestamp ?? 0) > 120000) break;
+    if (ageOf(m) > 120000) break;   /* code review CM-13: the server's clock on both sides */
     if (m.flags?.pf2e?.origin?.type === "feat" && /\.Item\./.test(m.flags.pf2e.origin.uuid ?? "") && (m.flags.pf2e.origin.rollOptions ?? []).includes("origin:item:slug:battle-medicine")) return true;
     break;
   }
