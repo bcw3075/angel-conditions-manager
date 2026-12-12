@@ -45,7 +45,7 @@ Rhea asked for an in-depth code review of every current project: "look for bugs,
 
 ### CM-2 (Medium): Undo and "ask the GM" are done three ways
 
-- **Status:** open.
+- **Status:** fixed in 0.13.5 (one request route: `askActiveGM` with flag `ask`, answered by the active GM only after its own delete; one Undo: `undoOnce` and `askUndo` in `shared.mjs`, every card's Undo through it; old 0.13.4 requests hidden and deleted at load). Checked live in PF2 Test: an Undo from a second GM page and a double click done once (record `docs/changes/0.13.5.md`).
 - **Where:**
   - Routed to the active GM's page: `dying.mjs:490`, `:503-511`, `:535-538`; `maneuvers.mjs:400-417`; `counteract.mjs:429`; `spellend.mjs:233`; `triggers.mjs:282-285`, `:312`.
   - Queued on whichever GM page clicked: `lowering.mjs:368`, `helps.mjs:219` and `:242`, `relief.mjs:180`, `smite.mjs:154`.
@@ -68,7 +68,7 @@ Rhea asked for an in-depth code review of every current project: "look for bugs,
 
 ### CM-4 (Medium): hard-coded PF2e ids with no startup check
 
-- **Status:** open.
+- **Status:** fixed in 0.13.5 (`outsidelogic.mjs` lists the 17 outside names, `outsideCheck()` reports any missing at load to the GM; unit-tested, and all 17 found live in PF2 Test).
 - **Where:** `scripts/afterlogic.mjs:5-11` (`FX`, seven compendium uuids), `scripts/maneuvers.mjs:13` (`DISARM`, and the ChoiceSet shape it expects near `:183`), `scripts/smitelogic.mjs:6` and `:35-36`, `scripts/spellendlogic.mjs:7-8` (`SUSTAIN_ID`, `DISMISS_ID`), `scripts/onestrikelogic.mjs:6` (a slug). `scripts/after.mjs:116-117` returns quietly when the Shield effect is not found.
 - **What is wrong:** when PF2e renames or replaces one of these items, the feature that uses it stops with no message. Nothing checks them when the world loads.
 - **Checked:** read and a grep for `Compendium.pf2e` (11 ids in three files). Whether each id resolves in the current PF2e release was not checked (no Foundry was touched).
@@ -86,7 +86,7 @@ Rhea asked for an in-depth code review of every current project: "look for bugs,
 
 ### CM-6 (Medium, unverified live): three reliances on PF2e internals
 
-- **Status:** open.
+- **Status:** fixed in 0.13.5 (the damage roll class and the damage-card match are one shared helper each, and both are in the startup check; a missing class warns once and the feature steps aside).
 - **Where and what:**
   1. `scripts/dying.mjs:521`: `if ("finePowder" in options) return;` is how the `updateActor` hook tells PF2e's own `applyDamage` from any other HP edit. It is an internal update option. If PF2e renames it, both the HP path and the damage card path run for one blow.
   2. `CONFIG.Dice.rolls.find(r => r.name === "DamageRoll")` in four files (`afflict.mjs:86`, `maneuvers.mjs:159`, `helps.mjs:88`, `triggers.mjs:26`). `triggers.mjs:238` calls `DamageRollClass().fromData(...)` outside any `try`, so a missing class throws inside the queue (and CM-3 hides it).
@@ -110,7 +110,7 @@ Rhea asked for an in-depth code review of every current project: "look for bugs,
 
 ### CM-8 (Low): copied helpers
 
-- **Status:** open; started in 0.13.4 (`nameHidden` and `escHTML` in `effect.mjs`; the `nameRule` copies gone); the rest is the next release.
+- **Status:** fixed in 0.13.5 (`shared.mjs`: the active-GM check, escaping, token lookup, uuid read, button, queue, request and Undo helpers; `commonlogic.mjs` for the shared constants and word helpers; the copies deleted).
 - **Where:** `isActiveGM` is defined in 17 files. `esc` is defined in 7 with two behaviours: a regex version (`afflict.mjs:17`, `helps.mjs:21`, `lowering.mjs:20`, `triggers.mjs:25`, `timers.mjs:11`) and `foundry.utils.escapeHTML?.(s) ?? s` (`smite.mjs:17`, `spellend.mjs:15`, and inline at `dying.mjs:201`, `:377`, `dcs.mjs:119`, `turns.mjs:86`, `maneuvers.mjs:50`). Also copied: `nameRule` (5), `tokenOf` in several shapes, `button`, `MAGIC` (`lowering.mjs:24`, `counteract.mjs:20`), `REROLL_WITHIN`, `cap`, `num`, and the per-file `let later` with its `useXQueue(later)`. `VALUED` in `spellsavelogic.mjs` and in `sourcelogic.mjs` are different lists under one name.
 - **Checked:** greps.
 - **Why it matters:** a fix to one copy does not reach the others (CM-1 is this, grown up).
@@ -125,7 +125,7 @@ Rhea asked for an in-depth code review of every current project: "look for bugs,
 
 ### CM-10 (Low): sweeps look at different sets of actors
 
-- **Status:** open.
+- **Status:** fixed in 0.13.5 (`actorsAround()` in `shared.mjs`: world creatures, every scene's tokens and every fight's combatants; afflictions, counteract and spell ending use it; the basic actions keep their own set on purpose, said in maneuvers.md).
 - **Where:** world actors plus the scene the GM is viewing (`afflict.mjs:282-287`, `maneuvers.mjs:246-251`; `docs/features/afflictions.md:33` says so); every scene (`counteract.mjs:381-386`); the combat plus the viewed or active scene (`counteract.mjs:387-392`, `spellend.mjs:22-29`); others in `timers.mjs:95`, `smite.mjs:44`, `after.mjs:181`.
 - **What is wrong:** an unlinked token on a scene the GM is not viewing is swept by some features and missed by others.
 - **Checked:** read. Not seen live.
@@ -156,7 +156,7 @@ Rhea asked for an in-depth code review of every current project: "look for bugs,
 
 ### CM-14 (Low, unverified): `fromUuidSync` without `{ strict: false }`
 
-- **Status:** open.
+- **Status:** fixed in 0.13.5 (`docSync` reads every uuid with `strict: false` inside a try).
 - **Where:** about 20 calls, among them `afflict.mjs:114`, `:363`, `:465`, `bardgaps.mjs:155`, `dcs.mjs:384`, `flat.mjs:191`, `dying.mjs:496`, `sources.mjs:107`, `:113`, `triggers.mjs:262`, `:307`, `smite.mjs:25`, `:127`, `spellend.mjs:25`, `:197`, `:200`, `turns.mjs:152`. Other calls in the same files pass `{ strict: false }`.
 - **What is wrong:** in Foundry, `fromUuidSync` can throw for a uuid that points into a compendium that is not loaded. Whether any of these can ever receive such a uuid was not traced.
 - **Suggested fix:** one `docSync(uuid)` helper in the shared file that always passes `{ strict: false }` and returns null on a throw.

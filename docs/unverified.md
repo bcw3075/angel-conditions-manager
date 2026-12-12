@@ -24,3 +24,4 @@ The gate counts the open ones; above the limit in `.modtools.json` a release mus
 - (u-17) [0.13.4] open: Card data a player's page may not write is taken off by the GM pages (0.13.4): seen only in the test build, not in a real game
 - (u-18) [0.13.5] open: The guard's record (gmWrote) grows with the chat; watch its size in a long campaign (pruned on card delete and at load)
 - (u-19) [0.13.5] open: A GM page reloaded in the instant after a GM write may not have saved that card's fingerprint; at the next load the card's module data would be taken off
+- (u-20) [0.13.5] open: 0.13.5's Undo buttons on cards other than buffs and dying (stun, afflictions, DCs, lowering, relief, smite, counteract, spell ending, maneuvers, triggers, help, after-effects, Bard Helper gaps, one Strike, spell saves) were not clicked live; they share one Undo path proved live on buffs and dying, and an eslint no-undef pass found no missing name
