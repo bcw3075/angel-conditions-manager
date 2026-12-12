@@ -13,9 +13,9 @@ import { addHolds, dropHolds, runningOf } from "./sources.mjs";
 import { spellEndsOn } from "./spellend.mjs";
 import { readInteract } from "./helplogic.mjs";
 import { helpsOn } from "./helps.mjs";
+import { REROLL_WITHIN } from "./commonlogic.mjs";
 
 const EB = "lythara-encounter-builder";
-const REROLL_WITHIN = 300000;
 export const spellSavesOn = () => { try { return game.settings.get(ID, "spellSaves"); } catch { return false; } };
 const runnerPlays = token => { if (!game.modules.get(EB)?.active) return false; try { return (token?.document ?? token)?.getFlag?.(EB, "run") === true; } catch { return false; } };
 const localized = html => String(html ?? "").replace(/@Localize\[([^\]]+)\]/g, (m, k) => game.i18n.localize(k));

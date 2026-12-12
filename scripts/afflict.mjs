@@ -4,17 +4,16 @@
    active GM's page. A Strike that hits with a poison (its attack effects) asks for the first save the same way. All automatic work
    on the active GM's page. (PF2e 8.7.0's own affliction item throws in a release build.) */
 import { ID, restoreCopies, handedOver } from "./effect.mjs";
-import { askUndo, docSync, esc, isActiveGM, later, tokenOf, undoFor, undoOnce } from "./shared.mjs";
+import { actorsAround, askUndo, damageCardAfter, damageRollClass, docSync, esc, isActiveGM, later, tokenOf, undoFor, undoOnce } from "./shared.mjs";
 import { parseAffliction, isAfflictionItem, initialStage, exposeAgain, stageAfterSave, afflictWords, nextDue, secondsOf, stageWords } from "./afflictlogic.mjs";
+import { REROLL_WITHIN, cap } from "./commonlogic.mjs";
 
 
 export const afflictOn = () => { try { return game.settings.get(ID, "afflictions"); } catch { return false; } };
 const now = () => game.time.worldTime;
 const Forced = v => new foundry.data.operators.ForcedReplacement(v);
 const slugOf = s => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-const cap = s => String(s ?? "").charAt(0).toUpperCase() + String(s ?? "").slice(1);
 const TRAITS = ["poison", "disease", "curse", "virulent", "inhaled", "ingested", "injury", "contact"];
-const REROLL_WITHIN = 300000;   /* a PF2e reroll is a new card: the exposure it replaces is the latest from the same source within 5 minutes */
 
 /** The affliction kept on an effect, or null. */
 export const afflictionOf = item => item?.type === "effect" ? item.flags?.[ID]?.affliction ?? null : null;
@@ -79,14 +78,14 @@ async function stageDamage(actor, aff) {
   if (!s?.damage?.length) return { words: "", undo };
   const plain = s.damage.filter(d => !d.persistent), out = [];
   if (plain.length) {
-    const DamageRoll = CONFIG.Dice.rolls.find(r => r.name === "DamageRoll");
+    const DamageRoll = damageRollClass() ?? Roll;   /* code review CM-6 (0.13.5): warned once when PF2e no longer has it */
     const f = plain.length > 1 ? `{${plain.map(d => `${d.formula}[${d.type}]`).join(",")}}` : `${plain[0].formula}[${plain[0].type}]`;
     const roll = await new DamageRoll(f).evaluate();
     const token = tokenOf(actor), doc = token?.document ?? token, what = `${roll.total} ${plain.map(d => d.type).join(" and ")} damage (${roll.formula})`;
     if (doc) {
       const before = new Set(game.messages.contents.slice(-20).map(m => m.id));
       await actor.applyDamage({ damage: roll, token: doc, rollOptions: new Set([...aff.traits.map(t => `item:trait:${t}`), ...aff.traits]), breakdown: [`${aff.source}, stage ${aff.stage}: ${roll.formula}`] });
-      const card = game.messages.contents.slice(-5).reverse().find(m => !before.has(m.id) && m.flags?.pf2e?.context?.type === "damage-taken" && m.flags?.pf2e?.appliedDamage?.uuid === actor.uuid);
+      const card = damageCardAfter(before, actor);
       if (card) undo.cards.push(card.id);
       /* PF2e posts the damage-taken card to everyone: a creature no player owns keeps its affliction's damage to the GMs */
       if (card && aff.hidden && !card.whisper?.length) await card.update({ whisper: game.users.filter(u => u.isGM).map(u => u.id) });
@@ -274,13 +273,8 @@ async function checkOne(actor, effect) {
   }
 }
 
-/** Every afflicted creature the GM's page knows: the world's creatures and the viewed scene's unlinked tokens. */
-function afflicted() {
-  const out = new Map();
-  for (const a of game.actors ?? []) if (afflictionsOf(a).length) out.set(a.uuid, a);
-  for (const t of canvas?.scene?.tokens ?? []) if (t.actor && !t.actorLink && afflictionsOf(t.actor).length) out.set(t.actor.uuid, t.actor);
-  return [...out.values()];
-}
+/** Every afflicted creature: the world's creatures and every scene's unlinked tokens (code review CM-10, 0.13.5: shared.mjs's one set). */
+const afflicted = () => actorsAround().map(x => x.actor).filter(a => afflictionsOf(a).length);
 /** Check every affliction against the clock (active GM). */
 export async function sweep() {
   if (!isActiveGM() || !afflictOn()) return;

@@ -2,16 +2,14 @@
    (a floor it can't go below, a lock that stops it being lowered or removed, a hold that stops its own decline), read from a source's
    text; whether each hold still stands; and how a lowering or an ending falls on every copy of a condition. */
 import { plainText } from "./dclogic.mjs";
+import { VALUED, capSlug, num } from "./commonlogic.mjs";
 
 /** The conditions a hold can name (PF2e's, by slug). */
 export const HOLD_CONDITIONS = ["blinded", "clumsy", "confused", "controlled", "dazzled", "deafened", "doomed", "drained", "encumbered", "enfeebled",
   "fascinated", "fatigued", "fleeing", "frightened", "grabbed", "immobilized", "off-guard", "paralyzed", "prone", "restrained", "sickened",
   "slowed", "stunned", "stupefied", "wounded"];
-const VALUED = new Set(["clumsy", "doomed", "drained", "enfeebled", "frightened", "sickened", "slowed", "stunned", "stupefied", "wounded"]);
 export const isValued = slug => VALUED.has(slug);
 
-const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, ten: 10, twelve: 12, a: 1, an: 1 };
-const num = w => /^\d+$/.test(w) ? Number(w) : NUM[String(w).toLowerCase()] ?? null;
 const SECONDS = { round: 6, minute: 60, hour: 3600, day: 86400, week: 604800, month: 2592000 };
 const condAlt = HOLD_CONDITIONS.map(s => s.replace(/-/g, "[- ]")).join("|");
 const slugOf = w => String(w ?? "").toLowerCase().replace(/\s+/g, "-");
@@ -136,7 +134,7 @@ export function holdWords(h) {
     persistent: `while taking persistent ${x.type ? `${x.type} ` : ""}damage`, affliction: "while the affliction lasts", item: "while the item is kept", condition: `while ${x.slug}`, effect: "while its effect lasts", gm: "" })[x.k] ?? "").filter(Boolean);
   return `${cap(h.slug)} ${what}${h.source ? ` (${h.source}${tie.length ? `, ${tie.join(", ")}` : ""})` : tie.length ? ` (${tie.join(", ")})` : ""}`;
 }
-const cap = s => String(s ?? "").charAt(0).toUpperCase() + String(s ?? "").slice(1).replace(/-/g, " ");
+const cap = capSlug;
 
 /** The world time a turn end is judged at (0.13.3). now: the clock as the hook runs; closed: the turn was the last of its round (the
     clock has already moved on by the fight's own advance); delta: core's getTimeDelta for that step, else rounds × roundTime. */

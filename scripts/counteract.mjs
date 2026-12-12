@@ -6,16 +6,16 @@
    suppresses it until the caster's next turn (Sound Body, Clear Mind, Sure Footing). The GM has an Undo. Automatic work runs on the
    active GM's page. */
 import { ID, restoreCopies, nameHidden } from "./effect.mjs";
-import { askActiveGM, button as cardButton, askUndo, docSync, isActiveGM, later, onAsk, tokenOf, undoFor, undoOnce } from "./shared.mjs";
+import { actorsAround, askActiveGM, askUndo, button as cardButton, docSync, isActiveGM, later, onAsk, tokenOf, undoFor, undoOnce } from "./shared.mjs";
 import { isCastCard, ownedElsewhere } from "./buffs.mjs";
 import { readCounteract, myRank, theirRank, reaches, outcomeFor, counterWords, nameOf } from "./counteractlogic.mjs";
 import { copiesOf, lowerCondition, restoreLowered } from "./sources.mjs";
 import { asRaw } from "./lowering.mjs";
 import { RELIEF } from "./relieflogic.mjs";
+import { MAGIC } from "./commonlogic.mjs";
 
 export const counterOn = () => { try { return game.settings.get(ID, "counteract"); } catch { return false; } };
 const RAW = { [ID]: { raw: true } };
-const MAGIC = new Set(["magical", "arcane", "divine", "occult", "primal"]);
 const sync = u => { try { return u ? docSync(u) : null; } catch { return null; } };
 const actorOf = d => d?.actor ?? (d?.documentName === "Actor" ? d : null);
 const slugOf = item => item?.slug ?? item?.system?.slug ?? String(item?.name ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-");
@@ -364,23 +364,14 @@ export async function gmEnd(message, i) {
 /** At the start of a turn: the suppressions waiting for this combatant come back; at a fight's end, all of that fight's. */
 async function onTurnStart(combatant) {
   const combat = combatant?.parent ?? combatant?.combat; if (!combat) return;
-  for (const actor of actorsAround(combat)) for (const s of actor.flags?.[ID]?.suppressed ?? []) if (s.combat === combat.id && s.who === combatant.id) await liftSuppression(actor, s.id);
+  for (const { actor } of actorsAround()) for (const s of actor.flags?.[ID]?.suppressed ?? []) if (s.combat === combat.id && s.who === combatant.id) await liftSuppression(actor, s.id);
 }
 async function onCombatEnd(combat) {
-  for (const actor of actorsAround(combat)) for (const s of actor.flags?.[ID]?.suppressed ?? []) if (s.combat === combat.id) await liftSuppression(actor, s.id);
+  for (const { actor } of actorsAround()) for (const s of actor.flags?.[ID]?.suppressed ?? []) if (s.combat === combat.id) await liftSuppression(actor, s.id);
 }
 /** On load: a suppression whose fight is gone comes back (review A12: the fight was deleted while no GM was on, or the creature moved scene). */
 async function sweepSuppressed() {
-  const seen = new Map();
-  for (const a of game.actors ?? []) seen.set(a.uuid, a);
-  for (const sc of game.scenes ?? []) for (const t of sc.tokens ?? []) if (t.actor) seen.set(t.actor.uuid, t.actor);
-  for (const a of seen.values()) for (const s of a.flags?.[ID]?.suppressed ?? []) if (!game.combats?.get(s.combat)?.started) await liftSuppression(a, s.id);
-}
-function actorsAround(combat) {
-  const out = new Map();
-  for (const c of combat?.combatants ?? []) if (c.actor) out.set(c.actor.uuid, c.actor);
-  for (const t of combat?.scene?.tokens ?? canvas?.scene?.tokens ?? []) if (t.actor) out.set(t.actor.uuid, t.actor);
-  return [...out.values()];
+  for (const { actor: a } of actorsAround()) for (const s of a.flags?.[ID]?.suppressed ?? []) if (!game.combats?.get(s.combat)?.started) await liftSuppression(a, s.id);
 }
 
 /* ---------- picks from players, rendering, hooks ---------- */

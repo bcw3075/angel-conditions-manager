@@ -12,11 +12,11 @@ import { readOnGain, readWouldGain, readTurnAura, readUse, lowerWords } from "./
 import { readHolds, sentences } from "./sourcelogic.mjs";
 import { lowerCondition, turnEndTime, restoreLowered, addHolds, dropHolds, runningOf, recordRunning, copiesOf } from "./sources.mjs";
 import { counteracts } from "./counteract.mjs";
+import { MAGIC } from "./commonlogic.mjs";
 
 export const loweringOn = () => { try { return game.settings.get(ID, "lowering"); } catch { return false; } };
 const isDead = actor => !!actor?.isDead || (actor?.hitPoints?.value === 0 && actor?.hasCondition?.("dead"));
 const enemyOf = (a, b) => typeof a?.isEnemyOf === "function" ? a.isEnemyOf(b) : !a?.isAllyOf?.(b) && a !== b;
-const MAGIC = new Set(["magical", "arcane", "divine", "occult", "primal"]);
 
 /* ---------- a creature's own texts ---------- */
 

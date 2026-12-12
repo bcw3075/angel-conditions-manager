@@ -3,11 +3,11 @@
    enfeebled or stupefied by 2, or two of them by 1 each; lessen one toxin by a stage (not below stage 1). Heightened (4th): drained
    joins the list, a toxin goes down two stages, and a third option reduces doomed by 1. A creature benefits from one restoration a
    day, and from only one restoration on a given toxin exposure. */
+import { cap } from "./commonlogic.mjs";
 
 export const RESTORE_LIST = ["clumsy", "enfeebled", "stupefied"];
 export const DAY = 86400;
 
-const cap = s => String(s ?? "").charAt(0).toUpperCase() + String(s ?? "").slice(1);
 
 /** The choices Restoration offers on this target. conds: { slug: value } (only conditions it can lower: not given by an effect);
     toxins: [{ id, name, stage, restored }]; doomed: its value. Each answer: { key, label, reduce: [{ slug, by }], toxin?: { id, name, by } }. */

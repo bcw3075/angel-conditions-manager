@@ -7,11 +7,11 @@ import { askUndo, button, undoFor, undoOnce } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { treatWoundsEnds, putWoundedBack } from "./dying.mjs";
 import { FX, afterKind, shieldBlocked, medicineDuration, demoralizeFrightened, treatBonus, frightenedImmunity, degreeOf, afterWords } from "./afterlogic.mjs";
+import { REROLL_WITHIN } from "./commonlogic.mjs";
 
 const sourceOf = e => e?._stats?.compendiumSource ?? e?.flags?.core?.sourceId ?? e?.sourceId ?? null;
 const ageOf = doc => { const t = doc?._stats?.createdTime; return Number.isFinite(t) ? Date.now() - t : Infinity; };
 /* feats and class features (PF2e keeps both as items of type feat) */
-const REROLL_WITHIN = 300000;   /* a hero point's reroll replaces the roller's latest after-effect of its kind within 5 minutes (0.6.1) */
 const slugsOf = actor => (actor?.itemTypes?.feat ?? []).map(i => i.slug).filter(Boolean);
 const tokenOf = (message, actor) => message.token ?? actor?.getActiveTokens?.(false, true)?.[0] ?? null;
 

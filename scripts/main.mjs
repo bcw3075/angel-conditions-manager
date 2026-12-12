@@ -1,6 +1,7 @@
 /* Conditions Manager: settings, hooks and the API. All automatic work runs on the active GM's page only. */
 import { isActiveGM, later, askHooks, askUndo, askActiveGM } from "./shared.mjs";
 import { guardSettings, guardHooks } from "./guard.mjs";
+import { outsideHooks, outsideCheck } from "./outside.mjs";
 import { ID, applyEffect, effectsFrom } from "./effect.mjs";
 import { isCastCard, stampTargets, handleCast, undo, renderLine, ownedElsewhere } from "./buffs.mjs";
 import { flatCardKind, handleFlat, voidFlat, renderFlat, flatToTarget } from "./flat.mjs";
@@ -31,6 +32,7 @@ import { triggerHooks, wrapApplyDamage, stampDealt, renderTrigger, abilitiesOf, 
    this module, so the queued jobs read cleaned cards (guard.mjs, shared.mjs) */
 guardHooks();
 askHooks();
+outsideHooks();   /* code review CM-4, CM-6 (0.13.5): every outside PF2e id and name checked when the world loads */
 
 /* The API's Undo of a card by id (for tests): the same request a GM's click sends (code review CM-2, 0.13.5); a spell save's needs its slot. */
 const undoById = (id, key, data = {}) => { const m = game.messages.get(id); return m && game.user.isGM ? askUndo(m, key, data) : null; };
@@ -116,6 +118,8 @@ Hooks.once("ready", () => {
   game.modules.get(ID).api = {
     /** The flag another module puts on its cards so this one leaves them alone: message.updateSource({ [api.HANDLED]: true }). */
     HANDLED: `flags.${ID}.handled`,
+    /** Every PF2e id and name the module leans on, looked up again (0.13.5): { checked, missing: [{ id, feature, what }] }. */
+    outsideCheck: async () => game.user.isGM ? outsideCheck({ quiet: true }) : null,
     /** The actions stunned took from a creature at the start of its turn this round (0.7.0): stunReductionOf(actor, combat = game.combat). */
     stunReductionOf,
     /** Turn start and end by hand (for tests): stunned on a combatant, frightened on a combatant, a persistent damage or healing card by

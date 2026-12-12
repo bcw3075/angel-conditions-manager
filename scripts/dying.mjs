@@ -7,10 +7,10 @@
 import { ID, nameHidden } from "./effect.mjs";
 import { askActiveGM, button as cardButton, askUndo, docSync, esc, isActiveGM, later, onAsk, tokenOf, undoFor, undoOnce } from "./shared.mjs";
 import { takingOver, workbenchDoes } from "./takeover.mjs";
+import { REROLL_WITHIN } from "./commonlogic.mjs";
 import { goesDying, hitFacts, hpChange, damageWords, knockOut, hurtWhileDying, afterRecovery, isRecoveryCard, dyingAtRoll, FEATS, USED, usedEffect,
   sparedWounded, ferocity, initiativeBefore, heldItems, dyingWords, enemyAtZero } from "./dyinglogic.mjs";
 
-const REROLL_WITHIN = 300000;   /* a hero point's reroll replaces the creature's latest recovery result within 5 minutes */
 const on = () => takingOver("dying");
 
 /* ---------- who gets the dying rules (0.9.0, cm-7) ---------- */

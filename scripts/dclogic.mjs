@@ -1,5 +1,6 @@
 /* Pure logic of the remembered DCs and the save buttons (0.4.0). No Foundry globals, so the unit tests run it in plain Node. */
 import { degreeOf } from "./afterlogic.mjs";
+import { cap } from "./commonlogic.mjs";
 export { degreeOf };
 
 /** PF2e 8.7.0's conditions a save can put on (the attitudes, detection states, dying, wounded, doomed and persistent damage left out:
@@ -100,7 +101,6 @@ export function keepSaves(list, add, { now, within = 600000, max = 6 } = {}) {
   return all.sort((a, b) => a.at - b.at).slice(-max);
 }
 
-const cap = s => String(s ?? "").charAt(0).toUpperCase() + String(s ?? "").slice(1);
 const saveName = stat => stat ? `${cap(stat)} save` : "save";
 /** "Sickened 2", "Off-guard". */
 export const conditionName = (slug, value) => `${cap(slug)}${value ? ` ${value}` : ""}`;

@@ -1,6 +1,7 @@
 /* Abilities that fire when their creature takes damage (0.12.0, cm-8), pure logic: reading a monster's passive ability ("Whenever the
    festrog takes piercing or slashing damage, creatures adjacent to the festrog take 1d4 poison damage (DC 14 basic Reflex save)"),
    deciding whether a blow sets it off, and the card's words. No Foundry globals: run by the unit tests. */
+import { cap } from "./commonlogic.mjs";
 
 export const PHYSICAL = ["bludgeoning", "piercing", "slashing"];
 export const ENERGY = ["acid", "cold", "electricity", "fire", "force", "sonic", "vitality", "void"];
@@ -283,7 +284,6 @@ export function dealtFromOptions(options = []) {
 export const basicMultiplier = degree => [2, 1, 0.5, 0][degree] ?? 1;
 
 const degreeWords = ["critical failure", "failure", "success", "critical success"];
-const cap = s => String(s ?? "").charAt(0).toUpperCase() + String(s ?? "").slice(1);
 export const reachWords = feet => feet === 5 ? "adjacent" : `within ${feet} feet`;
 
 /** The card's words. c: { name (the creature), ability, took (types words), parts, rows: [{ name, state, degree, amount, hidden, dc? }],

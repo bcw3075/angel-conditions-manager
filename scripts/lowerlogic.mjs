@@ -3,11 +3,10 @@
    check when it would gain one), at the end of a turn (an aura that lowers allies' frightened, or holds enemies' at 1), and what
    a feat, action or item does when it is used (D5: plain lowering). */
 import { sentences, HOLD_CONDITIONS } from "./sourcelogic.mjs";
+import { capSlug, num } from "./commonlogic.mjs";
 
 const condAlt = HOLD_CONDITIONS.map(s => s.replace(/-/g, "[- ]")).join("|");
 const slugOf = w => String(w ?? "").toLowerCase().replace(/\s+/g, "-");
-const NUM = { one: 1, two: 2, three: 3, a: 1, an: 1 };
-const num = w => /^\d+$/.test(w) ? Number(w) : NUM[String(w).toLowerCase()] ?? null;
 const named = t => [...new Set([...t.matchAll(new RegExp(`\\b(${condAlt})\\b`, "g"))].map(m => slugOf(m[1])))];
 
 /** "Anytime you gain the frightened condition, reduce its value by 1" (Bravery, Friend of Fear, Cold Iron Stomach, Aura of Courage's
@@ -120,4 +119,4 @@ export function lowerWords(source, rows, { gm = true, undone = false } = {}) {
     : `${r.name}: ${cap(r.slug)} ${r.from} → ${r.to}${r.to === 0 ? " (gone)" : ""}${r.floor && r.to === r.floor ? `, held at ${r.floor}` : ""}`;
   return [`${source}${undone ? " (undone by the GM)" : ""}:`, ...shown.map(one)];
 }
-const cap = s => String(s ?? "").charAt(0).toUpperCase() + String(s ?? "").slice(1).replace(/-/g, " ");
+const cap = capSlug;

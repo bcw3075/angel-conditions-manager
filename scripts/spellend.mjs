@@ -4,24 +4,25 @@
    ends (not Sustained by the end of the caster's turn, Dismissed, or PF2e Sustain Reminder's "Sustaining:" effect taken off), those
    end with it, with the GM's Undo. Its duration running out is the timed copies' own timer. Writes run on the active GM's page. */
 import { ID, restoreCopies } from "./effect.mjs";
-import { askActiveGM, button as cardButton, askUndo, docSync, esc, isActiveGM, later, onAsk, undoFor, undoOnce } from "./shared.mjs";
+import { actorsAround, askActiveGM, askUndo, button as cardButton, docSync, esc, isActiveGM, later, onAsk, undoFor, undoOnce } from "./shared.mjs";
 import { runningOf, holdsOf, runningAlive, castTurn } from "./sources.mjs";
 import { actionCardKind, endedRound, judgeSustain, offerSustain, meant, endWords, sustainWords, pickWords, sustainingSlug, SUSTAINING_PREFIX } from "./spellendlogic.mjs";
+import { capSlug } from "./commonlogic.mjs";
 
 export const spellEndsOn = () => { try { return game.settings.get(ID, "spellEnds"); } catch { return false; } };
 const RAW = { [ID]: { raw: true } };
 const Forced = v => new foundry.data.operators.ForcedReplacement(v);
-const cap = s => String(s ?? "").charAt(0).toUpperCase() + String(s ?? "").slice(1).replace(/-/g, " ");
+const cap = capSlug;
 
 /* ---------- what hangs on a running spell ---------- */
 
-/** The creatures a running spell may have touched: its targets, the caster, the encounter's and the scenes' creatures. */
-function actorsAround(caster, rec) {
+/** The creatures a running spell may have touched: the caster, its targets, and shared.mjs's one set (code review CM-10, 0.13.5: every
+    scene's creatures, not only the viewed and active scenes'). */
+function touchedBy(caster, rec) {
   const out = new Map(), add = a => { if (a?.uuid) out.set(a.uuid, a); };
   add(caster);
   for (const u of rec?.targets ?? []) { const d = docSync(u); add(d?.actor ?? d); }
-  for (const c of game.combat?.combatants ?? []) add(c.actor);
-  for (const sc of new Set([canvas?.scene, game.scenes?.active].filter(Boolean))) for (const t of sc.tokens ?? []) add(t.actor);
+  for (const { actor } of actorsAround()) add(actor);
   return [...out.values()];
 }
 
@@ -33,7 +34,7 @@ export function tiedTo(caster, rec) {
   const out = { tied: [], holds: 0, reminder: null }; if (!caster || !rec) return out;
   /* review B1: a spell's own effects and the reminder name only the spell, not the cast: they are the newest cast's */
   const newest = !rec.uuid || runningOf(caster).filter(r => r.uuid === rec.uuid).at(-1)?.key === rec.key;
-  for (const a of actorsAround(caster, rec)) {
+  for (const a of touchedBy(caster, rec)) {
     for (const e of a.itemTypes?.effect ?? []) {
       const t = e.flags?.[ID]?.timed;
       if (t?.running && t.running === rec.key) { out.tied.push({ actor: a, effect: e, label: `${cap(t.slug)}${t.value ? ` ${t.value}` : ""}`, name: tokenName(a) }); continue; }

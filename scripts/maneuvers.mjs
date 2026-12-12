@@ -3,14 +3,13 @@
    Undo. A grip, a Feint's off-guard and Disarm's weakened grasp end on the right creature's turn (and a grip when its grappler moves);
    fascinated ends on a hostile action against the creature or its allies, for every creature. */
 import { ID, restoreCopies, handedOver, nameHidden } from "./effect.mjs";
-import { askActiveGM, button as cardButton, askUndo, esc, isActiveGM, later, onAsk, tokenOf, undoFor, undoOnce } from "./shared.mjs";
+import { actorsAround, askActiveGM, askUndo, button as cardButton, damageRollClass, esc, isActiveGM, later, onAsk, tokenOf, undoFor, undoOnce } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { degreeOf } from "./afterlogic.mjs";
-import { maneuverKind, maneuverResult, endsOn, turnEdgeEnds, fascinationEnds, hostileCheck, maneuverWords } from "./maneuverlogic.mjs";
+import { DISARM, maneuverKind, maneuverResult, endsOn, turnEdgeEnds, fascinationEnds, hostileCheck, maneuverWords } from "./maneuverlogic.mjs";
+import { REROLL_WITHIN } from "./commonlogic.mjs";
 
 const on = () => { try { return game.settings.get(ID, "maneuvers"); } catch { return false; } };
-const REROLL_WITHIN = 300000;
-const DISARM = "Compendium.pf2e.other-effects.Item.PuDS0DEq0CnaSIFV";   /* Effect: Disarm (Success), PF2e 8.7.2 */
 let nowAt = undefined;   /* review 9: whose turn it was when the card posted (the queue can run the job after the turn moved on) */
 
 const hiddenTok = tok => !!tok?.hidden || nameHidden(tok);
@@ -152,7 +151,7 @@ async function maneuverOn(message, kind, blocked) {
 async function fallDamage(message, tok, targetTok, formula) {
   const target = targetTok.actor, name = targetTok.name ?? target.name, was = target.hitPoints?.value ?? null, wasTemp = target.hitPoints?.temp ?? 0;
   try {
-    const DamageRoll = CONFIG.Dice.rolls.find(r => r.name === "DamageRoll");
+    const DamageRoll = damageRollClass() ?? Roll;   /* code review CM-6 (0.13.5) */
     const roll = await new DamageRoll(formula).evaluate();
     /* review 3: the GMs' only (the damage is applied here, so no one should press its apply buttons; PF2e's damage-taken card is public) */
     /* roll.toMessage drops a whisper (found live): the card is made here */
@@ -239,12 +238,8 @@ async function endCard(rows, speakerTok) {
 }
 
 /** The creatures to look through: every token on the scenes of started fights, plus the given one. */
-function actorsAround() {
-  const seen = new Map();
-  for (const c of game.combats?.contents ?? []) for (const x of c.combatants) if (x.actor) seen.set(x.actor.uuid, { actor: x.actor, tok: x.token });
-  for (const t of canvas?.scene?.tokens ?? []) if (t.actor) seen.set(t.actor.uuid, { actor: t.actor, tok: t });
-  return [...seen.values()];
-}
+/* code review CM-10 (0.13.5): the one set (shared.mjs), with a token: every scene's, not only the viewed one's */
+const creaturesAround = () => actorsAround().filter(x => x.token).map(({ actor, token }) => ({ actor, tok: token }));
 
 const endWhat = e => { const m = e.flags[ID].maneuver; return m.grip ? `${m.grip} (${e.name})` : e.name; };
 
@@ -252,7 +247,7 @@ const endWhat = e => { const m = e.flags[ID].maneuver; return m.grip ? `${m.grip
 export async function turnEdge(combatant, when) {
   if (!isActiveGM() || !on() || !combatant?.tokenId) return [];
   const combat = combatant.parent, rows = [];
-  for (const { actor, tok } of actorsAround()) {
+  for (const { actor, tok } of creaturesAround()) {
     const gone = [], counted = [];
     for (const e of heldOver(actor)) {
       const res = turnEdgeEnds(e.flags[ID].maneuver.ends, { tokenId: combatant.tokenId, when, combat: combat?.id });
@@ -272,7 +267,7 @@ export async function turnEdge(combatant, when) {
 export async function grapplerMoved(tokenDoc) {
   if (!isActiveGM() || !on() || !tokenDoc) return [];
   const rows = [];
-  for (const { actor, tok } of actorsAround()) {
+  for (const { actor, tok } of creaturesAround()) {
     const kept = await letGo(actor, tokenDoc.uuid); if (!kept.length) continue;
     rows.push({ state: "ended", name: tok?.name ?? actor.name, what: kept.map(e => e.flags[ID].maneuver.grip).join(", "), why: `${tokenDoc.name} moved away`, actor: actor.uuid, removed: kept, hidden: hiddenTok(tok) });
   }
@@ -313,7 +308,7 @@ export async function hostileAct(message) {
 /** Fascinated ends on a hostile action against the creature or its allies (every creature, whoever made the card). */
 export async function fascinationCheck(message) {
   if (!isActiveGM() || !on() || message.flags?.[ID]?.maneuver?.kind === "ended") return [];
-  const all = actorsAround(), fasc = all.filter(x => x.actor.hasCondition?.("fascinated")); if (!fasc.length) return [];
+  const all = creaturesAround(), fasc = all.filter(x => x.actor.hasCondition?.("fascinated")); if (!fasc.length) return [];
   const act = await hostileAct(message); if (!act) return [];
   const ids = new Set(fascinationEnds(act, fasc.map(x => ({ id: x.actor.uuid, alliance: x.actor.alliance ?? null, fascinated: true })))); if (!ids.size) return [];
   const rows = [];

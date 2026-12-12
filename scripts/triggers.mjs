@@ -5,7 +5,7 @@
    button for a creature a player owns, rolled at once for any other, damage by degree), a creature effect, condition or persistent
    damage on itself. Whatever it can't do goes to the GMs as a reminder with the ability's text. Every card has the GM's Undo. */
 import { ID, applyEffect, restoreCopies, nameHidden } from "./effect.mjs";
-import { askUndo, button as cardButton, docSync, esc, isActiveGM, later, tokenOf, undoFor, undoOnce } from "./shared.mjs";
+import { askUndo, button as cardButton, damageCardAfter, damageRollClass, docSync, esc, isActiveGM, later, tokenOf, undoFor, undoOnce } from "./shared.mjs";
 import { readAbility, setsOff, dealtFromOptions, basicMultiplier, triggerWords, wordsOf, takenTypes } from "./triggerlogic.mjs";
 import { feetBetween, spaceOf } from "./logic.mjs";
 import { damageWords } from "./dyinglogic.mjs";
@@ -18,7 +18,6 @@ const isDead = actor => !!actor?.isDead || (actor?.hitPoints?.value === 0 && act
 /* PF2e's playersCanSeeName is false for every NPC token unless its name rule is on (traps; dying.mjs 0.9.0): found live in 0.12.0's test build */
 const secretName = t => nameHidden(t);
 const gms = () => game.users.filter(u => u.isGM).map(u => u.id);
-const DamageRollClass = () => CONFIG.Dice.rolls.find(r => r.name === "DamageRoll");
 const MAX_DEPTH = 2;   /* a splash that sets off another creature's ability may set off one more, no further */
 
 /* ---------- what a blow dealt, written by the page that applied it ---------- */
@@ -134,7 +133,7 @@ export async function fireAbility(actor, item, reading, { from = null, dealt = n
     const f = p.damage.length > 1 ? `{${p.damage.map(d => `(${d.formula})[${d.type}]`).join(",")}}` : `(${p.damage[0].formula})[${p.damage[0].type}]`;
     /* review 0.12.0, 12: the creature's roll data; a formula that won't roll leaves the splash to the GM, with the card still posted */
     let roll = null;
-    try { roll = await new (DamageRollClass())(f, actor.getRollData?.() ?? {}).evaluate(); } catch (e) { console.error(`${ID} | ${item.name} damage`, e); gmLeft = true; continue; }
+    try { roll = await new (damageRollClass() ?? Roll)(f, actor.getRollData?.() ?? {}).evaluate(); } catch (e) { console.error(`${ID} | ${item.name} damage`, e); gmLeft = true; continue; }
     parts.push({ ...p, total: roll.total, roll: roll.toJSON(), at: pi });
     if (!scene || !token) continue;
     const grid = scene.grid?.size ?? 100, feet = scene.grid?.distance ?? 5, here = spaceOf(token, grid);
@@ -229,9 +228,10 @@ export async function onTriggerSave(message) {
   if (!message.author?.isGM && !message.actor?.testUserPermission?.(message.author, "OWNER")) return null;   /* code review CMS-3 (0.13.4): rolled by its owner or a GM, as counteract checks */
   if (r.state === "saved" && !ctx.isReroll) return null;
   const doc = await fromUuid(r.token).catch(() => null), target = doc?.actor; if (!target) return null;
+  const DR = damageRollClass(); if (!DR) return null;   /* code review CM-6 (0.13.5): no class, no throw inside the queue (warned once) */
   if (r.card) await revert([r.card]);
   const degree = degreeOf(ctx.outcome), mult = basicMultiplier(degree), p = c.parts[r.part];
-  const roll = DamageRollClass().fromData(p.roll), dmg = mult === 1 ? roll : roll.alter(mult, 0);
+  const roll = DR.fromData(p.roll), dmg = mult === 1 ? roll : roll.alter(mult, 0);
   r.state = "saved"; r.degree = degree; r.amount = mult ? dmg.total : 0; r.card = null;
   if (mult) {
     try {
@@ -241,7 +241,7 @@ export async function onTriggerSave(message) {
       const hpNow = () => (target.hitPoints?.value ?? 0) + (target.hitPoints?.temp ?? 0), hp0 = hpNow();
       try { await target.applyDamage({ damage: dmg, token: doc, rollOptions: new Set(["area-damage", ...c.traits, ...c.traits.map(t => `item:trait:${t}`), `acm:trigger-depth:${(c.depth ?? 0) + 1}`, `acm:trigger-item:${c.item}`]) }); }
       finally { hideFor.delete(target.uuid); }
-      const made = game.messages.contents.slice(-6).reverse().find(m => !before.has(m.id) && m.flags?.pf2e?.context?.type === "damage-taken" && m.flags?.pf2e?.appliedDamage?.uuid === target.uuid);
+      const made = damageCardAfter(before, target);
       r.card = made?.id ?? null;
       const lost = Math.max(0, hp0 - hpNow()); r.amount = lost && hpNow() <= 0 ? Math.max(lost, dmg.total) : lost;   /* HP stops at 0 */
     } catch (e) { console.error(`${ID} | splash damage`, e); r.state = "error"; }

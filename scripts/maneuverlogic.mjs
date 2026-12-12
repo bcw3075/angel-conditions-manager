@@ -1,6 +1,9 @@
 /* Pure logic of the basic actions' results (0.10.0): Grapple, Trip, Shove, Disarm, Feint and Escape by the Remaster rules, and when
    fascinated ends. No Foundry globals, so the unit tests run it in plain Node. */
 
+/** PF2e's Effect: Disarm (Success) (PF2e 8.7.2), with the ChoiceSet rule that names the weapon (code review CM-4: checked at startup). */
+export const DISARM = "Compendium.pf2e.other-effects.Item.PuDS0DEq0CnaSIFV";
+
 export const MANEUVERS = ["grapple", "trip", "shove", "disarm", "feint", "escape"];
 
 /** Which basic action a check card is, or null. m: a message or its data. PF2e's action cards carry `action:<slug>` in their options

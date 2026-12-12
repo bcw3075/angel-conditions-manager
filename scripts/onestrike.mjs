@@ -4,8 +4,8 @@
 import { ID, restoreCopies } from "./effect.mjs";
 import { askUndo, button, undoFor, undoOnce } from "./shared.mjs";
 import { ONE_STRIKE, strikeStep, weaponOf, oneStrikeAction, oneStrikeWords } from "./onestrikelogic.mjs";
+import { REROLL_WITHIN } from "./commonlogic.mjs";
 
-const REROLL_WITHIN = 300000;   /* as after-effects: a reroll replaces the bearer's latest Strike card within 5 minutes */
 
 /** The one-Strike effects on a creature for this weapon (the ChoiceSet's answer is the weapon's id). */
 const oneStrikeOn = (actor, weapon) => (actor?.itemTypes?.effect ?? []).filter(e => {

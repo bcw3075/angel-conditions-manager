@@ -21,6 +21,7 @@ The Timers list (every timed effect and affliction on the party and the scene's 
 - **Names by PF2e's name rule** (0.13.4, code review CM-1): a timed effect's origin name and the tool's combatant list hide a name from players only when `nameHidden` says so (PF2e's "tokens determine NPC name visibility" rule on and the token's name hidden), as every other card does. Before, every NPC's name was treated as hidden while that rule was off.
 
 ## How it works
+- **Which creatures the list shows** (0.13.5, code review CM-10, kept on purpose): the Timers list is a window the GM reads, so it shows the party, the viewed scene's creatures and the encounter's combatants, not every scene's (shared.mjs's `actorsAround` is for sweeps that act).
 - `timedEffectData` (pure) builds the effect: `system.duration` from `cleanDuration`, a `GrantItem` of the condition with `onDeleteActions.grantee: "restrict"` (the condition can't be removed apart from it), the value as a `badge-value` override alteration (written once at grant time: the granted condition is a real item, its value can change later), `system.context.origin` for someone else's turn, `system.unidentified` for hidden, the token icon off (`tokenIcon`), and the module flag `timed` `{ slug, value, dc, stat, source, by, hidden }`.
 - `putTimed(actorOrToken, opts)` makes it (the caller must own the actor); `openTool({ tokens, slug })` is the DialogV2 window (a fresh id each time).
 - `onCondition` (dcs): a condition granted by an effect whose `timed` flag has a DC keeps it (`set: "tool"`).

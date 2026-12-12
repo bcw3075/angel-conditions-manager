@@ -1,6 +1,8 @@
 /* Unit tests for the pure logic: node tools/test/unit.mjs */
 import { forgedKeys, PLAYER_KEYS, ACTOR_KEYS, forgedActorKeys, guardedPart, canonical, judge } from "../../scripts/guardlogic.mjs";
 import assert from "node:assert/strict";
+import { OUTSIDE, outsideWords } from "../../scripts/outsidelogic.mjs";
+import * as COMMON from "../../scripts/commonlogic.mjs";
 import { degreeTexts, durationOf, spellDuration, readResult, readResults, spellSaveWords } from "../../scripts/spellsavelogic.mjs";
 import { ONE_STRIKE, strikeStep, weaponOf, oneStrikeAction, oneStrikeWords } from "../../scripts/onestrikelogic.mjs";
 import { understands } from "../../scripts/logic.mjs";
@@ -662,6 +664,21 @@ t("guard: creature flags and the record of what a GM wrote (CMS-1's gap, 0.13.5)
   assert.deepEqual(judge({ buff: {} }, "f1", "f1"), { verdict: "ok", keys: ["buff"] });
   assert.deepEqual(judge({ buff: {} }, "f2", "f1"), { verdict: "strip", keys: ["buff"] });
   assert.deepEqual(judge({ buff: {} }, "f2", undefined), { verdict: "strip", keys: ["buff"] });
+});
+t("outside names: one list, each with its feature (CM-4, 0.13.5)", () => {
+  assert.ok(OUTSIDE.length >= 15);
+  for (const e of OUTSIDE) { assert.ok(["uuid", "slug", "roll", "api", "source"].includes(e.kind), e.id); assert.ok(e.id && e.feature && e.what, e.id); }
+  assert.equal(new Set(OUTSIDE.map(e => e.id)).size, OUTSIDE.length);
+  assert.ok(OUTSIDE.some(e => e.kind === "source" && e.id === "finePowder"));
+  assert.ok(OUTSIDE.some(e => e.kind === "uuid" && e.choiceSet));
+  assert.ok(OUTSIDE.filter(e => e.kind === "uuid").every(e => /^Compendium\.pf2e\.[\w-]+\.Item\.\w{16}$/.test(e.id)), "every uuid well formed");
+  assert.deepEqual(outsideWords([{ id: "x", feature: "f", what: "w" }]), ["w (x), for f"]);
+});
+t("common constants and words (CM-8, 0.13.5)", () => {
+  assert.equal(COMMON.num("two"), 2); assert.equal(COMMON.num("Two"), 2); assert.equal(COMMON.num("12"), 12); assert.equal(COMMON.num("many"), null);
+  assert.equal(COMMON.cap("frightened"), "Frightened"); assert.equal(COMMON.capSlug("off-guard"), "Off guard"); assert.equal(COMMON.cap(null), "");
+  for (const s of ["doomed", "wounded", "frightened"]) assert.ok(COMMON.VALUED.has(s), s);
+  assert.equal(COMMON.REROLL_WITHIN, 300000); assert.ok(COMMON.MAGIC.has("occult"));
 });
 t("dying: knocked out, hurt, recovery", () => {
   assert.deepEqual(D.knockOut({}), { dying: 1, dead: false, unconscious: false });

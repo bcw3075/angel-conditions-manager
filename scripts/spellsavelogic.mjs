@@ -3,6 +3,7 @@
 import { plainText } from "./dclogic.mjs";
 import { readHolds } from "./sourcelogic.mjs";
 import { readInteract } from "./helplogic.mjs";
+import { VALUED, num } from "./commonlogic.mjs";
 
 /** The conditions this reads from a spell's results (PF2e's conditions a spell's save gives; detection states, attitudes, dying,
     wounded, doomed and persistent damage left out). */
@@ -10,15 +11,13 @@ export const RESULT_CONDITIONS = ["blinded", "clumsy", "confused", "controlled",
   "fatigued", "fleeing", "frightened", "grabbed", "immobilized", "off-guard", "paralyzed", "petrified", "prone", "quickened", "restrained",
   "sickened", "slowed", "stunned", "stupefied", "unconscious"];
 /** Conditions with a value (PF2e's isValued). */
-export const VALUED = new Set(["clumsy", "drained", "enfeebled", "frightened", "sickened", "slowed", "stunned", "stupefied"]);
+export { VALUED };   /* code review CM-8 (0.13.5): the one list, commonlogic.mjs */
 /** Conditions whose own rules end them (frightened drops each turn, stunned by actions): put on with no timer of ours. */
 export const OWN_END = new Set(["frightened", "stunned", "unconscious"]);
 /** Conditions that don't take the spell's own duration when the result names none: prone ends by Standing, drained by rest. */
 export const NO_SPELL_DURATION = new Set(["prone", "drained"]);
 
 const DEGREES = { "critical success": 3, "success": 2, "failure": 1, "critical failure": 0 };
-const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, ten: 10, a: 1, an: 1 };
-const num = w => /^\d+$/.test(w) ? Number(w) : NUM[w] ?? null;
 
 /** The text of each degree's result in a spell's description, as plain words: { 3: "...", 2: ..., 1: ..., 0: ... } (a degree the
     text doesn't give is missing). PF2e writes them as paragraphs led by <strong>Critical Success</strong> and the like. Sentences

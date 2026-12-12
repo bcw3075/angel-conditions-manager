@@ -5,7 +5,7 @@
    condition gets a button on the save card for that creature's players and the GM. Every ending goes through the source record's one
    lowering path; the GM has an Undo. Automatic work runs on the active GM's page. */
 import { ID } from "./effect.mjs";
-import { askActiveGM, button as cardButton, askUndo, docSync, esc, isActiveGM, later, onAsk, tokenOf, trusted, undoFor, undoOnce } from "./shared.mjs";
+import { askActiveGM, askUndo, button as cardButton, damageRollClass, docSync, esc, isActiveGM, later, onAsk, tokenOf, trusted, undoFor, undoOnce } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { degreeOf } from "./afterlogic.mjs";
 import { degreeFrom } from "./counteractlogic.mjs";
@@ -81,7 +81,7 @@ async function stopBleeding(actor, bleed, degree, { name, hidden }) {
     const formula = bleed.system?.persistent?.formula ?? "1";
     /* 0.13.2 live test: a plain "[bleed]" roll is persistent by its type, so applyDamage made a second bleed instead of dealing it;
        PF2e's own turn-end roll is "[persistent,bleed]" evaluated with evaluatePersistent (its ConditionPF2e prepare) */
-    const DR = CONFIG.Dice.rolls.find(r => r.name === "DamageRoll") ?? Roll;
+    const DR = damageRollClass() ?? Roll;   /* code review CM-6 (0.13.5) */
     const roll = await new DR(`(${formula})[persistent,bleed]`, {}, { evaluatePersistent: true }).evaluate();
     /* PF2e's applyDamage posts its own damage-taken card, with its own Undo */
     await actor.applyDamage({ damage: roll, token: tokenOf(actor), item: bleed, rollOptions: new Set(actor.getSelfRollOptions?.() ?? []) });
