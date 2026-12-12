@@ -6,7 +6,7 @@
 export const SMITE_EFFECT = "Compendium.pf2e.feat-effects.Item.AlnxieIRjqNqsdVu";
 
 /** The round of the enemy's next turn. when: { round, enemyTurn (it is the enemy's turn now), enemyActed (its turn this round is over) }. */
-export const nextTurnRound = ({ round, enemyTurn = false, enemyActed = false }) => enemyTurn || enemyActed ? round + 1 : round;
+export const nextTurnRound = ({ round, enemyTurn = false, enemyActed = false }) => (enemyTurn || enemyActed ? round + 1 : round);
 
 /** The marked enemy took a hostile action against the champion or an ally. state: the effect's record or null ({ through: the round
     whose enemy turn ends it, hostile: one seen since the enemy's last turn end }). Answers { state, extended (the first time: the
@@ -24,8 +24,10 @@ export function onEnemyTurnEnd(state, round) {
 }
 
 /** Does a hostile act count for a Smite? act: { by, against: [{ id, alliance }] }; smite: { enemy (actor id), champion: { id, alliance } }. */
-export const hostileToSmiter = (act, smite) => !!act?.by && act.by === smite?.enemy
-  && (act.against ?? []).some(c => c?.id && (c.id === smite.champion?.id || (!!c.alliance && c.alliance === smite.champion?.alliance)));
+export const hostileToSmiter = (act, smite) =>
+  !!act?.by &&
+  act.by === smite?.enemy &&
+  (act.against ?? []).some(c => c?.id && (c.id === smite.champion?.id || (!!c.alliance && c.alliance === smite.champion?.alliance)));
 
 /** Effects that end on a hostile action (Rhea, 2026-12-05 4:05 PM: "all spells or effects that work like smite"), by compendium source:
     "own" ends when its bearer uses a hostile action (Juvenile Companion: "If your companion uses a hostile action, juvenile companion
@@ -41,22 +43,35 @@ export const ENDS_ON_HOSTILE = {
 export function hostileEnds(act, fx) {
   if (!act?.by || !fx?.mode) return false;
   if (fx.mode === "own") return act.by === fx.bearer;
-  if (fx.mode === "against") return (act.against ?? []).some(c => c?.id === fx.bearer) && act.by !== fx.bearer
-    && (act.by === fx.origin || (!!fx.originAlliance && act.byAlliance === fx.originAlliance));
+  if (fx.mode === "against")
+    return (
+      (act.against ?? []).some(c => c?.id === fx.bearer) &&
+      act.by !== fx.bearer &&
+      (act.by === fx.origin || (!!fx.originAlliance && act.byAlliance === fx.originAlliance))
+    );
   return false;
 }
 
 /** The card's words. e: { kind: "extended" | "ended" | "replaced" | "gone", champion, enemy, undone }. */
 export function smiteWords(e) {
-  const c = e.champion ?? "The champion", n = e.enemy ?? "its target";
-  if (e.undone) return String(e.kind ?? "").startsWith("hostile-") ? `Undone: ${c}'s ${e.effect} is back.` : `Undone: ${c}'s Smite is as it was.`;
+  const c = e.champion ?? "The champion",
+    n = e.enemy ?? "its target";
+  if (e.undone)
+    return String(e.kind ?? "").startsWith("hostile-") ? `Undone: ${c}'s ${e.effect} is back.` : `Undone: ${c}'s Smite is as it was.`;
   switch (e.kind) {
-    case "extended": return `${n} took a hostile action against ${c} or an ally: ${c}'s Smite now lasts to the end of ${n}'s next turn, and on while ${n} stays hostile each turn.`;
-    case "ended": return `${n} took no hostile action against ${c} or an ally this turn: ${c}'s Smite ends.`;
-    case "gone": return `${c}'s Smite ends: ${n} is out of the fight.`;
-    case "hostile-own": return `${c} used a hostile action: ${e.effect} ends.`;
-    case "hostile-against": return `A hostile action against ${c} by its caster or an ally: ${e.effect} ends.`;
-    case "replaced": return `${c} used Smite again: the earlier Smite ends.`;
-    default: return "";
+    case "extended":
+      return `${n} took a hostile action against ${c} or an ally: ${c}'s Smite now lasts to the end of ${n}'s next turn, and on while ${n} stays hostile each turn.`;
+    case "ended":
+      return `${n} took no hostile action against ${c} or an ally this turn: ${c}'s Smite ends.`;
+    case "gone":
+      return `${c}'s Smite ends: ${n} is out of the fight.`;
+    case "hostile-own":
+      return `${c} used a hostile action: ${e.effect} ends.`;
+    case "hostile-against":
+      return `A hostile action against ${c} by its caster or an ally: ${e.effect} ends.`;
+    case "replaced":
+      return `${c} used Smite again: the earlier Smite ends.`;
+    default:
+      return "";
   }
 }

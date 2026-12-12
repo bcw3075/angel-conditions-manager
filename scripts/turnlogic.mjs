@@ -15,9 +15,19 @@ export const WORKBENCH_PARTS = {
   },
   /* 0.8.0: dying, wounded and unconscious. Left on: autoGainDyingIgnoresTargeting (only how Workbench's own dying reads cards) */
   dying: {
-    world: ["autoGainDyingAtZeroHP", "autoGainDyingAtZeroHPIfCriticallyHitOneMore", "autoGainDyingIfTakingDamageWhenAlreadyDying", "nonLethalIsNotLethal",
-      "autoRemoveDyingAtGreaterThanZeroHP", "autoRemoveUnconsciousAtGreaterThanZeroHP", "giveWoundedWhenDyingRemoved", "giveUnconsciousIfDyingRemovedAt0HP",
-      "dropHeldItemsOnBecomingUnconscious", "enableAutomaticMove", "handleDyingRecoveryRollAllow"],
+    world: [
+      "autoGainDyingAtZeroHP",
+      "autoGainDyingAtZeroHPIfCriticallyHitOneMore",
+      "autoGainDyingIfTakingDamageWhenAlreadyDying",
+      "nonLethalIsNotLethal",
+      "autoRemoveDyingAtGreaterThanZeroHP",
+      "autoRemoveUnconsciousAtGreaterThanZeroHP",
+      "giveWoundedWhenDyingRemoved",
+      "giveUnconsciousIfDyingRemovedAt0HP",
+      "dropHeldItemsOnBecomingUnconscious",
+      "enableAutomaticMove",
+      "handleDyingRecoveryRollAllow",
+    ],
     client: ["handleDyingRecoveryRoll"],
   },
 };
@@ -26,7 +36,8 @@ export const WORKBENCH_PARTS = {
 const OFF_CHOICE = { enableAutomaticMove: "noAutomation", handleDyingRecoveryRollAllow: "none" };
 
 /** The value a setting is switched to so its job stops: false for a switch, the setting's own "off" choice for a list ("no" for most). */
-export const offValue = (current, key) => typeof current === "boolean" ? false : typeof current === "string" ? OFF_CHOICE[key] ?? "no" : current;
+export const offValue = (current, key) =>
+  typeof current === "boolean" ? false : typeof current === "string" ? (OFF_CHOICE[key] ?? "no") : current;
 /** Whether a Workbench setting's value means its job runs. */
 export const isOn = v => v === true || (typeof v === "string" && v !== "" && v !== "none" && !v.startsWith("no"));
 
@@ -36,7 +47,8 @@ export const isOn = v => v === true || (typeof v === "string" && v !== "" && v !
 export function frightenedDrop({ value, min = 0, locked = false, double = false } = {}) {
   const v = Number(value) || 0;
   if (v <= 0 || locked) return null;
-  const floor = Math.max(0, Number(min) || 0), next = Math.max(floor, v - (double ? 2 : 1));
+  const floor = Math.max(0, Number(min) || 0),
+    next = Math.max(floor, v - (double ? 2 : 1));
   return next < v ? next : null;
 }
 
@@ -47,19 +59,23 @@ export function frightenedDrop({ value, min = 0, locked = false, double = false 
 export function stunPlan({ stunned, quickened = false, minion = false } = {}) {
   const s = Number(stunned);
   if (!Number.isFinite(s) || s <= 0) return null;
-  const regain = minion ? 2 : 3 + (quickened ? 1 : 0), lose = Math.min(s, regain);
+  const regain = minion ? 2 : 3 + (quickened ? 1 : 0),
+    lose = Math.min(s, regain);
   return { lose, left: s - lose };
 }
 
 /** The flag a stun reduction leaves on the actor, the same shape PF2e Workbench wrote (the Encounter Runner reads it). */
 export const stunFlag = (combatId, round, lose) => ({ combat: combatId, round, reducedBy: lose });
 /** The actions stun took this turn, from that flag: 0 unless it names this combat and round. */
-export const stunReduced = (flag, combatId, round) => flag && flag.combat === combatId && flag.round === round ? Number(flag.reducedBy) || 0 : 0;
+export const stunReduced = (flag, combatId, round) =>
+  flag && flag.combat === combatId && flag.round === round ? Number(flag.reducedBy) || 0 : 0;
 
 /** Words for the stunned card. */
 export function stunWords(name, { lose, left }) {
   const a = lose === 1 ? "1 action" : `${lose} actions`;
-  return left > 0 ? `${name} is stunned: loses ${a} this turn (stunned ${left + lose} → ${left}).` : `${name} is stunned: loses ${a} this turn, and is no longer stunned.`;
+  return left > 0
+    ? `${name} is stunned: loses ${a} this turn (stunned ${left + lose} → ${left}).`
+    : `${name} is stunned: loses ${a} this turn, and is no longer stunned.`;
 }
 
 /** A persistent damage card as PF2e posts it at a turn's end: a damage roll whose instances are persistent and rolled to be applied

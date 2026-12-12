@@ -27,14 +27,17 @@ export function timeLeft(remaining, { inCombat = false, unit = null } = {}) {
   if (unit === "encounter") return "until the encounter ends";
   if (remaining === Infinity || remaining == null || Number.isNaN(remaining)) return "until removed";
   if (remaining <= 0) return "ends now";
-  if ((inCombat || unit === "rounds") && remaining < 60) return plural(Math.ceil(remaining / 6), "round");   /* rounds read as rounds out of combat too (test build 2 read "18 seconds") */
+  if ((inCombat || unit === "rounds") && remaining < 60)
+    return plural(Math.ceil(remaining / 6), "round"); /* rounds read as rounds out of combat too (test build 2 read "18 seconds") */
   if (remaining < 60) return plural(Math.ceil(remaining), "second");
-  if (remaining <= 3540) return plural(Math.ceil(remaining / 60), "minute");   /* review 10: never "60 minutes" */
+  if (remaining <= 3540) return plural(Math.ceil(remaining / 60), "minute"); /* review 10: never "60 minutes" */
   if (remaining < 86400) {
-    const h = Math.floor(remaining / 3600), m = Math.ceil((remaining % 3600) / 60);
+    const h = Math.floor(remaining / 3600),
+      m = Math.ceil((remaining % 3600) / 60);
     return m && m < 60 ? `${plural(Math.max(h, 1), "hour")}${h ? ` ${plural(m, "minute")}` : ""}` : plural(m >= 60 ? h + 1 : h, "hour");
   }
-  const d = Math.floor(remaining / 86400), h = Math.ceil((remaining % 86400) / 3600);
+  const d = Math.floor(remaining / 86400),
+    h = Math.ceil((remaining % 86400) / 3600);
   return h && h < 24 ? `${plural(d, "day")} ${plural(h, "hour")}` : plural(h >= 24 ? d + 1 : d, "day");
 }
 
@@ -57,29 +60,72 @@ export function durationText({ value, unit } = {}) {
 
 /** The effect's name: "Effect: Frightened", with the origin when it is someone else ("(Goblin)"), or the label typed. */
 export function timedName({ label = "", condition = "", value = null, valued = false, origin = null } = {}) {
-  const typed = String(label ?? "").trim(); if (typed) return typed;
-  const n = `Effect: ${condition}`;   /* no value: a Retch can lower it (test build 3 left "Effect: Sickened 2" on sickened 1) */
+  const typed = String(label ?? "").trim();
+  if (typed) return typed;
+  const n = `Effect: ${condition}`; /* no value: a Retch can lower it (test build 3 left "Effect: Sickened 2" on sickened 1) */
   return origin ? `${n} (${origin})` : n;
 }
 
 /** The effect source the tool makes: PF2e's timed effect granting the condition (as PF2e Toolbelt's does), its value by the grant's
     badge alteration, the origin for whose turn it ends on, hidden from players as "unidentified", and what the tool knew of its
     source and DC under the module's flag. id: the module id. */
-export function timedEffectData(id, { condition, value = 1, duration, origin = null, hidden = false, label = "", dc = null, stat = null, source = "", by = null, counter = null } = {}) {
+export function timedEffectData(
+  id,
+  {
+    condition,
+    value = 1,
+    duration,
+    origin = null,
+    hidden = false,
+    label = "",
+    dc = null,
+    stat = null,
+    source = "",
+    by = null,
+    counter = null,
+  } = {}
+) {
   if (!condition?.uuid || NOT_TIMED.has(condition.slug)) return null;
   const d = cleanDuration(duration);
   const v = condition.valued ? Math.max(1, Math.floor(Number(value) || 1)) : null;
   const grant = { key: "GrantItem", uuid: condition.uuid, onDeleteActions: { grantee: "restrict" }, alterations: [] };
   if (v && v > 1) grant.alterations.push({ mode: "override", property: "badge-value", value: v });
   const system = { duration: d, tokenIcon: { show: false }, unidentified: !!hidden, rules: [grant] };
-  if (origin?.actor) system.context = { origin: { actor: origin.actor, token: origin.token ?? null, item: null, spellcasting: null, rollOptions: [] }, target: null, roll: null };
+  if (origin?.actor)
+    system.context = {
+      origin: { actor: origin.actor, token: origin.token ?? null, item: null, spellcasting: null, rollOptions: [] },
+      target: null,
+      roll: null,
+    };
   const goodDC = Number(dc) > 0 ? Math.floor(Number(dc)) : null;
   return {
-    type: "effect", img: condition.img ?? null, system,
+    type: "effect",
+    img: condition.img ?? null,
+    system,
     name: timedName({ label, condition: condition.name, value: v, valued: condition.valued, origin: origin?.name ?? null }),
-    flags: { [id]: { timed: { slug: condition.slug, value: v, dc: goodDC, stat: goodDC ? (["fortitude", "reflex", "will"].includes(stat) ? stat : "fortitude") : null, source: String(source ?? "").trim() || null, by, hidden: !!hidden,
-      /* 0.13.1: what a counteract needs of its source: { rank, spell, item, running, traits } */
-      ...(counter ? { rank: Number(counter.rank) || null, spell: !!counter.spell, item: counter.item ?? null, running: counter.running ?? null, traits: counter.traits ?? [] } : {}) } } },
+    flags: {
+      [id]: {
+        timed: {
+          slug: condition.slug,
+          value: v,
+          dc: goodDC,
+          stat: goodDC ? (["fortitude", "reflex", "will"].includes(stat) ? stat : "fortitude") : null,
+          source: String(source ?? "").trim() || null,
+          by,
+          hidden: !!hidden,
+          /* 0.13.1: what a counteract needs of its source: { rank, spell, item, running, traits } */
+          ...(counter
+            ? {
+                rank: Number(counter.rank) || null,
+                spell: !!counter.spell,
+                item: counter.item ?? null,
+                running: counter.running ?? null,
+                traits: counter.traits ?? [],
+              }
+            : {}),
+        },
+      },
+    },
   };
 }
 
@@ -95,8 +141,14 @@ export function sortTimers(rows) {
 
 /** The words of a timer's row: "Frightened 2: 3 rounds, ends at the start of Goblin's turn. DC 18 Will (Fear)". */
 export function rowWords(r) {
-  if (r.kind === "affliction") {   /* 0.6.0: "Arsenic: stage 2 of 3, next save in 1 minute. DC 18 Fortitude" */
-    const when = r.remaining === Infinity || r.remaining == null ? "" : r.waiting ? ", the save is waiting" : `, ${r.stage ? "next save" : "ends"} ${r.remaining <= 0 ? "now" : `in ${timeLeft(r.remaining, { inCombat: r.inCombat, unit: r.unit })}`}`;
+  if (r.kind === "affliction") {
+    /* 0.6.0: "Arsenic: stage 2 of 3, next save in 1 minute. DC 18 Fortitude" */
+    const when =
+      r.remaining === Infinity || r.remaining == null
+        ? ""
+        : r.waiting
+          ? ", the save is waiting"
+          : `, ${r.stage ? "next save" : "ends"} ${r.remaining <= 0 ? "now" : `in ${timeLeft(r.remaining, { inCombat: r.inCombat, unit: r.unit })}`}`;
     let a = `${r.name}: ${r.stage ? `stage ${r.stage} of ${r.maxStage}` : "onset"}${when}`;
     if (r.dc) a += `. DC ${r.dc}${r.stat ? ` ${r.stat.charAt(0).toUpperCase()}${r.stat.slice(1)}` : ""}`;
     return r.hidden ? `${a}. Hidden from players` : a;

@@ -32,7 +32,11 @@ export function oneStrikeAction(step, { reroll = false, last = null } = {}) {
 export function oneStrikeWords(rows, { undone = false } = {}) {
   const out = [];
   for (const r of rows ?? []) {
-    const what = String(r.effect ?? "").replace(/^Spell Effect:\s*/i, "").replace(/\s*\(.*\)\s*$/, "").trim() || "The effect";
+    const what =
+      String(r.effect ?? "")
+        .replace(/^Spell Effect:\s*/i, "")
+        .replace(/\s*\(.*\)\s*$/, "")
+        .trim() || "The effect";
     if (r.state === "ended") out.push(`${what} ends on ${r.name}: the Strike is done.`);
     else if (r.state === "back") out.push(`${what} is back on ${r.name} for the rerolled hit.`);
   }

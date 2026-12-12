@@ -16,8 +16,21 @@ import { helpsOn } from "./helps.mjs";
 import { REROLL_WITHIN } from "./commonlogic.mjs";
 
 const EB = "lythara-encounter-builder";
-export const spellSavesOn = () => { try { return game.settings.get(ID, "spellSaves"); } catch { return false; } };
-const runnerPlays = token => { if (!game.modules.get(EB)?.active) return false; try { return (token?.document ?? token)?.getFlag?.(EB, "run") === true; } catch { return false; } };
+export const spellSavesOn = () => {
+  try {
+    return game.settings.get(ID, "spellSaves");
+  } catch {
+    return false;
+  }
+};
+const runnerPlays = token => {
+  if (!game.modules.get(EB)?.active) return false;
+  try {
+    return (token?.document ?? token)?.getFlag?.(EB, "run") === true;
+  } catch {
+    return false;
+  }
+};
 const localized = html => String(html ?? "").replace(/@Localize\[([^\]]+)\]/g, (m, k) => game.i18n.localize(k));
 
 /** A save against a spell was made. saver: its token document (or actor); save: { dc, stat, degree, origin, card, key, reroll };
@@ -25,7 +38,9 @@ const localized = html => String(html ?? "").replace(/@Localize\[([^\]]+)\]/g, (
     card (a Toolbelt row's token id, or "save"). */
 export async function onSpellSave(saver, save, message, slot) {
   if (!spellSavesOn() || save?.degree == null || !message) return null;
-  const actor = saver?.actor ?? saver, token = saver?.actor ? saver : tokenOf(actor); if (!actor) return null;
+  const actor = saver?.actor ?? saver,
+    token = saver?.actor ? saver : tokenOf(actor);
+  if (!actor) return null;
   /* 0.12.1 live test: a spell lost to a flat check, or a target its targeting flat check failed against, takes nothing from the spell
      (the cast card says so); read from the card the save is on (a Toolbelt row sits on the cast card) */
   const flat = message.flags?.[ID]?.flat;
@@ -33,112 +48,229 @@ export async function onSpellSave(saver, save, message, slot) {
   /* review 6: a row this card already answered for this key and result (a reload, a new active GM, a later Toolbelt write) */
   const had = message.flags?.[ID]?.spellSaves?.[slot];
   if (had && had.key === save.key && had.degree === save.degree && had.value === (save.value ?? null)) return null;
-  const spell = (message.item?.type === "spell" ? message.item : null) ?? await fromUuid(save.origin).catch(() => null);
+  const spell = (message.item?.type === "spell" ? message.item : null) ?? (await fromUuid(save.origin).catch(() => null));
   if (spell?.type !== "spell") return null;
-  const caster = spell.actor, casterToken = tokenOf(caster);
+  const caster = spell.actor,
+    casterToken = tokenOf(caster);
   /* cm-1: a card the Runner made, or a monster the Runner plays, is the Runner's */
   if (ownedElsewhere(message) || runnerPlays(casterToken)) return null;
   const html = localized(spell.description ?? spell.system?.description?.value);
-  const results = readResults(html, { durationText: spell.system?.duration?.value ?? "", sustained: !!spell.system?.duration?.sustained, sustainEnds: spellEndsOn() });   /* review E6: with nothing to end them early, a sustained spell's results stay the GM's (live test: as sustained, not as a plain 1 minute) */
+  const results = readResults(html, {
+    durationText: spell.system?.duration?.value ?? "",
+    sustained: !!spell.system?.duration?.sustained,
+    sustainEnds: spellEndsOn(),
+  }); /* review E6: with nothing to end them early, a sustained spell's results stay the GM's (live test: as sustained, not as a plain 1 minute) */
   const texts = degreeTexts(html);
   /* a reroll (Toolbelt rewrites the row; PF2e makes a new save card): what the first result put on comes off first */
   const last = actor.flags?.[ID]?.lastSpellSave ?? null;
-  if (last && !last.replaced && (last.key === save.key || (save.reroll && last.origin === save.origin)) && Date.now() - (last.at ?? 0) < REROLL_WITHIN) {
+  if (
+    last &&
+    !last.replaced &&
+    (last.key === save.key || (save.reroll && last.origin === save.origin)) &&
+    Date.now() - (last.at ?? 0) < REROLL_WITHIN
+  ) {
     await undoRows(last.rows ?? []);
-    const old = game.messages.get(last.card);   /* review 1: the same card and slot (a Toolbelt reroll) is simply written over below */
-    if (!(last.card === message.id && last.slot === slot) && old?.flags?.[ID]?.spellSaves?.[last.slot]) await old.update({ [`flags.${ID}.spellSaves.${last.slot}.replaced`]: true }).catch(() => {});
+    const old = game.messages.get(last.card); /* review 1: the same card and slot (a Toolbelt reroll) is simply written over below */
+    if (!(last.card === message.id && last.slot === slot) && old?.flags?.[ID]?.spellSaves?.[last.slot])
+      await old.update({ [`flags.${ID}.spellSaves.${last.slot}.replaced`]: true }).catch(() => {});
   }
   const r = results[save.degree];
-  const name = token?.name ?? actor.name, rows = [];
-  const hidden = !!token?.hidden || nameHidden(token) ||   /* code review CM-1 (0.13.4) */ !!save.private;   /* review 9: a name or a private save players can't see */
+  const name = token?.name ?? actor.name,
+    rows = [];
+  const hidden =
+    !!token?.hidden ||
+    nameHidden(token) ||
+    /* code review CM-1 (0.13.4) */ !!save.private; /* review 9: a name or a private save players can't see */
   if (r) {
     const text = texts[save.degree] ?? "";
     if (r.gm) rows.push({ state: "gm", name, text, hidden: true });
     else {
       const imm = new Set((actor.attributes?.immunities ?? []).map(x => x.type));
       /* a spell trait or its "-effects" immunity (fear: "fear-effects", PF2e's immunity names) */
-      const traitImm = immuneTo(actor, spell) ?? (spell.system?.traits?.value ?? []).find(t => imm.has(`${t}-effects`))
-        ?? (notUnderstood(caster, actor, spell) ? "linguistic" : null);
+      const traitImm =
+        immuneTo(actor, spell) ??
+        (spell.system?.traits?.value ?? []).find(t => imm.has(`${t}-effects`)) ??
+        (notUnderstood(caster, actor, spell) ? "linguistic" : null);
       for (const c of r.conds) {
-        if (traitImm || imm.has(c.slug)) { rows.push({ state: "immune", name, cond: c.slug, why: imm.has(c.slug) ? null : traitImm, hidden: true }); continue; }
-        try { rows.push(await putOn(actor, token, c, { caster, casterToken, spell, save, name, hidden })); }
-        catch (e) { console.error(`${ID} | spell save`, e); rows.push({ state: "gm", name, text: `${c.slug}: an error, see the console`, hidden: true }); }
+        if (traitImm || imm.has(c.slug)) {
+          rows.push({ state: "immune", name, cond: c.slug, why: imm.has(c.slug) ? null : traitImm, hidden: true });
+          continue;
+        }
+        try {
+          rows.push(await putOn(actor, token, c, { caster, casterToken, spell, save, name, hidden }));
+        } catch (e) {
+          console.error(`${ID} | spell save`, e);
+          rows.push({ state: "gm", name, text: `${c.slug}: an error, see the console`, hidden: true });
+        }
       }
       /* 0.13.0 (cm-9): a hold in the result ("can't reduce its frightened value below 1 for 1 minute"): kept on the creature's
          source record, tied to what ends it (a time, the spell running, the caster's emanation); one nothing here can end goes to the GM */
-      let restText = text, holds = [];
-      try {   /* review B7: a hold's error never costs the conditions' card row and Undo */
-        const given = rows.filter(x => x.state === "on" || x.state === "already").map(x => x.cond).filter(Boolean);   /* review B6: only what went on */
+      let restText = text,
+        holds = [];
+      try {
+        /* review B7: a hold's error never costs the conditions' card row and Undo */
+        const given = rows
+          .filter(x => x.state === "on" || x.state === "already")
+          .map(x => x.cond)
+          .filter(Boolean); /* review B6: only what went on */
         holds = !traitImm && given.length ? readHolds(text, { given }).filter(h => given.includes(h.slug)) : [];
         if (holds.length) {
-          const run = caster ? runningOf(caster).filter(x => x.uuid === spell?.uuid).at(-1) ?? null : null;
+          const run = caster
+            ? (runningOf(caster)
+                .filter(x => x.uuid === spell?.uuid)
+                .at(-1) ?? null)
+            : null;
           const area = spell?.system?.area?.type === "emanation" ? Number(spell.system.area.value) || null : null;
-          const res = await addHolds(actor, holds, { name: spell?.name ?? "", actor: caster?.uuid ?? null, token: casterToken?.uuid ?? null, running: run?.key ?? null,
-            center: area ? casterToken?.uuid ?? null : null, feet: area }, { turnOf: caster?.combatant ?? null });
-          const added = res?.added ?? [], left = res?.left ?? holds;
-          if (added.length) rows.push({ state: "hold", name, holds: added.map(h => h.id), words: added.map(h => h.words), actor: actor.uuid, hidden });
+          const res = await addHolds(
+            actor,
+            holds,
+            {
+              name: spell?.name ?? "",
+              actor: caster?.uuid ?? null,
+              token: casterToken?.uuid ?? null,
+              running: run?.key ?? null,
+              center: area ? (casterToken?.uuid ?? null) : null,
+              feet: area,
+            },
+            { turnOf: caster?.combatant ?? null }
+          );
+          const added = res?.added ?? [],
+            left = res?.left ?? holds;
+          if (added.length)
+            rows.push({ state: "hold", name, holds: added.map(h => h.id), words: added.map(h => h.words), actor: actor.uuid, hidden });
           for (const h of left) rows.push({ state: "gm", name, text: h.words, hidden: true });
           for (const h of holds) restText = restText.replace(h.words, " ");
         }
-      } catch (e) { console.error(`${ID} | holds`, e); }
+      } catch (e) {
+        console.error(`${ID} | holds`, e);
+      }
       /* 0.13.1 (D7): "the creature can spend an Interact action rubbing its eyes to end the blinded condition": a button on this row */
-      if (helpsOn()) for (const x of readInteract(text)) { const row = rows.find(y => y.state === "on" && y.cond === x.slug && !y.interact && !y.raised);   /* review B3: a raised condition is another source's copy */ if (row) row.interact = { slug: x.slug, n: x.n, to: x.to, by: x.by, endsSpell: x.endsSpell, done: 0 }; }   /* test build 2: the label names it */
-      if (r.rest && r.conds.length && (!holds.length || readResult(restText).rest)) rows.push({ state: "rest", name, text: holds.length ? restText.replace(/\s+/g, " ").trim() : text, hidden: true });
-      else if (r.rest && !r.conds.length && /Spell Effect:/i.test(text)) rows.push({ state: "gm", name, text, hidden: true });   /* a linked effect by degree */
+      if (helpsOn())
+        for (const x of readInteract(text)) {
+          const row = rows.find(y => y.state === "on" && y.cond === x.slug && !y.interact && !y.raised);
+          /* review B3: a raised condition is another source's copy */ if (row)
+            row.interact = { slug: x.slug, n: x.n, to: x.to, by: x.by, endsSpell: x.endsSpell, done: 0 };
+        } /* test build 2: the label names it */
+      if (r.rest && r.conds.length && (!holds.length || readResult(restText).rest))
+        rows.push({ state: "rest", name, text: holds.length ? restText.replace(/\s+/g, " ").trim() : text, hidden: true });
+      else if (r.rest && !r.conds.length && /Spell Effect:/i.test(text))
+        rows.push({ state: "gm", name, text, hidden: true }); /* a linked effect by degree */
     }
   }
   /* the card first (review: its line and Undo), as a whole slot (a reroll's rows replace the first ones, not merged) */
   const entry = { rows, undone: false, at: Date.now(), key: save.key, degree: save.degree, value: save.value ?? null };
   if (rows.length || had) await message.update({ [`flags.${ID}.spellSaves.${slot}`]: new foundry.data.operators.ForcedReplacement(entry) });
-  await actor.update({ [`flags.${ID}.lastSpellSave`]: new foundry.data.operators.ForcedReplacement({ key: save.key, origin: save.origin, card: message.id, slot, rows, at: Date.now() }) }).catch(e => console.warn(`${ID} | lastSpellSave`, e));
+  await actor
+    .update({
+      [`flags.${ID}.lastSpellSave`]: new foundry.data.operators.ForcedReplacement({
+        key: save.key,
+        origin: save.origin,
+        card: message.id,
+        slot,
+        rows,
+        at: Date.now(),
+      }),
+    })
+    .catch(e => console.warn(`${ID} | lastSpellSave`, e));
   return rows;
 }
 
 /** A spell's cast rank for a save against it: the card's, else the spell's own (0.13.1, counteract). */
-const castRank = (spell, save) => Number(game.messages.get(save.card)?.flags?.pf2e?.origin?.castRank) || Number(save.castRank) || Number(spell?.rank) || null;
+const castRank = (spell, save) =>
+  Number(game.messages.get(save.card)?.flags?.pf2e?.origin?.castRank) || Number(save.castRank) || Number(spell?.rank) || null;
 
 /** Put one condition on: with a duration, the module's timed effect (Undo deletes it); without, the plain condition at that value. */
 async function putOn(actor, token, c, { caster, casterToken, spell, save, name, hidden }) {
   const row = { state: "on", name, cond: c.slug, value: c.value, duration: c.duration, hidden, actor: actor.uuid };
   if (c.duration) {
     const origin = c.duration.whose === "caster" && caster && caster.uuid !== actor.uuid ? { actor: caster, token: casterToken } : null;
-    const eff = await putTimed(token ?? actor, { slug: c.slug, value: c.value ?? 1, duration: { value: c.duration.value, unit: c.duration.unit, expiry: c.duration.expiry }, origin, dc: save.dc, stat: save.stat, source: spell.name,
-      counter: { rank: castRank(spell, save), spell: true, item: spell.uuid ?? null, running: caster ? runningOf(caster).filter(x => x.uuid === spell.uuid).at(-1)?.key ?? null : null, traits: spell.system?.traits?.value ?? [] } });
+    const eff = await putTimed(token ?? actor, {
+      slug: c.slug,
+      value: c.value ?? 1,
+      duration: { value: c.duration.value, unit: c.duration.unit, expiry: c.duration.expiry },
+      origin,
+      dc: save.dc,
+      stat: save.stat,
+      source: spell.name,
+      counter: {
+        rank: castRank(spell, save),
+        spell: true,
+        item: spell.uuid ?? null,
+        running: caster
+          ? (runningOf(caster)
+              .filter(x => x.uuid === spell.uuid)
+              .at(-1)?.key ?? null)
+          : null,
+        traits: spell.system?.traits?.value ?? [],
+      },
+    });
     if (!eff) return { ...row, state: "gm", text: `${c.slug}: could not be made`, hidden: true };
     return { ...row, effect: eff.id };
   }
-  const had = actor.getCondition?.(c.slug) ?? null, before = had ? Number(had.value ?? 1) || 1 : 0;
+  const had = actor.getCondition?.(c.slug) ?? null,
+    before = had ? Number(had.value ?? 1) || 1 : 0;
   if (had && (!c.value || before >= c.value)) return { ...row, state: "already" };
-  if (had && c.value) { await game.pf2e.ConditionManager.updateConditionValue(had.id, actor, c.value); return { ...row, raised: had.id, from: before }; }
+  if (had && c.value) {
+    await game.pf2e.ConditionManager.updateConditionValue(had.id, actor, c.value);
+    return { ...row, raised: had.id, from: before };
+  }
   const made = await actor.increaseCondition(c.slug, c.value ? { value: c.value } : {});
-  const id = made?.id ?? actor.getCondition?.(c.slug)?.id ?? null, cond = id ? actor.items.get(id) : null;
+  const id = made?.id ?? actor.getCondition?.(c.slug)?.id ?? null,
+    cond = id ? actor.items.get(id) : null;
   /* test build 1 of 0.13.1: a plain copy (frightened from Fear) kept no source, so counteract could only hand it to the GM; it keeps the
      spell, its cast rank and DC now (a condition the DC feature tracks already has its own record) */
-  if (cond && !cond.flags?.[ID]?.dc?.dc && save.dc) await cond.update({ [`flags.${ID}.dc`]: { dc: save.dc, stat: save.stat ?? null, rank: castRank(spell, save), source: spell?.name ?? null,
-    by: caster?.uuid ?? null, origin: spell?.uuid ?? null, card: save.card ?? null, how: null, set: "spell", value: cond.value ?? null, at: Date.now() } }).catch(e => console.warn(`${ID} | source`, e));
+  if (cond && !cond.flags?.[ID]?.dc?.dc && save.dc)
+    await cond
+      .update({
+        [`flags.${ID}.dc`]: {
+          dc: save.dc,
+          stat: save.stat ?? null,
+          rank: castRank(spell, save),
+          source: spell?.name ?? null,
+          by: caster?.uuid ?? null,
+          origin: spell?.uuid ?? null,
+          card: save.card ?? null,
+          how: null,
+          set: "spell",
+          value: cond.value ?? null,
+          at: Date.now(),
+        },
+      })
+      .catch(e => console.warn(`${ID} | source`, e));
   return { ...row, made: id };
 }
 
 /** Take back what rows put on (the GM's Undo, a reroll). */
 async function undoRows(rows) {
   for (const r of rows ?? []) {
-    if (r.state === "hold") { const a = await fromUuid(r.actor).catch(() => null); if (a) await dropHolds(a, r.holds ?? []).catch(e => console.warn(`${ID} | undo`, e)); continue; }   /* 0.13.0 */
+    if (r.state === "hold") {
+      const a = await fromUuid(r.actor).catch(() => null);
+      if (a) await dropHolds(a, r.holds ?? []).catch(e => console.warn(`${ID} | undo`, e));
+      continue;
+    } /* 0.13.0 */
     if (r.state !== "on") continue;
-    const actor = await fromUuid(r.actor).catch(() => null); if (!actor) continue;
-    if (r.effect && actor.items.has(r.effect)) await actor.deleteEmbeddedDocuments("Item", [r.effect]).catch(e => console.warn(`${ID} | undo`, e));
+    const actor = await fromUuid(r.actor).catch(() => null);
+    if (!actor) continue;
+    if (r.effect && actor.items.has(r.effect))
+      await actor.deleteEmbeddedDocuments("Item", [r.effect]).catch(e => console.warn(`${ID} | undo`, e));
     /* review 7: only while the condition is still as this put it (another source may have raised it since) */
-    else if (r.made && actor.items.has(r.made) && (r.value == null || Number(actor.items.get(r.made).value ?? 0) === r.value)) await actor.deleteEmbeddedDocuments("Item", [r.made]).catch(e => console.warn(`${ID} | undo`, e));
-    else if (r.raised && actor.items.has(r.raised) && Number(actor.items.get(r.raised).value ?? 0) === r.value) await game.pf2e.ConditionManager.updateConditionValue(r.raised, actor, r.from).catch(e => console.warn(`${ID} | undo`, e));
+    else if (r.made && actor.items.has(r.made) && (r.value == null || Number(actor.items.get(r.made).value ?? 0) === r.value))
+      await actor.deleteEmbeddedDocuments("Item", [r.made]).catch(e => console.warn(`${ID} | undo`, e));
+    else if (r.raised && actor.items.has(r.raised) && Number(actor.items.get(r.raised).value ?? 0) === r.value)
+      await game.pf2e.ConditionManager.updateConditionValue(r.raised, actor, r.from).catch(e => console.warn(`${ID} | undo`, e));
   }
 }
 
 export async function undoSpellSaves(message, slot) {
   if (!/^[\w-]+$/.test(String(slot ?? ""))) return false;
-  return undoOnce(message, `spellSaves.${slot}`, async s => {   /* code review CM-2 (0.13.5): the one Undo */
+  return undoOnce(message, `spellSaves.${slot}`, async s => {
+    /* code review CM-2 (0.13.5): the one Undo */
     /* review 7: a later reroll must not take these back a second time */
     for (const a of new Set((s.rows ?? []).map(r => r.actor).filter(Boolean))) {
-      const actor = await fromUuid(a).catch(() => null), l = actor?.flags?.[ID]?.lastSpellSave;
-      if (l && l.card === message.id && l.slot === slot) await actor.update({ [`flags.${ID}.lastSpellSave.replaced`]: true }).catch(() => {});
+      const actor = await fromUuid(a).catch(() => null),
+        l = actor?.flags?.[ID]?.lastSpellSave;
+      if (l && l.card === message.id && l.slot === slot)
+        await actor.update({ [`flags.${ID}.lastSpellSave.replaced`]: true }).catch(() => {});
     }
     await undoRows(s.rows);
   });
@@ -146,21 +278,35 @@ export async function undoSpellSaves(message, slot) {
 undoFor("spellSaves", (message, data) => undoSpellSaves(message, data?.slot));
 
 export function renderSpellSaves(message, html) {
-  const all = message?.flags?.[ID]?.spellSaves; if (!all || !html?.querySelector) return;
+  const all = message?.flags?.[ID]?.spellSaves;
+  if (!all || !html?.querySelector) return;
   html.querySelector(".acm-spellsaves")?.remove();
   if (!game.user.isGM && message.isContentVisible === false) return;
-  const box = document.createElement("div"); box.className = "acm-spellsaves";
-  box.style.cssText = "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
+  const box = document.createElement("div");
+  box.className = "acm-spellsaves";
+  box.style.cssText =
+    "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
   for (const [slot, s] of Object.entries(all)) {
     if (s.replaced) continue;
     const rows = (s.rows ?? []).filter(r => game.user.isGM || !r.hidden);
-    const words = spellSaveWords(rows, { undone: s.undone, gm: game.user.isGM }); if (!words.length) continue;
-    const p = document.createElement("p"); p.style.margin = "0"; p.textContent = words.join(" "); box.append(p);
+    const words = spellSaveWords(rows, { undone: s.undone, gm: game.user.isGM });
+    if (!words.length) continue;
+    const p = document.createElement("p");
+    p.style.margin = "0";
+    p.textContent = words.join(" ");
+    box.append(p);
     if (game.user.isGM && !s.undone && (s.rows ?? []).some(r => r.state === "on")) {
-      box.append(button("Undo", () => askUndo(message, "spellSaves", { slot }), { style: "margin:2px 0 4px;", what: "undo", data: { acmUndoSpellsave: slot } }));
+      box.append(
+        button("Undo", () => askUndo(message, "spellSaves", { slot }), {
+          style: "margin:2px 0 4px;",
+          what: "undo",
+          data: { acmUndoSpellsave: slot },
+        })
+      );
     }
   }
   if (!box.children.length) return;
   const content = html.querySelector(".message-content");
-  if (content) content.after(box); else html.append(box);
+  if (content) content.after(box);
+  else html.append(box);
 }

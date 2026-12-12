@@ -8,7 +8,15 @@ import { SUSTAIN_ID, DISMISS_ID } from "./spellendlogic.mjs";
 import { ONE_STRIKE } from "./onestrikelogic.mjs";
 import { DISARM } from "./maneuverlogic.mjs";
 
-const AFTER = { treatWounds: "Treat Wounds immunity", battleMedicine: "Battle Medicine immunity", shieldImmunity: "Shield immunity", shieldSpell: "the Shield spell's effect", guidanceImmunity: "Guidance immunity", treatPoison: "Treat Poison's bonus", treatDisease: "Treat Disease's bonus" };
+const AFTER = {
+  treatWounds: "Treat Wounds immunity",
+  battleMedicine: "Battle Medicine immunity",
+  shieldImmunity: "Shield immunity",
+  shieldSpell: "the Shield spell's effect",
+  guidanceImmunity: "Guidance immunity",
+  treatPoison: "Treat Poison's bonus",
+  treatDisease: "Treat Disease's bonus",
+};
 
 /** [{ kind, id, feature, what, choiceSet? }]. kind: "uuid" (a compendium document that must resolve), "slug" (an item slug a compendium
     must hold: `pack`), "roll" (a class in CONFIG.Dice.rolls), "api" (a dotted path under globalThis that must be a function), "source"
@@ -20,10 +28,27 @@ export const OUTSIDE = Object.freeze([
   { kind: "uuid", id: `Compendium.pf2e.actionspf2e.Item.${SUSTAIN_ID}`, feature: "spell-ending", what: "PF2e's Sustain action" },
   { kind: "uuid", id: `Compendium.pf2e.actionspf2e.Item.${DISMISS_ID}`, feature: "spell-ending", what: "PF2e's Dismiss action" },
   { kind: "uuid", id: DISARM, feature: "maneuvers", what: "Disarm's effect", choiceSet: true },
-  ...Object.keys(ONE_STRIKE).map(slug => ({ kind: "slug", id: slug, pack: "pf2e.spell-effects", feature: "one-strike", what: "Weapon Surge's effect" })),
+  ...Object.keys(ONE_STRIKE).map(slug => ({
+    kind: "slug",
+    id: slug,
+    pack: "pf2e.spell-effects",
+    feature: "one-strike",
+    what: "Weapon Surge's effect",
+  })),
   { kind: "roll", id: "DamageRoll", feature: "afflictions, maneuvers, helps, damage-abilities", what: "PF2e's damage roll" },
-  { kind: "api", id: "game.pf2e.ConditionManager.updateConditionValue", feature: "every feature that changes a condition's value", what: "PF2e's condition manager" },
-  { kind: "source", id: "finePowder", path: "CONFIG.Actor.documentClass.prototype.applyDamage", feature: "dying", what: "the option that marks PF2e's own applyDamage (the HP path skips it, its damage card says more)" },
+  {
+    kind: "api",
+    id: "game.pf2e.ConditionManager.updateConditionValue",
+    feature: "every feature that changes a condition's value",
+    what: "PF2e's condition manager",
+  },
+  {
+    kind: "source",
+    id: "finePowder",
+    path: "CONFIG.Actor.documentClass.prototype.applyDamage",
+    feature: "dying",
+    what: "the option that marks PF2e's own applyDamage (the HP path skips it, its damage card says more)",
+  },
 ]);
 
 /** The warning lines for the failed checks: [{ id, feature, what }] -> ["<what> (<id>), for <feature>"]. */

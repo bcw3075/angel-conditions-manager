@@ -5,20 +5,37 @@
    button for a creature a player owns, rolled at once for any other, damage by degree), a creature effect, condition or persistent
    damage on itself. Whatever it can't do goes to the GMs as a reminder with the ability's text. Every card has the GM's Undo. */
 import { ID, applyEffect, restoreCopies, nameHidden } from "./effect.mjs";
-import { askUndo, button as cardButton, damageCardAfter, damageRollClass, docSync, esc, isActiveGM, later, tokenOf, undoFor, undoOnce } from "./shared.mjs";
+import {
+  askUndo,
+  button as cardButton,
+  damageCardAfter,
+  damageRollClass,
+  docSync,
+  esc,
+  isActiveGM,
+  later,
+  tokenOf,
+  undoFor,
+  undoOnce,
+} from "./shared.mjs";
 import { readAbility, setsOff, dealtFromOptions, basicMultiplier, triggerWords, wordsOf, takenTypes } from "./triggerlogic.mjs";
 import { feetBetween, spaceOf } from "./logic.mjs";
 import { damageWords } from "./dyinglogic.mjs";
 import { degreeOf } from "./afterlogic.mjs";
 import { putTimed } from "./timers.mjs";
 
-
-export const triggersOn = () => { try { return game.settings.get(ID, "damageAbilities"); } catch { return false; } };
+export const triggersOn = () => {
+  try {
+    return game.settings.get(ID, "damageAbilities");
+  } catch {
+    return false;
+  }
+};
 const isDead = actor => !!actor?.isDead || (actor?.hitPoints?.value === 0 && actor?.hasCondition?.("dead"));
 /* PF2e's playersCanSeeName is false for every NPC token unless its name rule is on (traps; dying.mjs 0.9.0): found live in 0.12.0's test build */
 const secretName = t => nameHidden(t);
 const gms = () => game.users.filter(u => u.isGM).map(u => u.id);
-const MAX_DEPTH = 2;   /* a splash that sets off another creature's ability may set off one more, no further */
+const MAX_DEPTH = 2; /* a splash that sets off another creature's ability may set off one more, no further */
 
 /* ---------- what a blow dealt, written by the page that applied it ---------- */
 /** Each applyDamage under way on this page, by the uuid of the creature taking it: [{ dealt }]. */
@@ -26,40 +43,78 @@ const applying = new Map();
 
 /** What a damage roll deals now (persistent damage that only starts isn't taken yet; the end-of-turn roll of it is). */
 export function dealtOf(damage, { outcome = null, rollOptions = null, item = null } = {}) {
-  const types = new Set(), perType = {}; let total = 0;
-  if (typeof damage === "number") { if (damage > 0) { types.add("untyped"); perType.untyped = damage; total = damage; } }
+  const types = new Set(),
+    perType = {};
+  let total = 0;
+  if (typeof damage === "number") {
+    if (damage > 0) {
+      types.add("untyped");
+      perType.untyped = damage;
+      total = damage;
+    }
+  }
   for (const i of damage?.instances ?? []) {
     if (i.persistent && !i.options?.evaluatePersistent) continue;
-    const v = Number(i.total) || 0; if (v <= 0) continue;
-    types.add(i.type); perType[i.type] = (perType[i.type] ?? 0) + v; total += v;
+    const v = Number(i.total) || 0;
+    if (v <= 0) continue;
+    types.add(i.type);
+    perType[i.type] = (perType[i.type] ?? 0) + v;
+    total += v;
   }
   const opts = rollOptions instanceof Set ? [...rollOptions] : Array.isArray(rollOptions) ? rollOptions : [];
   const traits = new Set([...opts.filter(o => o.startsWith("item:trait:")).map(o => o.slice(11)), ...(item?.system?.traits?.value ?? [])]);
   const crit = outcome === "criticalSuccess" || opts.includes("check:outcome:critical-success") || damage?.options?.degreeOfSuccess === 3;
-  const attack = opts.includes("action:strike") || opts.some(o => o === "attack" || o.startsWith("item:type:weapon") || o.startsWith("item:type:melee"));
+  const attack =
+    opts.includes("action:strike") || opts.some(o => o === "attack" || o.startsWith("item:type:weapon") || o.startsWith("item:type:melee"));
   return { types: [...types], perType, total, crit, traits: [...traits], attack };
 }
 
 async function applyDamageWrap(wrapped, params = {}, ...rest) {
-  const uuid = this?.uuid, list = uuid ? (applying.get(uuid) ?? []) : null;
+  const uuid = this?.uuid,
+    list = uuid ? (applying.get(uuid) ?? []) : null;
   let entry = null;
   try {
     /* review 0.12.0, 3: the types it really takes, after its immunities and resistances */
-    const iwr = { immunities: (this?.attributes?.immunities ?? []).map(i => i.type), resistances: (this?.attributes?.resistances ?? []).map(r => ({ type: r.type, value: r.value })) };
+    const iwr = {
+      immunities: (this?.attributes?.immunities ?? []).map(i => i.type),
+      resistances: (this?.attributes?.resistances ?? []).map(r => ({ type: r.type, value: r.value })),
+    };
     entry = { dealt: takenTypes(dealtOf(params?.damage, params ?? {}), iwr) };
-  } catch (e) { console.warn(`${ID} | damage read`, e); }
-  if (list && entry) { list.push(entry); applying.set(uuid, list); }
-  try { return await wrapped(params, ...rest); }
-  finally { if (list && entry) { const i = list.indexOf(entry); if (i >= 0) list.splice(i, 1); if (!list.length) applying.delete(uuid); } }
+  } catch (e) {
+    console.warn(`${ID} | damage read`, e);
+  }
+  if (list && entry) {
+    list.push(entry);
+    applying.set(uuid, list);
+  }
+  try {
+    return await wrapped(params, ...rest);
+  } finally {
+    if (list && entry) {
+      const i = list.indexOf(entry);
+      if (i >= 0) list.splice(i, 1);
+      if (!list.length) applying.delete(uuid);
+    }
+  }
 }
 
 /** PF2e's applyDamage, wrapped on every page (it runs where the damage is applied): libWrapper when it is on, otherwise a plain wrap. */
 export function wrapApplyDamage() {
   const path = "CONFIG.Actor.documentClass.prototype.applyDamage";
-  if (globalThis.libWrapper) { try { libWrapper.register(ID, path, applyDamageWrap, "WRAPPER"); return "libWrapper"; } catch (e) { console.warn(`${ID} | libWrapper`, e); } }
-  const proto = CONFIG.Actor.documentClass?.prototype; if (!proto?.applyDamage || proto.applyDamage[`${ID}Wrapped`]) return null;
+  if (globalThis.libWrapper) {
+    try {
+      libWrapper.register(ID, path, applyDamageWrap, "WRAPPER");
+      return "libWrapper";
+    } catch (e) {
+      console.warn(`${ID} | libWrapper`, e);
+    }
+  }
+  const proto = CONFIG.Actor.documentClass?.prototype;
+  if (!proto?.applyDamage || proto.applyDamage[`${ID}Wrapped`]) return null;
   const orig = proto.applyDamage;
-  proto.applyDamage = function (...args) { return applyDamageWrap.call(this, (...a) => orig.apply(this, a), ...args); };
+  proto.applyDamage = function (...args) {
+    return applyDamageWrap.call(this, (...a) => orig.apply(this, a), ...args);
+  };
   proto.applyDamage[`${ID}Wrapped`] = true;
   return "plain";
 }
@@ -73,7 +128,8 @@ export function stampDealt(message, data) {
   if (pf2e?.context?.type !== "damage-taken") return;
   const uuid = pf2e.appliedDamage?.uuid ?? ChatMessage.implementation.getSpeakerActor?.(data?.speaker ?? message.speaker)?.uuid;
   if (uuid && hideFor.has(uuid)) message.updateSource({ whisper: gms() });
-  const list = uuid ? applying.get(uuid) : null, entry = list?.findLast?.(e => !e.used);
+  const list = uuid ? applying.get(uuid) : null,
+    entry = list?.findLast?.(e => !e.used);
   if (!entry) return;
   entry.used = true;
   message.updateSource({ [`flags.${ID}.dealt`]: entry.dealt });
@@ -82,11 +138,21 @@ export function stampDealt(message, data) {
 /* ---------- the abilities ---------- */
 /** A creature's passive abilities that fire on damage: [{ item, reading }]. */
 export function abilitiesOf(actor) {
-  const tok = tokenOf(actor), names = [actor?.name, tok?.name, actor?.prototypeToken?.name].filter(Boolean);
+  const tok = tokenOf(actor),
+    names = [actor?.name, tok?.name, actor?.prototypeToken?.name].filter(Boolean);
   const out = [];
   for (const item of actor?.itemTypes?.action ?? []) {
     let reading = null;
-    try { reading = readAbility({ html: item.system?.description?.value, actionType: item.system?.actionType?.value, names, traits: item.system?.traits?.value ?? [] }); } catch (e) { console.warn(`${ID} | ${item.name}`, e); }
+    try {
+      reading = readAbility({
+        html: item.system?.description?.value,
+        actionType: item.system?.actionType?.value,
+        names,
+        traits: item.system?.traits?.value ?? [],
+      });
+    } catch (e) {
+      console.warn(`${ID} | ${item.name}`, e);
+    }
     if (reading) out.push({ item, reading });
   }
   return out;
@@ -95,11 +161,15 @@ export function abilitiesOf(actor) {
 /** The active GM's page: a damage-taken card. Fires each ability the blow sets off, once a card. */
 export async function onDamageTaken(message) {
   if (!isActiveGM() || !triggersOn() || message.flags?.[ID]?.triggered) return null;
-  const actor = message.actor; if (!actor?.isOfType?.("creature")) return null;
-  const list = abilitiesOf(actor); if (!list.length) return null;
-  const ctx = message.flags?.pf2e?.context ?? {}, opts = ctx.options ?? [];
+  const actor = message.actor;
+  if (!actor?.isOfType?.("creature")) return null;
+  const list = abilitiesOf(actor);
+  if (!list.length) return null;
+  const ctx = message.flags?.pf2e?.context ?? {},
+    opts = ctx.options ?? [];
   if ((ctx.domains ?? []).includes("healing-received") || message.flags?.pf2e?.appliedDamage?.isHealing) return null;
-  const depth = Number(opts.find(o => o.startsWith("acm:trigger-depth:"))?.split(":")[2]) || 0; if (depth >= MAX_DEPTH) return null;
+  const depth = Number(opts.find(o => o.startsWith("acm:trigger-depth:"))?.split(":")[2]) || 0;
+  if (depth >= MAX_DEPTH) return null;
   const fromItem = opts.find(o => o.startsWith("acm:trigger-item:"))?.slice("acm:trigger-item:".length) ?? null;
   const flat = foundry.utils.flattenObject(game.i18n.translations?.PF2E?.Actor?.ApplyDamage ?? {});
   const none = damageWords(message.content, { none: [flat.TakesNoDamage, flat.ShieldAbsorbsAll, flat.StartsTakingDamage] }) === "none";
@@ -107,49 +177,110 @@ export async function onDamageTaken(message) {
   const dealt = { ...(stamp ?? dealtFromOptions(opts)), none };
   if (!stamp) dealt.total = (message.flags?.pf2e?.appliedDamage?.updates ?? []).reduce((a, u) => a + Math.max(0, Number(u.value) || 0), 0);
   /* review 0.12.0, 8: the token that took it, from the card (not whichever scene this page shows) */
-  const sp = message.speaker ?? {}, token = (sp.scene && sp.token ? game.scenes.get(sp.scene)?.tokens?.get(sp.token) : null) ?? tokenOf(actor);
+  const sp = message.speaker ?? {},
+    token = (sp.scene && sp.token ? game.scenes.get(sp.scene)?.tokens?.get(sp.token) : null) ?? tokenOf(actor);
   const origin = message.flags?.pf2e?.origin?.actor ? await fromUuid(message.flags.pf2e.origin.actor).catch(() => null) : null;
-  dealt.enemy = origin ? (origin.uuid !== actor.uuid && !(origin.isAllyOf?.(actor) ?? false)) : null;
+  dealt.enemy = origin ? origin.uuid !== actor.uuid && !(origin.isAllyOf?.(actor) ?? false) : null;
   const fire = list.filter(({ item, reading }) => item.uuid !== fromItem && setsOff(reading.trigger, dealt));
   if (!fire.length) return null;
   await message.update({ [`flags.${ID}.triggered`]: fire.map(f => f.item.id) });
   const out = [];
-  for (const f of fire) { try { out.push(await fireAbility(actor, f.item, f.reading, { from: message, dealt, depth, token })); } catch (e) { console.error(`${ID} | ${f.item.name}`, e); } }
+  for (const f of fire) {
+    try {
+      out.push(await fireAbility(actor, f.item, f.reading, { from: message, dealt, depth, token }));
+    } catch (e) {
+      console.error(`${ID} | ${f.item.name}`, e);
+    }
+  }
   return out;
 }
 
-const tookWords = dealt => (dealt?.types ?? []).length ? dealt.types.join(" and ") : "";
+const tookWords = dealt => ((dealt?.types ?? []).length ? dealt.types.join(" and ") : "");
 
 /** Fire one ability: the card first (saves point at it), then the splash's saves and what goes on the creature itself. */
 export async function fireAbility(actor, item, reading, { from = null, dealt = null, depth = 0, token: tok = null } = {}) {
-  const token = tok ?? tokenOf(actor), scene = token?.parent ?? null, name = token?.name ?? actor.name, hidden = !!token?.hidden;
-  const parts = [], rows = [], done = [], undo = { made: [], conds: [], old: [] };
-  let gmLeft = reading.gm, walls = true;
+  const token = tok ?? tokenOf(actor),
+    scene = token?.parent ?? null,
+    name = token?.name ?? actor.name,
+    hidden = !!token?.hidden;
+  const parts = [],
+    rows = [],
+    done = [],
+    undo = { made: [], conds: [], old: [] };
+  let gmLeft = reading.gm,
+    walls = true;
   /* an elite creature's ability: DC +2 and damage +2; a weak one's -2 (as PF2e's own inline links show them, seen live 2026-12-04) */
   const adj = actor.isElite ? 2 : actor.isWeak ? -2 : 0;
   for (const [pi, p0] of reading.auto.entries()) {
     if (p0.kind !== "splash") continue;
-    const p = adj ? { ...p0, save: { ...p0.save, dc: p0.save.dc + adj }, damage: p0.damage.map((d, i) => i ? d : { ...d, formula: `${d.formula} ${adj > 0 ? "+" : "-"} ${Math.abs(adj)}` }) } : p0;
-    const f = p.damage.length > 1 ? `{${p.damage.map(d => `(${d.formula})[${d.type}]`).join(",")}}` : `(${p.damage[0].formula})[${p.damage[0].type}]`;
+    const p = adj
+      ? {
+          ...p0,
+          save: { ...p0.save, dc: p0.save.dc + adj },
+          damage: p0.damage.map((d, i) => (i ? d : { ...d, formula: `${d.formula} ${adj > 0 ? "+" : "-"} ${Math.abs(adj)}` })),
+        }
+      : p0;
+    const f =
+      p.damage.length > 1
+        ? `{${p.damage.map(d => `(${d.formula})[${d.type}]`).join(",")}}`
+        : `(${p.damage[0].formula})[${p.damage[0].type}]`;
     /* review 0.12.0, 12: the creature's roll data; a formula that won't roll leaves the splash to the GM, with the card still posted */
     let roll = null;
-    try { roll = await new (damageRollClass() ?? Roll)(f, actor.getRollData?.() ?? {}).evaluate(); } catch (e) { console.error(`${ID} | ${item.name} damage`, e); gmLeft = true; continue; }
+    try {
+      roll = await new (damageRollClass() ?? Roll)(f, actor.getRollData?.() ?? {}).evaluate();
+    } catch (e) {
+      console.error(`${ID} | ${item.name} damage`, e);
+      gmLeft = true;
+      continue;
+    }
     parts.push({ ...p, total: roll.total, roll: roll.toJSON(), at: pi });
     if (!scene || !token) continue;
-    const grid = scene.grid?.size ?? 100, feet = scene.grid?.distance ?? 5, here = spaceOf(token, grid);
+    const grid = scene.grid?.size ?? 100,
+      feet = scene.grid?.distance ?? 5,
+      here = spaceOf(token, grid);
     if (p.reach > 5 && canvas?.scene?.id !== scene.id) walls = false;
     for (const t of scene.tokens.contents) {
       if (t.id === token.id || !t.actor?.isOfType?.("creature") || isDead(t.actor)) continue;
       if (feetBetween(here, spaceOf(t, grid), feet) > p.reach || (p.reach > 5 && !lineOfEffect(scene, token, t))) continue;
-      rows.push({ token: t.uuid, actor: t.actor.uuid, name: t.name, secret: secretName(t), hidden: !!t.hidden, part: parts.length - 1, state: "waiting", degree: null, amount: null, card: null,
+      rows.push({
+        token: t.uuid,
+        actor: t.actor.uuid,
+        name: t.name,
+        secret: secretName(t),
+        hidden: !!t.hidden,
+        part: parts.length - 1,
+        state: "waiting",
+        degree: null,
+        amount: null,
+        card: null,
         /* a hidden creature's splash is rolled for everyone (a player's button would show it) */
-        player: !!t.actor.hasPlayerOwner && !hidden && !t.hidden });
+        player: !!t.actor.hasPlayerOwner && !hidden && !t.hidden,
+      });
     }
   }
   if (!walls) done.push("(GM) Walls weren't checked: the scene isn't open on the GM's page.");
   const gmOnly = hidden || !reading.auto.length;
-  const c = { actor: actor.uuid, token: token?.uuid ?? null, item: item.uuid, ability: item.name, name, secret: secretName(token), hidden, took: tookWords(dealt), from: from?.id ?? null, depth,
-    traits: item.system?.traits?.value ?? [], parts, rows, done, gm: gmLeft, text: gmLeft ? wordsOf(item.system?.description?.value) : "", undo, undone: false, at: Date.now() };
+  const c = {
+    actor: actor.uuid,
+    token: token?.uuid ?? null,
+    item: item.uuid,
+    ability: item.name,
+    name,
+    secret: secretName(token),
+    hidden,
+    took: tookWords(dealt),
+    from: from?.id ?? null,
+    depth,
+    traits: item.system?.traits?.value ?? [],
+    parts,
+    rows,
+    done,
+    gm: gmLeft,
+    text: gmLeft ? wordsOf(item.system?.description?.value) : "",
+    undo,
+    undone: false,
+    at: Date.now(),
+  };
   const card = await ChatMessage.implementation.create({
     speaker: ChatMessage.implementation.getSpeaker({ actor, token }),
     content: `<p><strong>${esc(item.name)}</strong></p>`,
@@ -163,19 +294,40 @@ export async function fireAbility(actor, item, reading, { from = null, dealt = n
       if (p.kind === "effect") {
         const r = await applyEffect(actor, p.uuid, { self: true, cast: card.id });
         if (r.effect) undo.made.push(r.effect.id);
-        if (r.old?.length) undo.old.push(...r.old);   /* review 0.12.0, 5: a renewed effect's earlier copy comes back on Undo */
-        done.push(r.state === "on" || r.state === "renewed" ? `${name} gets ${p.name}.` : r.state === "already" ? `${name} already has ${p.name}.` : `${p.name}: for the GM to put on (${r.state}).`);
+        if (r.old?.length) undo.old.push(...r.old); /* review 0.12.0, 5: a renewed effect's earlier copy comes back on Undo */
+        done.push(
+          r.state === "on" || r.state === "renewed"
+            ? `${name} gets ${p.name}.`
+            : r.state === "already"
+              ? `${name} already has ${p.name}.`
+              : `${p.name}: for the GM to put on (${r.state}).`
+        );
       } else if (p.kind === "condition") {
         const word = `${p.slug}${p.value ? ` ${p.value}` : ""}`;
         if (p.duration) {
-          const eff = await putTimed(actor, { slug: p.slug, value: p.value ?? 1, duration: p.duration, hidden, source: item.name, label: item.name });
-          if (eff) { undo.made.push(eff.id); done.push(`${name} is ${word} for ${p.duration.value} ${p.duration.unit.replace(/s$/, p.duration.value === 1 ? "" : "s")}.`); }
+          const eff = await putTimed(actor, {
+            slug: p.slug,
+            value: p.value ?? 1,
+            duration: p.duration,
+            hidden,
+            source: item.name,
+            label: item.name,
+          });
+          if (eff) {
+            undo.made.push(eff.id);
+            done.push(`${name} is ${word} for ${p.duration.value} ${p.duration.unit.replace(/s$/, p.duration.value === 1 ? "" : "s")}.`);
+          }
         } else {
-          const had = actor.getCondition?.(p.slug) ?? actor.itemTypes?.condition?.find(x => x.slug === p.slug) ?? null, was = had ? (had.value ?? 1) : null;
-          if (had && (!p.value || (had.value ?? 0) >= p.value)) { done.push(`${name} is already ${had.value ? `${p.slug} ${had.value}` : p.slug}.`); continue; }
+          const had = actor.getCondition?.(p.slug) ?? actor.itemTypes?.condition?.find(x => x.slug === p.slug) ?? null,
+            was = had ? (had.value ?? 1) : null;
+          if (had && (!p.value || (had.value ?? 0) >= p.value)) {
+            done.push(`${name} is already ${had.value ? `${p.slug} ${had.value}` : p.slug}.`);
+            continue;
+          }
           if (had) await game.pf2e.ConditionManager.updateConditionValue(had.id, actor, p.value);
           else {
-            const cond = game.pf2e.ConditionManager.getCondition(p.slug); if (!cond) continue;
+            const cond = game.pf2e.ConditionManager.getCondition(p.slug);
+            if (!cond) continue;
             if (p.value && cond.system?.value?.isValued) cond.updateSource({ "system.value.value": p.value });
             cond.updateSource({ [`flags.${ID}.trigger`]: card.id });
             const [made] = await actor.createEmbeddedDocuments("Item", [cond.toObject()]);
@@ -185,32 +337,50 @@ export async function fireAbility(actor, item, reading, { from = null, dealt = n
           done.push(`${name} is ${word}.`);
         }
       } else if (p.kind === "persistent") {
-        const cond = game.pf2e.ConditionManager.getCondition("persistent-damage"); if (!cond) continue;
+        const cond = game.pf2e.ConditionManager.getCondition("persistent-damage");
+        if (!cond) continue;
         cond.updateSource({ system: { persistent: { formula: p.formula, damageType: p.type, dc: 15 } }, [`flags.${ID}.trigger`]: card.id });
         const [made] = await actor.createEmbeddedDocuments("Item", [cond.toObject()]);
-        if (made) { undo.made.push(made.id); done.push(`${name} takes ${p.formula} persistent ${p.type} damage.`); }
+        if (made) {
+          undo.made.push(made.id);
+          done.push(`${name} takes ${p.formula} persistent ${p.type} damage.`);
+        }
       }
-    } catch (e) { console.error(`${ID} | ${item.name}`, e); done.push(`${item.name}: part of it failed; the GM applies it.`); }
+    } catch (e) {
+      console.error(`${ID} | ${item.name}`, e);
+      done.push(`${item.name}: part of it failed; the GM applies it.`);
+    }
   }
   await card.update({ [`flags.${ID}.trigger.done`]: done, [`flags.${ID}.trigger.undo`]: undo });
   /* the splash: any creature no player owns saves at once, privately; a player's creature gets the Save button */
-  for (const [i, r] of rows.entries()) if (!r.player) await rollTriggerSave(card, i, { auto: true }).catch(e => console.error(`${ID} | save`, e));
+  for (const [i, r] of rows.entries())
+    if (!r.player) await rollTriggerSave(card, i, { auto: true }).catch(e => console.error(`${ID} | save`, e));
   return card.id;
 }
 
 /** Is the line from one token's centre to another's free of walls that block movement? Only checked when this page has the scene drawn. */
 function lineOfEffect(scene, a, b) {
   if (canvas?.scene?.id !== scene.id || !a.object || !b.object) return true;
-  try { return !CONFIG.Canvas.polygonBackends.move.testCollision(a.object.center, b.object.center, { type: "move", mode: "any" }); } catch { return true; }
+  try {
+    return !CONFIG.Canvas.polygonBackends.move.testCollision(a.object.center, b.object.center, { type: "move", mode: "any" });
+  } catch {
+    return true;
+  }
 }
 
 /** Roll one row's basic save on this page (a button, or at once for the GM's creatures). */
 export async function rollTriggerSave(card, i, { auto = false } = {}) {
-  const c = card?.flags?.[ID]?.trigger, r = c?.rows?.[i]; if (!r || c.undone || r.state !== "waiting") return null;
-  const p = c.parts[r.part], doc = await fromUuid(r.token).catch(() => null), actor = doc?.actor ?? (await fromUuid(r.actor).catch(() => null));
-  const save = actor?.saves?.[p.save.stat]; if (!save) return null;
+  const c = card?.flags?.[ID]?.trigger,
+    r = c?.rows?.[i];
+  if (!r || c.undone || r.state !== "waiting") return null;
+  const p = c.parts[r.part],
+    doc = await fromUuid(r.token).catch(() => null),
+    actor = doc?.actor ?? (await fromUuid(r.actor).catch(() => null));
+  const save = actor?.saves?.[p.save.stat];
+  if (!save) return null;
   return save.roll({
-    dc: { value: p.save.dc }, label: `${c.ability}: basic ${p.save.stat.charAt(0).toUpperCase()}${p.save.stat.slice(1)} save`,
+    dc: { value: p.save.dc },
+    label: `${c.ability}: basic ${p.save.stat.charAt(0).toUpperCase()}${p.save.stat.slice(1)} save`,
     extraRollOptions: [`acm:trigger:${card.id}:${i}`, "area-effect", ...(p.options ?? []), ...c.traits.map(t => `item:trait:${t}`)],
     ...(auto ? { skipDialog: true } : {}),
     /* review 0.12.0, 6: a hidden creature's save, or one against a hidden creature's ability, stays with the GMs */
@@ -220,31 +390,68 @@ export async function rollTriggerSave(card, i, { auto = false } = {}) {
 
 /** The active GM's page: a save card made by a row's roll. Damage by degree; a hero point's reroll takes the first result back. */
 export async function onTriggerSave(message) {
-  const ctx = message.flags?.pf2e?.context, opt = (ctx?.options ?? []).find(o => o.startsWith("acm:trigger:"));
+  const ctx = message.flags?.pf2e?.context,
+    opt = (ctx?.options ?? []).find(o => o.startsWith("acm:trigger:"));
   if (!opt || !isActiveGM()) return null;
-  const [, , cardId, idx] = opt.split(":"), card = game.messages.get(cardId), c = card?.flags?.[ID]?.trigger;
-  const rows = foundry.utils.deepClone(c?.rows ?? []), r = rows[Number(idx)];
-  if (!r || c.undone || message.actor?.uuid !== r.actor && message.actor?.uuid !== (await fromUuid(r.token).catch(() => null))?.actor?.uuid) return null;
-  if (!message.author?.isGM && !message.actor?.testUserPermission?.(message.author, "OWNER")) return null;   /* code review CMS-3 (0.13.4): rolled by its owner or a GM, as counteract checks */
+  const [, , cardId, idx] = opt.split(":"),
+    card = game.messages.get(cardId),
+    c = card?.flags?.[ID]?.trigger;
+  const rows = foundry.utils.deepClone(c?.rows ?? []),
+    r = rows[Number(idx)];
+  if (
+    !r ||
+    c.undone ||
+    (message.actor?.uuid !== r.actor && message.actor?.uuid !== (await fromUuid(r.token).catch(() => null))?.actor?.uuid)
+  )
+    return null;
+  if (!message.author?.isGM && !message.actor?.testUserPermission?.(message.author, "OWNER"))
+    return null; /* code review CMS-3 (0.13.4): rolled by its owner or a GM, as counteract checks */
   if (r.state === "saved" && !ctx.isReroll) return null;
-  const doc = await fromUuid(r.token).catch(() => null), target = doc?.actor; if (!target) return null;
-  const DR = damageRollClass(); if (!DR) return null;   /* code review CM-6 (0.13.5): no class, no throw inside the queue (warned once) */
+  const doc = await fromUuid(r.token).catch(() => null),
+    target = doc?.actor;
+  if (!target) return null;
+  const DR = damageRollClass();
+  if (!DR) return null; /* code review CM-6 (0.13.5): no class, no throw inside the queue (warned once) */
   if (r.card) await revert([r.card]);
-  const degree = degreeOf(ctx.outcome), mult = basicMultiplier(degree), p = c.parts[r.part];
-  const roll = DR.fromData(p.roll), dmg = mult === 1 ? roll : roll.alter(mult, 0);
-  r.state = "saved"; r.degree = degree; r.amount = mult ? dmg.total : 0; r.card = null;
+  const degree = degreeOf(ctx.outcome),
+    mult = basicMultiplier(degree),
+    p = c.parts[r.part];
+  const roll = DR.fromData(p.roll),
+    dmg = mult === 1 ? roll : roll.alter(mult, 0);
+  r.state = "saved";
+  r.degree = degree;
+  r.amount = mult ? dmg.total : 0;
+  r.card = null;
   if (mult) {
     try {
       const before = new Set(game.messages.contents.slice(-20).map(m => m.id));
       if (r.hidden) hideFor.add(target.uuid);
       /* live test 0.12.0: an immune festrog's row said "2 damage" when it took none; the row says what it really lost */
-      const hpNow = () => (target.hitPoints?.value ?? 0) + (target.hitPoints?.temp ?? 0), hp0 = hpNow();
-      try { await target.applyDamage({ damage: dmg, token: doc, rollOptions: new Set(["area-damage", ...c.traits, ...c.traits.map(t => `item:trait:${t}`), `acm:trigger-depth:${(c.depth ?? 0) + 1}`, `acm:trigger-item:${c.item}`]) }); }
-      finally { hideFor.delete(target.uuid); }
+      const hpNow = () => (target.hitPoints?.value ?? 0) + (target.hitPoints?.temp ?? 0),
+        hp0 = hpNow();
+      try {
+        await target.applyDamage({
+          damage: dmg,
+          token: doc,
+          rollOptions: new Set([
+            "area-damage",
+            ...c.traits,
+            ...c.traits.map(t => `item:trait:${t}`),
+            `acm:trigger-depth:${(c.depth ?? 0) + 1}`,
+            `acm:trigger-item:${c.item}`,
+          ]),
+        });
+      } finally {
+        hideFor.delete(target.uuid);
+      }
       const made = damageCardAfter(before, target);
       r.card = made?.id ?? null;
-      const lost = Math.max(0, hp0 - hpNow()); r.amount = lost && hpNow() <= 0 ? Math.max(lost, dmg.total) : lost;   /* HP stops at 0 */
-    } catch (e) { console.error(`${ID} | splash damage`, e); r.state = "error"; }
+      const lost = Math.max(0, hp0 - hpNow());
+      r.amount = lost && hpNow() <= 0 ? Math.max(lost, dmg.total) : lost; /* HP stops at 0 */
+    } catch (e) {
+      console.error(`${ID} | splash damage`, e);
+      r.state = "error";
+    }
   }
   await card.update({ [`flags.${ID}.trigger.rows`]: rows });
   return r;
@@ -253,59 +460,103 @@ export async function onTriggerSave(message) {
 /** PF2e's own damage Undo for damage-taken cards. */
 async function revert(ids) {
   for (const id of ids) {
-    const m = game.messages.get(id), applied = m?.flags?.pf2e?.appliedDamage;
+    const m = game.messages.get(id),
+      applied = m?.flags?.pf2e?.appliedDamage;
     if (!applied || applied.isReverted) continue;
     const target = docSync(applied.uuid);
-    if (target?.undoDamage) { await target.undoDamage(applied); await m.update({ "flags.pf2e.appliedDamage.isReverted": true }); }
+    if (target?.undoDamage) {
+      await target.undoDamage(applied);
+      await m.update({ "flags.pf2e.appliedDamage.isReverted": true });
+    }
   }
 }
 
 /** The GM's Undo: the splash's damage taken back, and what went on the creature itself removed or put back. */
 export async function undoTrigger(message) {
-  return undoOnce(message, "trigger", async c => {   /* code review CM-2 (0.13.5): the one Undo */
-  await revert(c.rows.map(r => r.card).filter(Boolean));
-  const doc = await fromUuid(c.actor).catch(() => null), actor = doc?.actor ?? doc;
-  if (actor) {
-    const gone = (c.undo?.made ?? []).filter(id => actor.items.has(id));
-    if (gone.length) await actor.deleteEmbeddedDocuments("Item", gone);
-    const back = (c.undo?.old ?? []).filter(d => !actor.items.has(d._id));
-    if (back.length) await restoreCopies(actor, back);
-    for (const k of c.undo?.conds ?? []) { const it = actor.items.get(k.id); if (it && k.was != null) await game.pf2e.ConditionManager.updateConditionValue(it.id, actor, k.was); }
-  }
+  return undoOnce(message, "trigger", async c => {
+    /* code review CM-2 (0.13.5): the one Undo */
+    await revert(c.rows.map(r => r.card).filter(Boolean));
+    const doc = await fromUuid(c.actor).catch(() => null),
+      actor = doc?.actor ?? doc;
+    if (actor) {
+      const gone = (c.undo?.made ?? []).filter(id => actor.items.has(id));
+      if (gone.length) await actor.deleteEmbeddedDocuments("Item", gone);
+      const back = (c.undo?.old ?? []).filter(d => !actor.items.has(d._id));
+      if (back.length) await restoreCopies(actor, back);
+      for (const k of c.undo?.conds ?? []) {
+        const it = actor.items.get(k.id);
+        if (it && k.was != null) await game.pf2e.ConditionManager.updateConditionValue(it.id, actor, k.was);
+      }
+    }
   });
 }
 undoFor("trigger", undoTrigger);
 
 /* ---------- drawing ---------- */
-const showDC = () => { if (game.user.isGM) return true; try { return !!game.settings.get("pf2e", "metagame_showDC"); } catch { return false; } };
+const showDC = () => {
+  if (game.user.isGM) return true;
+  try {
+    return !!game.settings.get("pf2e", "metagame_showDC");
+  } catch {
+    return false;
+  }
+};
 
 export function renderTrigger(message, html) {
-  const c = message?.flags?.[ID]?.trigger; if (!c || !html?.querySelector) return;
-  const content = html.querySelector(".message-content"); if (!content) return;
+  const c = message?.flags?.[ID]?.trigger;
+  if (!c || !html?.querySelector) return;
+  const content = html.querySelector(".message-content");
+  if (!content) return;
   content.querySelectorAll(".acm-trigger").forEach(n => n.remove());
-  const box = document.createElement("div"); box.className = "acm-trigger"; box.style.cssText = "font-size:var(--font-size-12, 12px);";
+  const box = document.createElement("div");
+  box.className = "acm-trigger";
+  box.style.cssText = "font-size:var(--font-size-12, 12px);";
   const gm = game.user.isGM;
-  const shown = gm ? c : { ...c, name: c.secret ? "A creature" : c.name, rows: c.rows.map(r => r.secret ? { ...r, name: "a creature" } : r) };   /* review 0.12.0, 7 */
-  for (const w of triggerWords(shown, { gm, showDC: showDC() })) { const p = document.createElement("p"); p.style.margin = "2px 0"; p.textContent = w; box.append(p); }
-  if (gm && c.gm && c.text) { const d = document.createElement("details"), s = document.createElement("summary"); s.textContent = "Ability text"; d.append(s); const p = document.createElement("p"); p.textContent = c.text; d.append(p); box.append(d); }
-  const button = (label, title, fn) => cardButton(label, fn, { title, again: true, what: "trigger" });
-  if (!c.undone) for (const [i, r] of c.rows.entries()) {
-    if (r.state !== "waiting" || (r.hidden && !gm)) continue;
-    const doc = docSync(r.token), actor = doc?.actor ?? docSync(r.actor);
-    if (!actor || !(gm || actor.isOwner)) continue;
-    const p = c.parts[r.part];
-    box.append(button(`Save: ${r.name}`, `Basic ${p.save.stat} save`, () => rollTriggerSave(message, i)));
+  const shown = gm
+    ? c
+    : {
+        ...c,
+        name: c.secret ? "A creature" : c.name,
+        rows: c.rows.map(r => (r.secret ? { ...r, name: "a creature" } : r)),
+      }; /* review 0.12.0, 7 */
+  for (const w of triggerWords(shown, { gm, showDC: showDC() })) {
+    const p = document.createElement("p");
+    p.style.margin = "2px 0";
+    p.textContent = w;
+    box.append(p);
   }
-  if (gm && !c.undone && (c.rows.some(r => r.card) || c.undo?.made?.length || c.undo?.conds?.length)) box.append(button("Undo", "Take back what this did", () => askUndo(message, "trigger")));
+  if (gm && c.gm && c.text) {
+    const d = document.createElement("details"),
+      s = document.createElement("summary");
+    s.textContent = "Ability text";
+    d.append(s);
+    const p = document.createElement("p");
+    p.textContent = c.text;
+    d.append(p);
+    box.append(d);
+  }
+  const button = (label, title, fn) => cardButton(label, fn, { title, again: true, what: "trigger" });
+  if (!c.undone)
+    for (const [i, r] of c.rows.entries()) {
+      if (r.state !== "waiting" || (r.hidden && !gm)) continue;
+      const doc = docSync(r.token),
+        actor = doc?.actor ?? docSync(r.actor);
+      if (!actor || !(gm || actor.isOwner)) continue;
+      const p = c.parts[r.part];
+      box.append(button(`Save: ${r.name}`, `Basic ${p.save.stat} save`, () => rollTriggerSave(message, i)));
+    }
+  if (gm && !c.undone && (c.rows.some(r => r.card) || c.undo?.made?.length || c.undo?.conds?.length))
+    box.append(button("Undo", "Take back what this did", () => askUndo(message, "trigger")));
   content.append(box);
 }
 
 /* ---------- hooks ---------- */
 export function triggerHooks() {
-  Hooks.on("createChatMessage", (message) => {
+  Hooks.on("createChatMessage", message => {
     if (!isActiveGM() || !triggersOn()) return;
     const type = message.flags?.pf2e?.context?.type;
     if (type === "damage-taken") later(() => onDamageTaken(message));
-    else if (type === "saving-throw" && (message.flags.pf2e.context.options ?? []).some(o => o.startsWith("acm:trigger:"))) later(() => onTriggerSave(message));
+    else if (type === "saving-throw" && (message.flags.pf2e.context.options ?? []).some(o => o.startsWith("acm:trigger:")))
+      later(() => onTriggerSave(message));
   });
 }

@@ -18,32 +18,65 @@ export const tokenOf = actor => actor?.token ?? actor?.getActiveTokens?.(false, 
 
 /** A document by uuid without a throw (code review CM-14): `fromUuidSync` throws for some uuids (a compendium not loaded, a malformed
     one); this answers null instead. */
-export const docSync = uuid => { if (!uuid) return null; try { return fromUuidSync(uuid, { strict: false }) ?? null; } catch { return null; } };
+export const docSync = uuid => {
+  if (!uuid) return null;
+  try {
+    return fromUuidSync(uuid, { strict: false }) ?? null;
+  } catch {
+    return null;
+  }
+};
 
 /** PF2e's DamageRoll class (code review CM-6): warned once, in the console and to the GM, when PF2e no longer registers it. */
 let rollWarned = false;
 export function damageRollClass() {
   const c = CONFIG.Dice?.rolls?.find(r => r.name === "DamageRoll") ?? null;
-  if (!c && !rollWarned) { rollWarned = true; console.error(`${ID} | PF2e's DamageRoll class was not found: damage this module rolls is skipped`); if (game.user?.isGM) ui.notifications?.error("Conditions Manager: PF2e's damage roll was not found (a PF2e update?). Damage it would roll is skipped; tell the module's author."); }
+  if (!c && !rollWarned) {
+    rollWarned = true;
+    console.error(`${ID} | PF2e's DamageRoll class was not found: damage this module rolls is skipped`);
+    if (game.user?.isGM)
+      ui.notifications?.error(
+        "Conditions Manager: PF2e's damage roll was not found (a PF2e update?). Damage it would roll is skipped; tell the module's author."
+      );
+  }
   return c;
 }
 
 /** PF2e's damage-taken card for this creature that appeared after `before` (a set of message ids read before applyDamage). Code review
     CM-6: matched on the creature, newest first, among the newest few cards. */
-export const damageCardAfter = (before, actor) => game.messages.contents.slice(-8).reverse()
-  .find(m => !before.has(m.id) && m.flags?.pf2e?.context?.type === "damage-taken" && m.flags?.pf2e?.appliedDamage?.uuid === actor?.uuid) ?? null;
+export const damageCardAfter = (before, actor) =>
+  game.messages.contents
+    .slice(-8)
+    .reverse()
+    .find(
+      m => !before.has(m.id) && m.flags?.pf2e?.context?.type === "damage-taken" && m.flags?.pf2e?.appliedDamage?.uuid === actor?.uuid
+    ) ?? null;
 
 /** A card's button: stops the click going further, is disabled while its job runs, and comes back when the job fails (or, with
     `again`, whenever it ends: for a button that can be pressed more than once, like a Save). */
 export function button(label, fn, { title = null, again = false, style = "margin:4px 4px 0 0;", what = "button", data = null } = {}) {
-  const b = document.createElement("button"); b.type = "button"; b.textContent = label; if (title) b.title = title;
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = label;
+  if (title) b.title = title;
   if (data) for (const [k, v] of Object.entries(data)) b.dataset[k] = v;
   b.style.cssText = `${style}width:auto;line-height:20px;padding:0 10px;`;
   b.addEventListener("click", ev => {
-    ev.preventDefault(); ev.stopPropagation(); b.disabled = true;
+    ev.preventDefault();
+    ev.stopPropagation();
+    b.disabled = true;
     const run = Promise.resolve().then(fn);
-    if (again) run.catch(e => console.error(`${ID} | ${what}`, e)).finally(() => { b.disabled = false; });
-    else run.catch(e => { console.error(`${ID} | ${what}`, e); b.disabled = false; });
+    if (again)
+      run
+        .catch(e => console.error(`${ID} | ${what}`, e))
+        .finally(() => {
+          b.disabled = false;
+        });
+    else
+      run.catch(e => {
+        console.error(`${ID} | ${what}`, e);
+        b.disabled = false;
+      });
   });
   return b;
 }
@@ -52,7 +85,13 @@ export function button(label, fn, { title = null, again = false, style = "margin
     scene nobody is viewing too), and every fight's combatants, once each by actor uuid; a token on the viewed scene wins over one
     elsewhere. Answers [{ actor, token }] (token: a TokenDocument, or null for a world actor with no token on any scene). */
 export function actorsAround() {
-  const out = new Map(), add = (actor, token) => { if (!actor?.uuid) return; const had = out.get(actor.uuid); if (!had || (token && !had.token) || token?.parent === canvas?.scene) out.set(actor.uuid, { actor, token: token ?? had?.token ?? null }); };
+  const out = new Map(),
+    add = (actor, token) => {
+      if (!actor?.uuid) return;
+      const had = out.get(actor.uuid);
+      if (!had || (token && !had.token) || token?.parent === canvas?.scene)
+        out.set(actor.uuid, { actor, token: token ?? had?.token ?? null });
+    };
   for (const a of game.actors ?? []) add(a, null);
   for (const sc of game.scenes ?? []) for (const t of sc.tokens ?? []) add(t.actor, t);
   for (const c of game.combats ?? []) for (const x of c.combatants ?? []) add(x.actor, x.token);
@@ -65,15 +104,33 @@ export function actorsAround() {
    failed job sees the failure (and is enabled again); the queue itself stays alive; the log names the job; a job that runs for more
    than 30 seconds (an await that never settles stops every automatic feature behind it) is reported once. NEVER call later() from
    inside a queued job and await it: the job would wait for itself. */
-let queue = Promise.resolve(), stuckWarned = false;
+let queue = Promise.resolve(),
+  stuckWarned = false;
 export const later = (job, label) => {
-  const what = label || job?.name || `the job queued at ${(new Error().stack?.split("\n")[2] ?? "").trim().replace(/^at\s+/, "").replace(/^.*\/scripts\//, "") || "an unknown place"}`;
+  const what =
+    label ||
+    job?.name ||
+    `the job queued at ${
+      (new Error().stack?.split("\n")[2] ?? "")
+        .trim()
+        .replace(/^at\s+/, "")
+        .replace(/^.*\/scripts\//, "") || "an unknown place"
+    }`;
   const run = queue.then(async () => {
     const t = setTimeout(() => {
       console.warn(`${ID} | ${what} has run for 30 seconds: every later automatic job waits for it`);
-      if (!stuckWarned && game.user?.isGM) { stuckWarned = true; ui.notifications?.warn("Conditions Manager: a job has been running for 30 seconds and the others are waiting for it. If nothing moves, reload this page."); }
+      if (!stuckWarned && game.user?.isGM) {
+        stuckWarned = true;
+        ui.notifications?.warn(
+          "Conditions Manager: a job has been running for 30 seconds and the others are waiting for it. If nothing moves, reload this page."
+        );
+      }
     }, 30000);
-    try { return await job(); } finally { clearTimeout(t); }
+    try {
+      return await job();
+    } finally {
+      clearTimeout(t);
+    }
   });
   queue = run.catch(e => console.error(`${ID} | ${what} failed:`, e));
   return run;
@@ -87,21 +144,42 @@ const answers = new Map();
 /** A feature says what it answers. `may` says who may ask (a GM by default); it is checked on the active GM's page with the asking user.
     `at` (optional) reads what must be read as the request arrives, before the queue (a fight's turn moves on while jobs wait): its answer
     reaches `run` as a fourth argument. */
-export function onAsk(what, run, may = (card, user) => !!user?.isGM, at = null) { answers.set(what, { run, may, at }); }
+export function onAsk(what, run, may = (card, user) => !!user?.isGM, at = null) {
+  answers.set(what, { run, may, at });
+}
 
 /** A click asks the active GM's page to do `what` to a card: done here, in the queue, when this is that page; otherwise sent as a hidden
     request whispered to the GMs, which the active GM's page answers (in its queue) and deletes. Only the active GM's page acts, so two
     GM pages never act on one card side by side; a request sent while no GM page is open is answered when one comes. */
 export async function askActiveGM(card, what, data = {}) {
   if (!card?.id || !answers.has(what)) return null;
-  if (isActiveGM()) { const now = readNow(card, what, data); return later(() => answer(card, what, data, game.user, now), `${what} (asked)`); }
-  return ChatMessage.implementation.create({ content: "<p>A request, for the GM's page.</p>", whisper: gmIds(), flags: { [ID]: { ask: { card: card.id, what, data } } } });
+  if (isActiveGM()) {
+    const now = readNow(card, what, data);
+    return later(() => answer(card, what, data, game.user, now), `${what} (asked)`);
+  }
+  return ChatMessage.implementation.create({
+    content: "<p>A request, for the GM's page.</p>",
+    whisper: gmIds(),
+    flags: { [ID]: { ask: { card: card.id, what, data } } },
+  });
 }
 
-const readNow = (card, what, data) => { const a = answers.get(what); try { return a?.at && card ? a.at(card, data ?? {}) : undefined; } catch (e) { console.warn(`${ID} | ${what}`, e); return undefined; } };
+const readNow = (card, what, data) => {
+  const a = answers.get(what);
+  try {
+    return a?.at && card ? a.at(card, data ?? {}) : undefined;
+  } catch (e) {
+    console.warn(`${ID} | ${what}`, e);
+    return undefined;
+  }
+};
 async function answer(card, what, data, user, now) {
-  const a = answers.get(what); if (!a || !card) return null;
-  if (!a.may(card, user, data)) { console.warn(`${ID} | ${what} on ${card.id}: ${user?.name ?? "someone"} may not ask for it`); return null; }
+  const a = answers.get(what);
+  if (!a || !card) return null;
+  if (!a.may(card, user, data)) {
+    console.warn(`${ID} | ${what} on ${card.id}: ${user?.name ?? "someone"} may not ask for it`);
+    return null;
+  }
   return a.run(card, data ?? {}, user, now);
 }
 
@@ -114,27 +192,39 @@ function onRequest(m, user, { replay = false } = {}) {
   const now = replay ? undefined : readNow(game.messages.get(q.card), q.what, q.data);
   later(async () => {
     if (!game.messages.has(m.id)) return null;
-    const gone = await m.delete().then(() => true, () => false); if (!gone) return null;
-    const card = game.messages.get(q.card); return card ? answer(card, q.what, q.data, user, now) : null;
+    const gone = await m.delete().then(
+      () => true,
+      () => false
+    );
+    if (!gone) return null;
+    const card = game.messages.get(q.card);
+    return card ? answer(card, q.what, q.data, user, now) : null;
   }, `${q.what} (requested)`).catch(e => console.error(`${ID} | ${q.what}`, e));
 }
 
 export function askHooks() {
-  Hooks.on("createChatMessage", (m, _o, userId) => { if (isActiveGM() && isRequest(m)) onRequest(m, game.users.get(userId)); });
-  Hooks.on("renderChatMessageHTML", (m, html) => { if ((isRequest(m) || OLD_REQUEST_KEYS.some(k => m.flags?.[ID]?.[k])) && html?.style) html.style.display = "none"; });
+  Hooks.on("createChatMessage", (m, _o, userId) => {
+    if (isActiveGM() && isRequest(m)) onRequest(m, game.users.get(userId));
+  });
+  Hooks.on("renderChatMessageHTML", (m, html) => {
+    if ((isRequest(m) || OLD_REQUEST_KEYS.some(k => m.flags?.[ID]?.[k])) && html?.style) html.style.display = "none";
+  });
   Hooks.once("ready", () => {
     if (!isActiveGM()) return;
     for (const m of game.messages.contents.slice(-50)) {
       if (isRequest(m)) onRequest(m, m.author, { replay: true });
       /* a request from 0.13.4 or before, still waiting at the upgrade: taken away (its button can be pressed again) */
-      else if (OLD_REQUEST_KEYS.some(k => m.flags?.[ID]?.[k])) { console.warn(`${ID} | an old request card (before 0.13.5) was taken away: press its button again`); m.delete().catch(() => null); }
+      else if (OLD_REQUEST_KEYS.some(k => m.flags?.[ID]?.[k])) {
+        console.warn(`${ID} | an old request card (before 0.13.5) was taken away: press its button again`);
+        m.delete().catch(() => null);
+      }
     }
   });
 }
 
 /* ---------- the one Undo (code review CM-2) ---------- */
 
-const UNDOING_FOR = 60000;   /* an "undoing" mark older than this is from a page that went away mid-Undo: the Undo may be tried again */
+const UNDOING_FOR = 60000; /* an "undoing" mark older than this is from a page that went away mid-Undo: the Undo may be tried again */
 
 /** The GM's Undo of the card record at `flags.<module>.<path>`, the one way every feature does it, run inside the active GM's queue (by
     askActiveGM's "undo" answer, or by a caller already in the queue). It marks "undoing" first (so a second click, here or on another
@@ -145,13 +235,23 @@ export async function undoOnce(message, path, restore) {
   const rec = foundry.utils.getProperty(message?.flags?.[ID] ?? {}, path);
   if (!game.user?.isGM || !rec || rec.undone) return false;
   if (rec.undoing && Date.now() - Number(rec.undoing) < UNDOING_FOR) return false;
-  if (!trusted(message)) { console.warn(`${ID} | Undo refused: card ${message.id}'s data was not written by a GM's page`); return false; }
+  if (!trusted(message)) {
+    console.warn(`${ID} | Undo refused: card ${message.id}'s data was not written by a GM's page`);
+    return false;
+  }
   const key = `flags.${ID}.${path}`;
   await message.update({ [`${key}.undoing`]: Date.now() });
   let more;
-  try { more = await restore(rec); }
-  catch (e) { await message.update({ [`${key}.undoing`]: null }).catch(() => null); throw e; }
-  if (more === false) { await message.update({ [`${key}.undoing`]: null }).catch(() => null); return false; }
+  try {
+    more = await restore(rec);
+  } catch (e) {
+    await message.update({ [`${key}.undoing`]: null }).catch(() => null);
+    throw e;
+  }
+  if (more === false) {
+    await message.update({ [`${key}.undoing`]: null }).catch(() => null);
+    return false;
+  }
   await message.update({ ...(more && typeof more === "object" ? more : {}), [`${key}.undone`]: true, [`${key}.undoing`]: null });
   return true;
 }
@@ -159,8 +259,13 @@ export async function undoOnce(message, path, restore) {
 /* Which feature's Undo answers a card path's first key: features register theirs (undoFor), and the one "undo" request runs it. */
 const undoers = new Map();
 /** A feature's Undo: `fn(message, data)`, run in the active GM's queue. */
-export const undoFor = (key, fn) => { undoers.set(key, fn); };
-onAsk("undo", (card, data) => { const fn = undoers.get(String(data?.key ?? "")); return fn ? fn(card, data) : null; });
+export const undoFor = (key, fn) => {
+  undoers.set(key, fn);
+};
+onAsk("undo", (card, data) => {
+  const fn = undoers.get(String(data?.key ?? ""));
+  return fn ? fn(card, data) : null;
+});
 /** The Undo button's click, on any GM page: to the active GM's page. */
 export const askUndo = (message, key, data = {}) => askActiveGM(message, "undo", { ...data, key });
 
@@ -168,6 +273,14 @@ export const askUndo = (message, key, data = {}) => askActiveGM(message, "undo",
 
 /* trusted(message) is set by guard.mjs: false for a player's card whose module data a GM's page did not write. */
 let trustTest = () => true;
-export const useTrust = fn => { trustTest = fn; };
-export const trusted = message => { try { return trustTest(message) !== false; } catch { return true; } };
+export const useTrust = fn => {
+  trustTest = fn;
+};
+export const trusted = message => {
+  try {
+    return trustTest(message) !== false;
+  } catch {
+    return true;
+  }
+};
 export { PLAYER_KEYS };

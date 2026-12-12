@@ -6,7 +6,17 @@ import { ID, restoreCopies } from "./effect.mjs";
 import { askUndo, button, undoFor, undoOnce } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { treatWoundsEnds, putWoundedBack } from "./dying.mjs";
-import { FX, afterKind, shieldBlocked, medicineDuration, demoralizeFrightened, treatBonus, frightenedImmunity, degreeOf, afterWords } from "./afterlogic.mjs";
+import {
+  FX,
+  afterKind,
+  shieldBlocked,
+  medicineDuration,
+  demoralizeFrightened,
+  treatBonus,
+  frightenedImmunity,
+  degreeOf,
+  afterWords,
+} from "./afterlogic.mjs";
 import { REROLL_WITHIN } from "./commonlogic.mjs";
 import { ageOf } from "./clock.mjs";
 
@@ -17,7 +27,8 @@ const tokenOf = (message, actor) => message.token ?? actor?.getActiveTokens?.(fa
 
 /** Which cards this module acts on: anything but a card someone else owns (the Runner's stamp, or its account). */
 export function afterCardKind(message) {
-  const kind = afterKind(message); if (!kind) return null;
+  const kind = afterKind(message);
+  if (!kind) return null;
   if (message.flags?.[ID]?.handled) return null;
   if (kind !== "damage" && ownedElsewhere(message)) return null;
   return kind;
@@ -31,15 +42,24 @@ export const wantsTargets = data => ["medicine", "treat-poison", "treat-disease"
     they are in a started encounter (Treat Wounds takes 10 minutes; Battle Medicine is one action). */
 function isBattleMedicine(message, healer) {
   if (!healer?.itemTypes?.feat?.some(f => f.slug === "battle-medicine")) return false;
-  const all = game.messages.contents, at = all.findIndex(m => m.id === message.id), end = at < 0 ? all.length : at;
+  const all = game.messages.contents,
+    at = all.findIndex(m => m.id === message.id),
+    end = at < 0 ? all.length : at;
   for (let i = end - 1; i >= Math.max(0, end - 30); i--) {
     const m = all[i];
     if (m.speaker?.actor !== healer.id || m.flags?.[ID]?.flatCard) continue;
-    if (ageOf(m) > 120000) break;   /* code review CM-13: the server's clock on both sides */
-    if (m.flags?.pf2e?.origin?.type === "feat" && /\.Item\./.test(m.flags.pf2e.origin.uuid ?? "") && (m.flags.pf2e.origin.rollOptions ?? []).includes("origin:item:slug:battle-medicine")) return true;
+    if (ageOf(m) > 120000) break; /* code review CM-13: the server's clock on both sides */
+    if (
+      m.flags?.pf2e?.origin?.type === "feat" &&
+      /\.Item\./.test(m.flags.pf2e.origin.uuid ?? "") &&
+      (m.flags.pf2e.origin.rollOptions ?? []).includes("origin:item:slug:battle-medicine")
+    )
+      return true;
     break;
   }
-  return game.combats.some(c => c.started && c.combatants.some(x => x.actorId === healer.id || x.actor === healer));   /* review: any started encounter, not only the one viewed */
+  return game.combats.some(
+    c => c.started && c.combatants.some(x => x.actorId === healer.id || x.actor === healer)
+  ); /* review: any started encounter, not only the one viewed */
 }
 
 /** The patients a check card names: its context target and the targets kept when it was made. */
@@ -52,24 +72,47 @@ async function patientsOf(message) {
     the name PF2e Workbench's macros give it. */
 function sameAs(actor, spec) {
   return (actor?.itemTypes?.effect ?? []).filter(e => {
-    const same = spec.uuid ? sourceOf(e) === spec.uuid : (e.slug === spec.slug || e.flags?.[ID]?.after?.slug === spec.slug || (spec.altName && e.name === spec.altName));
+    const same = spec.uuid
+      ? sourceOf(e) === spec.uuid
+      : e.slug === spec.slug || e.flags?.[ID]?.after?.slug === spec.slug || (spec.altName && e.name === spec.altName);
     if (!same) return false;
     if (!spec.per) return true;
-    return e.system?.context?.origin?.actor === spec.per || e.flags?.[ID]?.after?.by === spec.per || (spec.name && e.name === spec.name) || (spec.altName && e.name === spec.altName);
+    return (
+      e.system?.context?.origin?.actor === spec.per ||
+      e.flags?.[ID]?.after?.by === spec.per ||
+      (spec.name && e.name === spec.name) ||
+      (spec.altName && e.name === spec.altName)
+    );
   });
 }
 
 /** Make the effect's data: from the compendium (or the spec's own data), with the name, duration, giver and choice the spec says. */
 async function effectData(actor, spec, card) {
   let data;
-  if (spec.uuid) { const src = await fromUuid(spec.uuid); if (!src) return null; data = src.toObject(); data._stats = { ...(data._stats ?? {}), compendiumSource: spec.uuid }; }
-  else data = foundry.utils.deepClone(spec.data);
+  if (spec.uuid) {
+    const src = await fromUuid(spec.uuid);
+    if (!src) return null;
+    data = src.toObject();
+    data._stats = { ...(data._stats ?? {}), compendiumSource: spec.uuid };
+  } else data = foundry.utils.deepClone(spec.data);
   delete data._id;
   if (spec.name) data.name = spec.name;
-  if (spec.duration) data.system.duration = { ...(data.system.duration ?? {}), value: spec.duration.value, unit: spec.duration.unit, expiry: data.system.duration?.expiry ?? "turn-start", sustained: false };
-  if (spec.giver) data.system.context = { origin: { actor: spec.giver.uuid, token: spec.giverToken?.uuid ?? null, item: null, spellcasting: null, rollOptions: [] },
-    target: { actor: actor.uuid, token: actor.getActiveTokens?.(false, true)?.[0]?.uuid ?? null }, roll: null };
-  if (spec.selection != null) for (const r of data.system?.rules ?? []) if (r.key === "ChoiceSet" && r.selection == null) r.selection = spec.selection;
+  if (spec.duration)
+    data.system.duration = {
+      ...(data.system.duration ?? {}),
+      value: spec.duration.value,
+      unit: spec.duration.unit,
+      expiry: data.system.duration?.expiry ?? "turn-start",
+      sustained: false,
+    };
+  if (spec.giver)
+    data.system.context = {
+      origin: { actor: spec.giver.uuid, token: spec.giverToken?.uuid ?? null, item: null, spellcasting: null, rollOptions: [] },
+      target: { actor: actor.uuid, token: actor.getActiveTokens?.(false, true)?.[0]?.uuid ?? null },
+      roll: null,
+    };
+  if (spec.selection != null)
+    for (const r of data.system?.rules ?? []) if (r.key === "ChoiceSet" && r.selection == null) r.selection = spec.selection;
   data.flags = { ...(data.flags ?? {}), [ID]: { after: { card, slug: spec.slug ?? null, by: spec.per ?? null } } };
   return data;
 }
@@ -80,30 +123,62 @@ async function putAfter(actor, spec, card) {
   const have = sameAs(actor, spec);
   if (have.some(e => e.flags?.[ID]?.after?.card === card || (!e.flags?.[ID] && ageOf(e) < 10000))) return { state: "already" };
   if (have.length && !spec.renew) return { state: "before" };
-  const data = await effectData(actor, spec, card); if (!data) return { state: "error" };
+  const data = await effectData(actor, spec, card);
+  if (!data) return { state: "error" };
   const old = spec.renew ? have.map(e => e.toObject()) : [];
   const [eff] = await actor.createEmbeddedDocuments("Item", [data]);
   if (!eff) return { state: "error" };
-  if (old.length) await actor.deleteEmbeddedDocuments("Item", have.map(e => e.id).filter(id => actor.items.has(id)));
+  if (old.length)
+    await actor.deleteEmbeddedDocuments(
+      "Item",
+      have.map(e => e.id).filter(id => actor.items.has(id))
+    );
   return { state: old.length ? "renewed" : "on", effect: eff, old };
 }
 
-const row = (tok, actor, extra) => ({ name: tok?.name ?? actor?.name ?? "?", token: tok?.uuid ?? null, actor: actor?.uuid ?? null, hidden: !!tok?.hidden, ...extra });
+const row = (tok, actor, extra) => ({
+  name: tok?.name ?? actor?.name ?? "?",
+  token: tok?.uuid ?? null,
+  actor: actor?.uuid ?? null,
+  hidden: !!tok?.hidden,
+  ...extra,
+});
 
 /** Medicine immunity on each patient. */
 async function medicine(message, rows, { healer, healerToken, bm, patients, degree }) {
-  if (!patients.length) { rows.push({ name: healer?.name ?? "?", state: "nopatient", what: bm ? "battle-medicine" : "treat-wounds", by: healerToken?.name ?? healer?.name }); return; }
+  if (!patients.length) {
+    rows.push({
+      name: healer?.name ?? "?",
+      state: "nopatient",
+      what: bm ? "battle-medicine" : "treat-wounds",
+      by: healerToken?.name ?? healer?.name,
+    });
+    return;
+  }
   for (const t of patients) {
-    const actor = t.actor, by = healerToken?.name ?? healer?.name ?? "the healer";
+    const actor = t.actor,
+      by = healerToken?.name ?? healer?.name ?? "the healer";
     const duration = medicineDuration({ bm, healer: slugsOf(healer), patient: slugsOf(actor), degree });
     /* the names PF2e Workbench's macro gives these effects, so its own check for immunity sees ours (it matches by name) */
-    const spec = bm ? { uuid: FX.battleMedicine, name: `Battle Medicine by ${by}`, per: healer?.uuid, giver: healer, giverToken: healerToken, duration }
+    const spec = bm
+      ? { uuid: FX.battleMedicine, name: `Battle Medicine by ${by}`, per: healer?.uuid, giver: healer, giverToken: healerToken, duration }
       : { uuid: FX.treatWounds, name: "Treat Wounds", giver: healer, giverToken: healerToken, duration };
-    let r; try { r = await putAfter(actor, spec, message.id); } catch (e) { console.error(`${ID} | after`, e); r = { state: "error" }; }
+    let r;
+    try {
+      r = await putAfter(actor, spec, message.id);
+    } catch (e) {
+      console.error(`${ID} | after`, e);
+      r = { state: "error" };
+    }
     rows.push(row(t, actor, { state: r.state, what: bm ? "battle-medicine" : "treat-wounds", by, duration, effect: r.effect?.id ?? null }));
     /* 0.8.0: wounded ends when Treat Wounds restores HP (a success or better; not Battle Medicine) */
     if (!bm && degree >= 2 && r.state !== "before") {
-      let w = null; try { w = await treatWoundsEnds(actor); } catch (e) { console.error(`${ID} | wounded`, e); }
+      let w = null;
+      try {
+        w = await treatWoundsEnds(actor);
+      } catch (e) {
+        console.error(`${ID} | wounded`, e);
+      }
       if (w) rows.push(row(t, actor, { state: "wounded", what: "treat-wounds", woundedFrom: w }));
     }
   }
@@ -111,8 +186,11 @@ async function medicine(message, rows, { healer, healerToken, bm, patients, degr
 
 /** Shield Immunity after a Shield Block made with the Shield spell: the spell's effect ends and the immunity starts. */
 async function shieldBlock(message, rows) {
-  const sp = message.speaker ?? {}, scene = game.scenes.get(sp.scene);
-  const tok = scene?.tokens.get(sp.token) ?? null, actor = tok?.actor ?? game.actors.get(sp.actor); if (!actor) return;
+  const sp = message.speaker ?? {},
+    scene = game.scenes.get(sp.scene);
+  const tok = scene?.tokens.get(sp.token) ?? null,
+    actor = tok?.actor ?? game.actors.get(sp.actor);
+  if (!actor) return;
   const raised = actor.attributes?.shield ?? actor.system?.attributes?.shield;
   const spell = (actor.itemTypes?.effect ?? []).find(e => sourceOf(e) === FX.shieldSpell && (!raised?.itemId || raised.itemId === e.id));
   if (!spell) return;
@@ -121,24 +199,72 @@ async function shieldBlock(message, rows) {
   if (!shieldBlocked(message.content, templates)) return;
   const caster = spell.system?.context?.origin?.actor ? await fromUuid(spell.system.context.origin.actor).catch(() => null) : actor;
   const spec = { uuid: FX.shieldImmunity, giver: caster ?? actor, giverToken: tok };
-  let r; try { r = await putAfter(actor, spec, message.id); } catch (e) { console.error(`${ID} | after`, e); r = { state: "error" }; }
+  let r;
+  try {
+    r = await putAfter(actor, spec, message.id);
+  } catch (e) {
+    console.error(`${ID} | after`, e);
+    r = { state: "error" };
+  }
   /* review 3: the spell ends after any Shield Block, whoever put the immunity on */
   const kept = spell.toObject();
   if (r.state !== "error") await actor.deleteEmbeddedDocuments("Item", [spell.id]).catch(e => console.warn(`${ID} | shield`, e));
   const src = await fromUuid(FX.shieldImmunity).catch(() => null);
-  rows.push(row(tok, actor, { state: r.state === "error" ? "error" : "shield", what: "shield", duration: src?.system?.duration ?? { value: 10, unit: "minutes" }, effect: r.effect?.id ?? null, removed: actor.items.has(spell.id) ? null : [kept] }));
+  rows.push(
+    row(tok, actor, {
+      state: r.state === "error" ? "error" : "shield",
+      what: "shield",
+      duration: src?.system?.duration ?? { value: 10, unit: "minutes" },
+      effect: r.effect?.id ?? null,
+      removed: actor.items.has(spell.id) ? null : [kept],
+    })
+  );
 }
 
 /** Demoralize: frightened by the result, and immune to this demoralizer's Demoralize for 10 minutes, whatever the result. A target
     already immune to it gets nothing. */
 async function demoralize(message, rows, { actor: who, token: whoTok, degree, patients = null }) {
-  const [t] = patients ?? await patientsOf(message); if (!t?.actor) return;
-  const target = t.actor, by = whoTok?.name ?? who?.name ?? "?";
+  const [t] = patients ?? (await patientsOf(message));
+  if (!t?.actor) return;
+  const target = t.actor,
+    by = whoTok?.name ?? who?.name ?? "?";
   const action = game.pf2e?.actions?.get?.("demoralize");
-  const spec = { slug: "demoralize-immunity", name: `Demoralize Immunity from ${by}`, altName: `Demoralize Immunity from ${by}`, per: who?.uuid, giver: who, giverToken: whoTok,
-    data: { type: "effect", name: "Demoralize Immunity", img: action?.img ?? "icons/svg/terror.svg", system: { slug: "demoralize-immunity", tokenIcon: { show: true }, duration: { value: 10, unit: "minutes", expiry: "turn-start", sustained: false }, rules: [], description: { value: "<p>Temporarily immune to this creature's attempts to Demoralize you (put on by the Conditions Manager).</p>" } } } };
-  let r; try { r = await putAfter(target, spec, message.id); } catch (e) { console.error(`${ID} | after`, e); r = { state: "error" }; }
-  const out = row(t, target, { state: r.state, what: "demoralize", by, duration: { value: 10, unit: "minutes" }, effect: r.effect?.id ?? null });
+  const spec = {
+    slug: "demoralize-immunity",
+    name: `Demoralize Immunity from ${by}`,
+    altName: `Demoralize Immunity from ${by}`,
+    per: who?.uuid,
+    giver: who,
+    giverToken: whoTok,
+    data: {
+      type: "effect",
+      name: "Demoralize Immunity",
+      img: action?.img ?? "icons/svg/terror.svg",
+      system: {
+        slug: "demoralize-immunity",
+        tokenIcon: { show: true },
+        duration: { value: 10, unit: "minutes", expiry: "turn-start", sustained: false },
+        rules: [],
+        description: {
+          value: "<p>Temporarily immune to this creature's attempts to Demoralize you (put on by the Conditions Manager).</p>",
+        },
+      },
+    },
+  };
+  let r;
+  try {
+    r = await putAfter(target, spec, message.id);
+  } catch (e) {
+    console.error(`${ID} | after`, e);
+    r = { state: "error" };
+  }
+  const out = row(t, target, {
+    state: r.state,
+    what: "demoralize",
+    by,
+    duration: { value: 10, unit: "minutes" },
+    effect: r.effect?.id ?? null,
+  });
   if (r.state === "on") {
     const want = demoralizeFrightened(degree);
     const imm = frightenedImmunity((target.attributes?.immunities ?? []).map(x => x.type));
@@ -147,9 +273,14 @@ async function demoralize(message, rows, { actor: who, token: whoTok, degree, pa
       const cur = Number(target.getCondition?.("frightened")?.value ?? 0) || 0;
       if (want > cur) {
         /* PF2e 8.7.0 adds `value` to a condition already there, and makes a new one at `value` (read in increaseCondition) */
-        await target.increaseCondition("frightened", { value: cur > 0 ? want - cur : want, max: want }).catch(e => console.warn(`${ID} | frightened`, e));
+        await target
+          .increaseCondition("frightened", { value: cur > 0 ? want - cur : want, max: want })
+          .catch(e => console.warn(`${ID} | frightened`, e));
         const now = Number(target.getCondition?.("frightened")?.value ?? 0) || 0;
-        if (now > cur) { out.frightened = now; out.fromFrightened = cur; }
+        if (now > cur) {
+          out.frightened = now;
+          out.fromFrightened = cur;
+        }
       } else out.frightenedKept = cur;
     }
   }
@@ -158,33 +289,77 @@ async function demoralize(message, rows, { actor: who, token: whoTok, degree, pa
 
 /** Treat Poison and Treat Disease: the patient's bonus (or penalty) to the next save, by the check's result. */
 async function treat(message, rows, { kind, healer, healerToken, degree, patients: given = null }) {
-  if (degree == null) { rows.push({ name: healer?.name ?? "?", state: "nodegree", what: kind === "treat-poison" ? "Treat Poison" : "Treat Disease", hidden: true }); return; }   /* rolled with no DC (found live) */
-  const bonus = treatBonus(degree); if (bonus == null) return;
-  const patients = given ?? await patientsOf(message), against = kind === "treat-poison" ? "poison" : "disease";
-  if (!patients.length) { rows.push({ name: healer?.name ?? "?", state: "nopatient", what: kind === "treat-poison" ? "Treat Poison" : "Treat Disease" }); return; }
+  if (degree == null) {
+    rows.push({
+      name: healer?.name ?? "?",
+      state: "nodegree",
+      what: kind === "treat-poison" ? "Treat Poison" : "Treat Disease",
+      hidden: true,
+    });
+    return;
+  } /* rolled with no DC (found live) */
+  const bonus = treatBonus(degree);
+  if (bonus == null) return;
+  const patients = given ?? (await patientsOf(message)),
+    against = kind === "treat-poison" ? "poison" : "disease";
+  if (!patients.length) {
+    rows.push({ name: healer?.name ?? "?", state: "nopatient", what: kind === "treat-poison" ? "Treat Poison" : "Treat Disease" });
+    return;
+  }
   for (const t of patients) {
-    const spec = { uuid: kind === "treat-poison" ? FX.treatPoison : FX.treatDisease, giver: healer, giverToken: healerToken, selection: bonus, renew: true };
-    let r; try { r = await putAfter(t.actor, spec, message.id); } catch (e) { console.error(`${ID} | after`, e); r = { state: "error" }; }
-    rows.push(row(t, t.actor, { state: r.state, what: kind, bonus, against, effect: r.effect?.id ?? null, old: r.old?.length ? r.old : null }));
+    const spec = {
+      uuid: kind === "treat-poison" ? FX.treatPoison : FX.treatDisease,
+      giver: healer,
+      giverToken: healerToken,
+      selection: bonus,
+      renew: true,
+    };
+    let r;
+    try {
+      r = await putAfter(t.actor, spec, message.id);
+    } catch (e) {
+      console.error(`${ID} | after`, e);
+      r = { state: "error" };
+    }
+    rows.push(
+      row(t, t.actor, { state: r.state, what: kind, bonus, against, effect: r.effect?.id ?? null, old: r.old?.length ? r.old : null })
+    );
   }
 }
 
 /** Act on a card that leaves an after-effect. lost: its flat check lost the action (nothing is left behind). */
 export async function handleAfter(message, kind = afterCardKind(message), { lost = false } = {}) {
   if (!kind || message.flags?.[ID]?.after || lost || message.flags?.[ID]?.flat?.lost) return null;
-  const rows = []; let replaces = null, same = null, roller = null, used = [], bm = false;
+  const rows = [];
+  let replaces = null,
+    same = null,
+    roller = null,
+    used = [],
+    bm = false;
   try {
     if (kind === "damage") await shieldBlock(message, rows);
     else if (kind === "workbench") {
       /* review 4: the speaker's own actor first (an unlinked token's), so "the same healer" is the right one */
-      const wf = message.flags.treat_wounds_battle_medicine, healer = message.actor ?? game.actors.get(wf.healerId);
-      if (!healer) { rows.push({ name: "?", state: "error", what: "treat-wounds" }); return null; }
+      const wf = message.flags.treat_wounds_battle_medicine,
+        healer = message.actor ?? game.actors.get(wf.healerId);
+      if (!healer) {
+        rows.push({ name: "?", state: "error", what: "treat-wounds" });
+        return null;
+      }
       const scene = game.scenes.get(message.speaker?.scene) ?? canvas?.scene;
       const tok = scene?.tokens.get(wf.id) ?? game.scenes.contents.map(s => s.tokens.get(wf.id)).find(Boolean);
       bm = /Battle Medicine/.test(message.flavor ?? "");
-      await medicine(message, rows, { healer, healerToken: tokenOf(message, healer), bm, patients: tok?.actor ? [tok] : [], degree: Number(wf.dos) });
+      await medicine(message, rows, {
+        healer,
+        healerToken: tokenOf(message, healer),
+        bm,
+        patients: tok?.actor ? [tok] : [],
+        degree: Number(wf.dos),
+      });
     } else {
-      const actor = message.actor, token = tokenOf(message, actor), degree = degreeOf(message.flags.pf2e.context.outcome);
+      const actor = message.actor,
+        token = tokenOf(message, actor),
+        degree = degreeOf(message.flags.pf2e.context.outcome);
       if (!actor) return null;
       /* a hero point's reroll (0.6.1): PF2e deletes the first card, so what it did is kept on the roller (`lastAfter`): put that back,
          then this result counts, on the same patients */
@@ -192,34 +367,59 @@ export async function handleAfter(message, kind = afterCardKind(message), { lost
         const last = actor.flags?.[ID]?.lastAfter;
         /* review 0.6.1: only the card this reroll replaces: same kind, not undone, recent, and the same patients when the reroll names any
            (PF2e copies the first check's target into the reroll) */
-        const named = await patientsOf(message), was = new Set(last?.patients ?? []);
-        if (last && last.kind === kind && !last.replaced && Date.now() - (last.at ?? 0) < REROLL_WITHIN && named.every(t => was.has(t.uuid))) {
+        const named = await patientsOf(message),
+          was = new Set(last?.patients ?? []);
+        if (
+          last &&
+          last.kind === kind &&
+          !last.replaced &&
+          Date.now() - (last.at ?? 0) < REROLL_WITHIN &&
+          named.every(t => was.has(t.uuid))
+        ) {
           await undoRows(last.rows ?? []);
-          replaces = last.card ?? null; same = last.patients ?? null;
+          replaces = last.card ?? null;
+          same = last.patients ?? null;
         }
       }
-      const patients = same?.length ? (await Promise.all(same.map(u => fromUuid(u).catch(() => null)))).filter(t => t?.actor) : await patientsOf(message);
+      const patients = same?.length
+        ? (await Promise.all(same.map(u => fromUuid(u).catch(() => null)))).filter(t => t?.actor)
+        : await patientsOf(message);
       bm = kind === "medicine" && isBattleMedicine(message, actor);
       if (kind === "medicine") await medicine(message, rows, { healer: actor, healerToken: token, bm, patients, degree });
       else if (kind === "demoralize") await demoralize(message, rows, { actor, token, degree, patients });
       else await treat(message, rows, { kind, healer: actor, healerToken: token, degree, patients });
-      roller = actor; used = patients.map(t => t.uuid);
+      roller = actor;
+      used = patients.map(t => t.uuid);
     }
   } finally {
     /* review 0.6.1: written for every check card, even one that made nothing, and before the card's own write, so a reroll never finds
        an older card of the same kind */
-    if (roller) await roller.update({ [`flags.${ID}.lastAfter`]: new foundry.data.operators.ForcedReplacement({ kind, card: message.id, at: Date.now(), rows, patients: used }) }).catch(e => console.warn(`${ID} | lastAfter`, e));
-    if (rows.length) await message.update({ [`flags.${ID}.after`]: { kind, rows, undone: false, at: Date.now(), ...(replaces ? { replaces } : {}) } });
+    if (roller)
+      await roller
+        .update({
+          [`flags.${ID}.lastAfter`]: new foundry.data.operators.ForcedReplacement({
+            kind,
+            card: message.id,
+            at: Date.now(),
+            rows,
+            patients: used,
+          }),
+        })
+        .catch(e => console.warn(`${ID} | lastAfter`, e));
+    if (rows.length)
+      await message.update({ [`flags.${ID}.after`]: { kind, rows, undone: false, at: Date.now(), ...(replaces ? { replaces } : {}) } });
   }
   return message.flags?.[ID]?.after ?? null;
 }
 
 /** The GM's Undo: take off what the card put on, give back the Shield spell and the frightened it raised, and the bonus it replaced. */
 export async function undoAfter(message) {
-  return undoOnce(message, "after", async after => {   /* code review CM-2 (0.13.5): the one Undo */
+  return undoOnce(message, "after", async after => {
+    /* code review CM-2 (0.13.5): the one Undo */
     /* review 0.6.1: an undone card is never put back again by a later reroll */
     const roller = message.actor;
-    if (roller?.flags?.[ID]?.lastAfter?.card === message.id) await roller.update({ [`flags.${ID}.lastAfter.replaced`]: true }).catch(e => console.warn(`${ID} | lastAfter`, e));
+    if (roller?.flags?.[ID]?.lastAfter?.card === message.id)
+      await roller.update({ [`flags.${ID}.lastAfter.replaced`]: true }).catch(e => console.warn(`${ID} | lastAfter`, e));
     await undoRows(after.rows ?? []);
   });
 }
@@ -229,16 +429,23 @@ undoFor("after", undoAfter);
     Undo; a hero point's reroll, 0.6.1). */
 async function undoRows(rows) {
   for (const r of rows) {
-    const doc = await fromUuid(r.token ?? r.actor).catch(() => null), actor = doc?.actor ?? doc; if (!actor) continue;
+    const doc = await fromUuid(r.token ?? r.actor).catch(() => null),
+      actor = doc?.actor ?? doc;
+    if (!actor) continue;
     const made = r.effect && actor.items.get(r.effect);
     if (made) await actor.deleteEmbeddedDocuments("Item", [r.effect]);
     if (made && r.old?.length) await restoreCopies(actor, r.old).catch(e => console.warn(`${ID} | undo`, e));
-    if (r.removed?.length && !(actor.itemTypes?.effect ?? []).some(e => sourceOf(e) === FX.shieldSpell)) await restoreCopies(actor, r.removed).catch(e => console.warn(`${ID} | undo`, e));
+    if (r.removed?.length && !(actor.itemTypes?.effect ?? []).some(e => sourceOf(e) === FX.shieldSpell))
+      await restoreCopies(actor, r.removed).catch(e => console.warn(`${ID} | undo`, e));
     if (r.state === "wounded" && r.woundedFrom) await putWoundedBack(actor, r.woundedFrom).catch(e => console.warn(`${ID} | undo`, e));
     if (r.frightened) {
-      const cond = actor.getCondition?.("frightened"), now = Number(cond?.value ?? 0) || 0;
+      const cond = actor.getCondition?.("frightened"),
+        now = Number(cond?.value ?? 0) || 0;
       if (now === r.frightened) {
-        if (r.fromFrightened > 0) await game.pf2e.ConditionManager.updateConditionValue(cond.id, actor, r.fromFrightened).catch(e => console.warn(`${ID} | undo`, e));
+        if (r.fromFrightened > 0)
+          await game.pf2e.ConditionManager.updateConditionValue(cond.id, actor, r.fromFrightened).catch(e =>
+            console.warn(`${ID} | undo`, e)
+          );
         else await actor.decreaseCondition("frightened", { forceRemove: true }).catch(e => console.warn(`${ID} | undo`, e));
       }
     }
@@ -248,19 +455,29 @@ async function undoRows(rows) {
 
 /** The card's after-effect line (every page) and the GM's Undo. */
 export function renderAfter(message, html) {
-  const after = message?.flags?.[ID]?.after; if (!after || !html?.querySelector) return;
+  const after = message?.flags?.[ID]?.after;
+  if (!after || !html?.querySelector) return;
   html.querySelector(".acm-after")?.remove();
   /* Workbench's own "Apply ... Immunity" link would add a second copy of what is already on: hidden while ours stands */
-  if (after.kind === "workbench") for (const a of html.querySelectorAll('a.content-link[data-pack^="xdy-pf2e-workbench"]'))
-    if (/Immunity/i.test(a.textContent ?? "")) a.style.display = after.undone || !(after.rows ?? []).some(r => ["on", "before", "already"].includes(r.state)) ? "" : "none";
-  if (!game.user.isGM && message.isContentVisible === false) return;   /* review 2: a blind roll's result stays hidden */
-  const words = afterWords(after.rows ?? [], { undone: after.undone, gm: game.user.isGM }); if (!words.length) return;
-  const box = document.createElement("div"); box.className = "acm-after";
-  box.style.cssText = "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
-  const p = document.createElement("p"); p.style.margin = "0"; p.textContent = words.join(" "); box.append(p);
+  if (after.kind === "workbench")
+    for (const a of html.querySelectorAll('a.content-link[data-pack^="xdy-pf2e-workbench"]'))
+      if (/Immunity/i.test(a.textContent ?? ""))
+        a.style.display = after.undone || !(after.rows ?? []).some(r => ["on", "before", "already"].includes(r.state)) ? "" : "none";
+  if (!game.user.isGM && message.isContentVisible === false) return; /* review 2: a blind roll's result stays hidden */
+  const words = afterWords(after.rows ?? [], { undone: after.undone, gm: game.user.isGM });
+  if (!words.length) return;
+  const box = document.createElement("div");
+  box.className = "acm-after";
+  box.style.cssText =
+    "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
+  const p = document.createElement("p");
+  p.style.margin = "0";
+  p.textContent = words.join(" ");
+  box.append(p);
   if (game.user.isGM && !after.undone && (after.rows ?? []).some(r => r.effect || r.removed || r.frightened)) {
     box.append(button("Undo", () => askUndo(message, "after"), { style: "margin-top:4px;", what: "undo", data: { acmUndoAfter: "1" } }));
   }
   const content = html.querySelector(".message-content");
-  if (content) content.after(box); else html.append(box);
+  if (content) content.after(box);
+  else html.append(box);
 }

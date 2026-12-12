@@ -4,10 +4,21 @@ import { ID, applyEffect, spreadsItself, restoreCopies } from "./effect.mjs";
 import { askUndo, button, undoFor, undoOnce } from "./shared.mjs";
 import { SPELL_COOLDOWN } from "./afterlogic.mjs";
 export { isCastCard };
-import { isCastCard, spellEffectLinks, onlyForOthers, undeadDiffers, buffShape, noTargetFallback, areaIncludesCaster, feetBetween, spaceOf, cardWords, harmingParts } from "./logic.mjs";
+import {
+  isCastCard,
+  spellEffectLinks,
+  onlyForOthers,
+  undeadDiffers,
+  buffShape,
+  noTargetFallback,
+  areaIncludesCaster,
+  feetBetween,
+  spaceOf,
+  cardWords,
+  harmingParts,
+} from "./logic.mjs";
 
 const EB = "lythara-encounter-builder";
-
 
 /** Before a cast card is made, on the page that casts it: keep that user's targets on the card, since nothing else records
     them for a spell with no save (Toolbelt's Target Helper does only for some). */
@@ -22,23 +33,37 @@ export function stampTargets(message, data, userId) {
 export function ownedElsewhere(message) {
   if (message.flags?.[ID]?.handled) return true;
   if (!game.modules.get(EB)?.active) return false;
-  let runner = null; try { runner = game.settings.get(EB, "runner"); } catch { return false; }
+  let runner = null;
+  try {
+    runner = game.settings.get(EB, "runner");
+  } catch {
+    return false;
+  }
   return !!runner && message.author?.name === runner;
 }
 
 /** The facts buffShape reads, from the spell. */
 export function factsOf(spell) {
   const sys = spell?.system ?? {};
-  return { damage: harmingParts(sys), save: sys.defense?.save?.statistic ?? null,
-    attack: !!sys.defense?.passive || (sys.traits?.value ?? []).includes("attack"), targetText: sys.target?.value ?? "",
-    area: sys.area ?? null, links: spellEffectLinks(sys.description?.value) };
+  return {
+    damage: harmingParts(sys),
+    save: sys.defense?.save?.statistic ?? null,
+    attack: !!sys.defense?.passive || (sys.traits?.value ?? []).includes("attack"),
+    targetText: sys.target?.value ?? "",
+    area: sys.area ?? null,
+    links: spellEffectLinks(sys.description?.value),
+  };
 }
 
 /** Is the line from one token's centre to another's free of walls that block movement (line of effect)? Only checked when this page
     has that scene drawn; otherwise true. */
 function lineOfEffect(scene, a, b) {
   if (canvas?.scene?.id !== scene.id || !a.object || !b.object) return true;
-  try { return !CONFIG.Canvas.polygonBackends.move.testCollision(a.object.center, b.object.center, { type: "move", mode: "any" }); } catch { return true; }
+  try {
+    return !CONFIG.Canvas.polygonBackends.move.testCollision(a.object.center, b.object.center, { type: "move", mode: "any" });
+  } catch {
+    return true;
+  }
 }
 
 const isDead = actor => !!actor?.isDead || (actor?.hitPoints?.value === 0 && actor?.hasCondition?.("dead"));
@@ -48,65 +73,131 @@ export async function handleCast(message, { blocked = [], secret = [], lost = fa
   /* flat checks (0.2.0): a lost spell puts nothing on; a target whose check failed gets nothing; `only` (after the GM voids a check)
      puts it on those targets and adds them to the card's rows */
   if (!isCastCard(message) || ownedElsewhere(message) || (!only && message.flags?.[ID]?.buff)) return null;
-  const flat = message.flags?.[ID]?.flat;   /* review 1: what the card says now wins over what the caller was told */
-  if (flat) { blocked = flat.blocked ?? []; secret = flat.secret ?? []; lost = !!flat.lost; }
+  const flat = message.flags?.[ID]?.flat; /* review 1: what the card says now wins over what the caller was told */
+  if (flat) {
+    blocked = flat.blocked ?? [];
+    secret = flat.secret ?? [];
+    lost = !!flat.lost;
+  }
   if (lost) return null;
-  const spell = message.item ?? await fromUuid(message.flags.pf2e.origin.uuid).catch(() => null);
-  const caster = message.actor ?? spell?.actor; if (!spell || !caster) return null;
-  const shape = buffShape(factsOf(spell)); if (!shape || (only && shape.mode !== "target")) return null;   /* review 2 */
-  const token = message.token ?? caster.getActiveTokens?.(false, true)?.[0] ?? null, scene = token?.parent ?? null;
-  const rank = Number(message.flags.pf2e.origin.castRank) || spell.rank || null, cast = message.id;
-  const rows = [], done = new Set(), hiddenFromPlayers = tok => !!tok?.hidden, cooldown = SPELL_COOLDOWN[spell.slug] ?? null;
+  const spell = message.item ?? (await fromUuid(message.flags.pf2e.origin.uuid).catch(() => null));
+  const caster = message.actor ?? spell?.actor;
+  if (!spell || !caster) return null;
+  const shape = buffShape(factsOf(spell));
+  if (!shape || (only && shape.mode !== "target")) return null; /* review 2 */
+  const token = message.token ?? caster.getActiveTokens?.(false, true)?.[0] ?? null,
+    scene = token?.parent ?? null;
+  const rank = Number(message.flags.pf2e.origin.castRank) || spell.rank || null,
+    cast = message.id;
+  const rows = [],
+    done = new Set(),
+    hiddenFromPlayers = tok => !!tok?.hidden,
+    cooldown = SPELL_COOLDOWN[spell.slug] ?? null;
   const put = async (tok, actor, self) => {
-    if (done.has(actor.uuid)) return; done.add(actor.uuid);   /* review 13: one row per creature */
+    if (done.has(actor.uuid)) return;
+    done.add(actor.uuid); /* review 13: one row per creature */
     const name = tok?.name ?? actor.name;
     /* 0.3.0: a spell's own immunity (Shield after a Shield Block, Guidance for an hour) stops it going on again for now */
     /* review 1: this cast's own immunity (a re-run of the card) is not "an earlier one" */
-    if (cooldown && (actor.itemTypes?.effect ?? []).some(e => (e._stats?.compendiumSource ?? e.flags?.core?.sourceId) === cooldown.uuid && e.flags?.[ID]?.cast !== cast)) {
-      rows.push({ name, state: "cooldown", hidden: hiddenFromPlayers(tok), token: tok?.uuid ?? null, actor: actor.uuid }); return;
+    if (
+      cooldown &&
+      (actor.itemTypes?.effect ?? []).some(
+        e => (e._stats?.compendiumSource ?? e.flags?.core?.sourceId) === cooldown.uuid && e.flags?.[ID]?.cast !== cast
+      )
+    ) {
+      rows.push({ name, state: "cooldown", hidden: hiddenFromPlayers(tok), token: tok?.uuid ?? null, actor: actor.uuid });
+      return;
     }
-    let r; try { r = await applyEffect(actor, shape.effect.uuid, { caster, token, spell, rank, self, cast }); }
-    catch (e) { console.error(`${ID} | applyEffect`, e); r = { state: "error" }; }   /* review 4: one creature's failure doesn't lose the rest */
+    let r;
+    try {
+      r = await applyEffect(actor, shape.effect.uuid, { caster, token, spell, rank, self, cast });
+    } catch (e) {
+      console.error(`${ID} | applyEffect`, e);
+      r = { state: "error" };
+    } /* review 4: one creature's failure doesn't lose the rest */
     let imm = null;
-    if (cooldown?.onCast && ["on", "renewed"].includes(r.state)) {   /* Guidance: "Either way, the target is then temporarily immune for 1 hour" */
-      try { imm = (await applyEffect(actor, cooldown.uuid, { caster, token, cast })).effect?.id ?? null; } catch (e) { console.error(`${ID} | immunity`, e); }
+    if (cooldown?.onCast && ["on", "renewed"].includes(r.state)) {
+      /* Guidance: "Either way, the target is then temporarily immune for 1 hour" */
+      try {
+        imm = (await applyEffect(actor, cooldown.uuid, { caster, token, cast })).effect?.id ?? null;
+      } catch (e) {
+        console.error(`${ID} | immunity`, e);
+      }
     }
-    rows.push({ name, state: r.state, immune: r.immune ?? null, hidden: hiddenFromPlayers(tok), token: tok?.uuid ?? null, actor: actor.uuid, effect: r.effect?.id ?? null, old: r.old?.length ? r.old : null, imm });
+    rows.push({
+      name,
+      state: r.state,
+      immune: r.immune ?? null,
+      hidden: hiddenFromPlayers(tok),
+      token: tok?.uuid ?? null,
+      actor: actor.uuid,
+      effect: r.effect?.id ?? null,
+      old: r.old?.length ? r.old : null,
+      imm,
+    });
   };
   let aura = false;
   try {
-  if (shape.mode === "self") await put(token, caster, true);
-  else if (shape.mode === "area") {
-    aura = await spreadsItself(shape.effect.uuid);
-    if (aura || areaIncludesCaster(spell.system?.target?.value)) await put(token, caster, true);   /* review 8 */
-    if (!aura && token && scene) {
-      const grid = scene.grid?.size ?? 100, feet = scene.grid?.distance ?? 5, here = spaceOf(token, grid);
-      const caught = scene.tokens.contents.filter(t => t.id !== token.id && !t.hidden && t.actor?.isOfType?.("creature") && t.actor.isAllyOf?.(caster) && !isDead(t.actor)
-        && feetBetween(here, spaceOf(t, grid), feet) <= shape.radius && lineOfEffect(scene, token, t));
-      for (const t of caught) await put(t, t.actor, false);
+    if (shape.mode === "self") await put(token, caster, true);
+    else if (shape.mode === "area") {
+      aura = await spreadsItself(shape.effect.uuid);
+      if (aura || areaIncludesCaster(spell.system?.target?.value)) await put(token, caster, true); /* review 8 */
+      if (!aura && token && scene) {
+        const grid = scene.grid?.size ?? 100,
+          feet = scene.grid?.distance ?? 5,
+          here = spaceOf(token, grid);
+        const caught = scene.tokens.contents.filter(
+          t =>
+            t.id !== token.id &&
+            !t.hidden &&
+            t.actor?.isOfType?.("creature") &&
+            t.actor.isAllyOf?.(caster) &&
+            !isDead(t.actor) &&
+            feetBetween(here, spaceOf(t, grid), feet) <= shape.radius &&
+            lineOfEffect(scene, token, t)
+        );
+        for (const t of caught) await put(t, t.actor, false);
+      }
+    } else {
+      const tb = message.flags?.["pf2e-toolbelt"]?.targetHelper?.targets ?? [];
+      const uuids = [...new Set([...(message.flags?.[ID]?.targets ?? []), ...tb])];
+      const toks = (await Promise.all(uuids.map(u => fromUuid(u).catch(() => null)))).filter(t => t?.actor);
+      const notSelf = onlyForOthers(spell.system?.description?.value),
+        undeadOdd = undeadDiffers(spell.system?.target?.value);
+      if (!toks.length) {
+        if (!notSelf && noTargetFallback(spell.system?.target?.value) === "caster") await put(token, caster, true);
+        else rows.push({ name: caster.name, state: "gm" });
+      }
+      const skip = new Set(blocked ?? []),
+        keep = only ? new Set(only) : null;
+      for (const t of toks) {
+        if (keep && !keep.has(t.uuid)) continue;
+        if (skip.has(t.uuid)) {
+          rows.push({ name: t.name, state: "flat", token: t.uuid, hidden: secret.includes(t.uuid) || !!t.hidden });
+          continue;
+        } /* review 3 */
+        const self = t.actor === caster || t.id === token?.id;
+        if (!self && !t.actor.isAllyOf?.(caster)) {
+          rows.push({ name: t.name, state: "foe", hidden: true, token: t.uuid });
+          continue;
+        }
+        if (self && notSelf) {
+          rows.push({ name: t.name, state: "notself", hidden: true, token: t.uuid });
+          continue;
+        } /* Lay on Hands on yourself: no +2 AC */
+        if (undeadOdd && t.actor.traits?.has?.("undead")) {
+          rows.push({ name: t.name, state: "undead", hidden: true, token: t.uuid });
+          continue;
+        }
+        if (isDead(t.actor)) {
+          rows.push({ name: t.name, state: "dead", hidden: true, token: t.uuid });
+          continue;
+        } /* 0.6.1: a dead ally is no creature to buff, as in an area */
+        await put(t, t.actor, self);
+      }
     }
-  } else {
-    const tb = message.flags?.["pf2e-toolbelt"]?.targetHelper?.targets ?? [];
-    const uuids = [...new Set([...(message.flags?.[ID]?.targets ?? []), ...tb])];
-    const toks = (await Promise.all(uuids.map(u => fromUuid(u).catch(() => null)))).filter(t => t?.actor);
-    const notSelf = onlyForOthers(spell.system?.description?.value), undeadOdd = undeadDiffers(spell.system?.target?.value);
-    if (!toks.length) {
-      if (!notSelf && noTargetFallback(spell.system?.target?.value) === "caster") await put(token, caster, true);
-      else rows.push({ name: caster.name, state: "gm" });
-    }
-    const skip = new Set(blocked ?? []), keep = only ? new Set(only) : null;
-    for (const t of toks) {
-      if (keep && !keep.has(t.uuid)) continue;
-      if (skip.has(t.uuid)) { rows.push({ name: t.name, state: "flat", token: t.uuid, hidden: secret.includes(t.uuid) || !!t.hidden }); continue; }   /* review 3 */
-      const self = t.actor === caster || t.id === token?.id;
-      if (!self && !t.actor.isAllyOf?.(caster)) { rows.push({ name: t.name, state: "foe", hidden: true, token: t.uuid }); continue; }
-      if (self && notSelf) { rows.push({ name: t.name, state: "notself", hidden: true, token: t.uuid }); continue; }   /* Lay on Hands on yourself: no +2 AC */
-      if (undeadOdd && t.actor.traits?.has?.("undead")) { rows.push({ name: t.name, state: "undead", hidden: true, token: t.uuid }); continue; }
-      if (isDead(t.actor)) { rows.push({ name: t.name, state: "dead", hidden: true, token: t.uuid }); continue; }   /* 0.6.1: a dead ally is no creature to buff, as in an area */
-      await put(t, t.actor, self);
-    }
-  }
-  } finally {   /* review 4: whatever went on is on the card, with its Undo */
+  } finally {
+    /* review 4: whatever went on is on the card, with its Undo */
     const was = message.flags?.[ID]?.buff;
     if (only && was) {
       const merged = [...(was.rows ?? []).filter(r => !(r.state === "flat" && only.includes(r.token))), ...rows];
@@ -123,34 +214,41 @@ export async function handleCast(message, { blocked = [], secret = [], lost = fa
 export async function undo(message) {
   /* code review CM-2 (0.13.5): the one Undo (shared.mjs undoOnce, in the active GM's queue); the kept copies are dropped from the card */
   return undoOnce(message, "buff", async buff => {
-  for (const r of buff.rows ?? []) {
-    if (!r.effect && !r.imm) continue;
-    const doc = await fromUuid(r.token ?? r.actor).catch(() => null), actor = doc?.actor ?? doc;
-    if (r.imm && actor?.items?.get(r.imm)) await actor.deleteEmbeddedDocuments("Item", [r.imm]);   /* 0.3.0: Guidance's immunity from this cast */
-    if (!r.effect) continue;
-    if (!actor?.items?.get(r.effect)) continue;   /* review 3: gone already (a later recast replaced it, or it ran out): put nothing back */
-    await actor.deleteEmbeddedDocuments("Item", [r.effect]);
-    if (r.old?.length) await restoreCopies(actor, r.old).catch(e => console.warn(`${ID} | undo`, e));
-  }
-  return { [`flags.${ID}.buff.rows`]: (buff.rows ?? []).map(r => ({ ...r, old: null })) };
+    for (const r of buff.rows ?? []) {
+      if (!r.effect && !r.imm) continue;
+      const doc = await fromUuid(r.token ?? r.actor).catch(() => null),
+        actor = doc?.actor ?? doc;
+      if (r.imm && actor?.items?.get(r.imm))
+        await actor.deleteEmbeddedDocuments("Item", [r.imm]); /* 0.3.0: Guidance's immunity from this cast */
+      if (!r.effect) continue;
+      if (!actor?.items?.get(r.effect)) continue; /* review 3: gone already (a later recast replaced it, or it ran out): put nothing back */
+      await actor.deleteEmbeddedDocuments("Item", [r.effect]);
+      if (r.old?.length) await restoreCopies(actor, r.old).catch(e => console.warn(`${ID} | undo`, e));
+    }
+    return { [`flags.${ID}.buff.rows`]: (buff.rows ?? []).map(r => ({ ...r, old: null })) };
   });
 }
 undoFor("buff", undo);
 
 /** The card's line, under the cast card's content: for everyone; the Undo button for a GM only. */
 export function renderLine(message, html) {
-  const buff = message?.flags?.[ID]?.buff; if (!buff || !html?.querySelector) return;
+  const buff = message?.flags?.[ID]?.buff;
+  if (!buff || !html?.querySelector) return;
   html.querySelector(".acm-buff")?.remove();
-  const box = document.createElement("div"); box.className = "acm-buff";
-  box.style.cssText = "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
+  const box = document.createElement("div");
+  box.className = "acm-buff";
+  box.style.cssText =
+    "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
   const words = cardWords(buff.effect, buff.rows ?? [], { undone: buff.undone, aura: buff.aura, gm: game.user.isGM });
   if (!words.length) return;
-  const p = document.createElement("p"); p.style.margin = "0";
+  const p = document.createElement("p");
+  p.style.margin = "0";
   p.textContent = words.join(" ");
   box.append(p);
   if (game.user.isGM && !buff.undone && (buff.rows ?? []).some(r => r.effect || r.old || r.imm)) {
     box.append(button("Undo", () => askUndo(message, "buff"), { style: "margin-top:4px;", what: "undo", data: { acmUndo: "1" } }));
   }
   const content = html.querySelector(".message-content");
-  if (content) content.after(box); else html.append(box);
+  if (content) content.after(box);
+  else html.append(box);
 }

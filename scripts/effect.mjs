@@ -5,10 +5,17 @@ export const ID = "angel-conditions-manager";
 /** Is a token's name hidden from players? PF2e's playersCanSeeName is false for every NPC token unless its "tokens determine NPC name
     visibility" rule is on (traps; found live in 0.9.0 and 0.12.0's test builds), so the rule is read first: with it off, players see
     every name (code review CM-1, 0.13.4: the one home of this test). Takes a token document, a token object or a combatant. */
-export const nameRule = () => { try { return !!game.settings.get("pf2e", "metagame_tokenSetsNameVisibility"); } catch { return false; } };
+export const nameRule = () => {
+  try {
+    return !!game.settings.get("pf2e", "metagame_tokenSetsNameVisibility");
+  } catch {
+    return false;
+  }
+};
 export const nameHidden = t => nameRule() && (t?.document ?? t)?.playersCanSeeName === false;
 /** HTML-escape text for a card (code review CMS-4, 0.13.4): one regex version, with no fallback to the raw text. */
-export const escHTML = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+export const escHTML = s =>
+  String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 /** A card another module stamped `handled` but hands over for one job (0.11.0, cm-7): `flags.angel-conditions-manager.handOver` is "retch"
     (its Retch roll, made through api.retch), "escape" (its Escape check) or "poison" (a Strike's attack card: a poison it carries asks for the
     target's save). Nothing else on such a card is touched. */
@@ -21,18 +28,28 @@ const sourceOf = e => e?._stats?.compendiumSource ?? e?.flags?.core?.sourceId ??
 export function effectsFrom(actor, uuid, caster) {
   const by = caster?.uuid ?? null;
   /* review 11: with no caster, only this module's own copies made with no caster, never another caster's */
-  return (actor?.itemTypes?.effect ?? []).filter(e => sourceOf(e) === uuid && (by ? e.system?.context?.origin?.actor === by : e.flags?.[ID] && !e.flags[ID].by));
+  return (actor?.itemTypes?.effect ?? []).filter(
+    e => sourceOf(e) === uuid && (by ? e.system?.context?.origin?.actor === by : e.flags?.[ID] && !e.flags[ID].by)
+  );
 }
 
 /** The trait of a spell a creature is immune to (mental, emotion, ...), or null. */
 export function immuneTo(actor, spell) {
-  const traits = new Set(spell?.system?.traits?.value ?? []); if (!traits.size) return null;
+  const traits = new Set(spell?.system?.traits?.value ?? []);
+  if (!traits.size) return null;
   return (actor?.attributes?.immunities ?? []).map(x => x.type).find(t => traits.has(t)) ?? null;
 }
 
 /** A linguistic spell's target that shares no language with its caster is unaffected (0.12.1). */
-export const notUnderstood = (caster, actor, spell) => (spell?.system?.traits?.value ?? []).includes("linguistic") && !!caster && caster.uuid !== actor?.uuid
-  && !understands(caster.system?.details?.languages?.value, actor?.system?.details?.languages?.value, actor?.system?.details?.languages?.details);
+export const notUnderstood = (caster, actor, spell) =>
+  (spell?.system?.traits?.value ?? []).includes("linguistic") &&
+  !!caster &&
+  caster.uuid !== actor?.uuid &&
+  !understands(
+    caster.system?.details?.languages?.value,
+    actor?.system?.details?.languages?.value,
+    actor?.system?.details?.languages?.details
+  );
 
 /** Does an effect hand itself out as an aura from its bearer to its allies (Bless)? Then only its caster gets it. */
 export async function spreadsItself(uuid) {
@@ -45,8 +62,12 @@ export async function spreadsItself(uuid) {
 export async function restoreCopies(actor, docs, options = {}) {
   if (!actor || !docs?.length) return [];
   const made = await actor.createEmbeddedDocuments("Item", docs, { ...options, keepId: true });
-  const fix = (made ?? []).map(m => { const start = docs.find(d => d._id === m.id)?.system?.start;
-    return start && JSON.stringify(m.system?.start ?? null) !== JSON.stringify(start) ? { _id: m.id, "system.start": start } : null; }).filter(Boolean);
+  const fix = (made ?? [])
+    .map(m => {
+      const start = docs.find(d => d._id === m.id)?.system?.start;
+      return start && JSON.stringify(m.system?.start ?? null) !== JSON.stringify(start) ? { _id: m.id, "system.start": start } : null;
+    })
+    .filter(Boolean);
   if (fix.length) await actor.updateEmbeddedDocuments("Item", fix);
   return made ?? [];
 }
@@ -61,23 +82,46 @@ export async function applyEffect(actor, uuid, { caster = null, token = null, sp
   if (!actor || !uuid) return { state: "missing" };
   const mine = effectsFrom(actor, uuid, caster);
   if (mine.some(e => (cast && e.flags?.[ID]?.cast === cast) || (!e.flags?.[ID] && ageOf(e) < 10000))) return { state: "already" };
-  if (spell) { const im = immuneTo(actor, spell); if (im) return { state: "immune", immune: im }; }
+  if (spell) {
+    const im = immuneTo(actor, spell);
+    if (im) return { state: "immune", immune: im };
+  }
   if (spell && !self && notUnderstood(caster, actor, spell)) return { state: "immune", immune: "linguistic, no shared language" };
-  const src = await fromUuid(uuid); if (!src) return { state: "missing" };
-  const data = src.toObject(); delete data._id;
+  const src = await fromUuid(uuid);
+  if (!src) return { state: "missing" };
+  const data = src.toObject();
+  delete data._id;
   data._stats = { ...(data._stats ?? {}), compendiumSource: uuid };
   if (data.system?.level && rank) data.system.level.value = rank;
-  if (caster) data.system.context = { origin: { actor: caster.uuid, token: token?.uuid ?? null, item: spell?.uuid ?? null, spellcasting: null, rollOptions: [] },
-    target: { actor: actor.uuid, token: actor.getActiveTokens?.(false, true)?.[0]?.uuid ?? null }, roll: null };
+  if (caster)
+    data.system.context = {
+      origin: { actor: caster.uuid, token: token?.uuid ?? null, item: spell?.uuid ?? null, spellcasting: null, rollOptions: [] },
+      target: { actor: actor.uuid, token: actor.getActiveTokens?.(false, true)?.[0]?.uuid ?? null },
+      roll: null,
+    };
   /* a ChoiceSet with only one answer this creature can take is taken: on the caster from its own roll options, on another
      creature only a choice that rests on the caster's level alone (the Encounter Runner's rule) */
-  const opts = new Set([...(self ? actor.getRollOptions?.() ?? [] : []), ...(caster?.level != null ? [`item:origin:level:${caster.level}`] : [])]);
+  const opts = new Set([
+    ...(self ? (actor.getRollOptions?.() ?? []) : []),
+    ...(caster?.level != null ? [`item:origin:level:${caster.level}`] : []),
+  ]);
   for (const r of data.system?.rules ?? []) {
     if (r.key !== "ChoiceSet" || r.selection != null || !Array.isArray(r.choices)) continue;
     const preds = r.choices.map(c => JSON.stringify(c.predicate ?? [])).join(" ");
-    if (/\b(origin|parent|item):/.test(preds.replace(/"item:origin:level"/g, "")) || (!self && /"[^"]+"/.test(preds.replace(/"(gte|lte|gt|lt|item:origin:level)"/g, "")))) continue;
+    if (
+      /\b(origin|parent|item):/.test(preds.replace(/"item:origin:level"/g, "")) ||
+      (!self && /"[^"]+"/.test(preds.replace(/"(gte|lte|gt|lt|item:origin:level)"/g, "")))
+    )
+      continue;
     let bad = false;
-    const fit = r.choices.filter(c => { try { return !c.predicate || new game.pf2e.Predicate(c.predicate).test(opts); } catch { bad = true; return false; } });
+    const fit = r.choices.filter(c => {
+      try {
+        return !c.predicate || new game.pf2e.Predicate(c.predicate).test(opts);
+      } catch {
+        bad = true;
+        return false;
+      }
+    });
     if (!bad && fit.length === 1) r.selection = fit[0].value;
   }
   /* a choice of the bearer's own items (Weapon Surge: an equipped weapon; Runic Weapon on an ally) with one answer is taken, as
@@ -85,10 +129,27 @@ export async function applyEffect(actor, uuid, { caster = null, token = null, sp
   for (const r of data.system?.rules ?? []) {
     if (r.key !== "ChoiceSet" || r.selection != null || !r.choices?.ownedItems) continue;
     let fit = null;
-    try {   /* review: an item whose roll options throw leaves it to the GM as a choice, not an error */
-      const all = []; const walk = list => { for (const i of list ?? []) { all.push(i); if (i.isOfType?.("physical")) walk(i.subitems); } }; walk(actor.items);   /* PF2e's iterateAllItems */
-      const items = all.map(i => ({ id: i.id, type: i.type, category: i.category ?? i.system?.category, otherTags: i.system?.traits?.otherTags ?? [], options: i.getRollOptions?.("item") ?? [] }));
-      fit = ownedItemChoices(r.choices, items, actor.getRollOptions?.() ?? [], (p, o) => new game.pf2e.Predicate(p).test(o)); } catch { fit = null; }
+    try {
+      /* review: an item whose roll options throw leaves it to the GM as a choice, not an error */
+      const all = [];
+      const walk = list => {
+        for (const i of list ?? []) {
+          all.push(i);
+          if (i.isOfType?.("physical")) walk(i.subitems);
+        }
+      };
+      walk(actor.items); /* PF2e's iterateAllItems */
+      const items = all.map(i => ({
+        id: i.id,
+        type: i.type,
+        category: i.category ?? i.system?.category,
+        otherTags: i.system?.traits?.otherTags ?? [],
+        options: i.getRollOptions?.("item") ?? [],
+      }));
+      fit = ownedItemChoices(r.choices, items, actor.getRollOptions?.() ?? [], (p, o) => new game.pf2e.Predicate(p).test(o));
+    } catch {
+      fit = null;
+    }
     if (fit?.length === 1) r.selection = fit[0];
   }
   if ((data.system?.rules ?? []).some(r => r.key === "ChoiceSet" && r.selection == null)) return { state: "choice" };
@@ -98,9 +159,22 @@ export async function applyEffect(actor, uuid, { caster = null, token = null, sp
   const old = mine.map(e => e.toObject());
   const [eff] = await actor.createEmbeddedDocuments("Item", [data]);
   if (!eff) return { state: "error" };
-  if (mine.length) await actor.deleteEmbeddedDocuments("Item", mine.map(e => e.id).filter(id => actor.items.has(id)));
+  if (mine.length)
+    await actor.deleteEmbeddedDocuments(
+      "Item",
+      mine.map(e => e.id).filter(id => actor.items.has(id))
+    );
   /* a toggle the effect itself carries starts off when made by script (tools repo traps): switch on the plain ones */
-  for (const r of eff?.system?.rules ?? []) if (r.key === "RollOption" && r.toggleable && r.option && !(r.suboptions?.length) && !(r.predicate?.length) && !r.disabledIf && !String(r.option).includes("{"))
-    await actor.toggleRollOption(r.domain ?? "all", r.option, eff.id, true).catch(e => console.warn(`${ID} | toggle`, e));
+  for (const r of eff?.system?.rules ?? [])
+    if (
+      r.key === "RollOption" &&
+      r.toggleable &&
+      r.option &&
+      !r.suboptions?.length &&
+      !r.predicate?.length &&
+      !r.disabledIf &&
+      !String(r.option).includes("{")
+    )
+      await actor.toggleRollOption(r.domain ?? "all", r.option, eff.id, true).catch(e => console.warn(`${ID} | toggle`, e));
   return { state: old.length ? "renewed" : "on", effect: eff, old };
 }

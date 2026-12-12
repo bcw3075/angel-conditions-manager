@@ -9,7 +9,13 @@ import { isActiveGM } from "./shared.mjs";
 import { WORKBENCH, WORKBENCH_PARTS, offValue, isOn } from "./turnlogic.mjs";
 
 const has = key => game.settings.settings.has(`${WORKBENCH}.${key}`);
-const get = key => { try { return game.settings.get(WORKBENCH, key); } catch { return undefined; } };
+const get = key => {
+  try {
+    return game.settings.get(WORKBENCH, key);
+  } catch {
+    return undefined;
+  }
+};
 
 /** Whether this module does a part's job now: `replaceWorkbench` and the part's own setting both on. */
 export const takingOver = part => !!game.settings.get(ID, "replaceWorkbench") && !!game.settings.get(ID, part);
@@ -23,7 +29,9 @@ export const workbenchDoes = key => !!game.modules.get(WORKBENCH)?.active && has
 let syncing = Promise.resolve();
 export function syncWorkbench() {
   /* review 8: one at a time (ready and two settings changing at once), so no run overwrites another's kept values */
-  const run = syncing.then(syncNow, syncNow); syncing = run.catch(() => {}); return run;
+  const run = syncing.then(syncNow, syncNow);
+  syncing = run.catch(() => {});
+  return run;
 }
 
 async function syncNow() {
@@ -32,10 +40,14 @@ async function syncNow() {
   const gm = isActiveGM();
   const worldWas = foundry.utils.deepClone(game.settings.get(ID, "workbenchWas") ?? {});
   const clientWas = foundry.utils.deepClone(game.settings.get(ID, "workbenchWasClient") ?? {});
-  let worldChanged = false, clientChanged = false;
+  let worldChanged = false,
+    clientChanged = false;
   for (const [part, keys] of Object.entries(WORKBENCH_PARTS)) {
     const take = takingOver(part);
-    for (const [scope, list] of [["world", keys.world ?? []], ["client", keys.client ?? []]]) {
+    for (const [scope, list] of [
+      ["world", keys.world ?? []],
+      ["client", keys.client ?? []],
+    ]) {
       if (scope === "world" && !gm) continue;
       const was = scope === "world" ? worldWas : clientWas;
       for (const key of list) {
@@ -43,18 +55,25 @@ async function syncNow() {
         const now = get(key);
         if (take && isOn(now)) {
           if (!(key in was)) was[key] = now;
-          await game.settings.set(WORKBENCH, key, offValue(now, key)); out.off.push(key);
-          if (scope === "world") worldChanged = true; else clientChanged = true;
+          await game.settings.set(WORKBENCH, key, offValue(now, key));
+          out.off.push(key);
+          if (scope === "world") worldChanged = true;
+          else clientChanged = true;
         } else if (!take && key in was) {
-          if (!isOn(now)) { await game.settings.set(WORKBENCH, key, was[key]); out.back.push(key); }
+          if (!isOn(now)) {
+            await game.settings.set(WORKBENCH, key, was[key]);
+            out.back.push(key);
+          }
           delete was[key];
-          if (scope === "world") worldChanged = true; else clientChanged = true;
+          if (scope === "world") worldChanged = true;
+          else clientChanged = true;
         }
       }
     }
   }
   if (worldChanged && gm) await game.settings.set(ID, "workbenchWas", worldWas);
   if (clientChanged) await game.settings.set(ID, "workbenchWasClient", clientWas);
-  if (out.off.length || out.back.length) console.log(`${ID} | PF2e Workbench: switched off ${out.off.join(", ") || "nothing"}; put back ${out.back.join(", ") || "nothing"}`);
+  if (out.off.length || out.back.length)
+    console.log(`${ID} | PF2e Workbench: switched off ${out.off.join(", ") || "nothing"}; put back ${out.back.join(", ") || "nothing"}`);
   return out;
 }

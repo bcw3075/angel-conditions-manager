@@ -9,7 +9,7 @@ export const DISMISS_ID = "AjLSHZSWQ90exdLo";
 
 /** PF2e Sustain Reminder's effect on the caster: its slug is "sustaining-effect-<spell slug>". */
 export const SUSTAINING_PREFIX = "sustaining-effect-";
-export const sustainingSlug = spellSlug => spellSlug ? `${SUSTAINING_PREFIX}${spellSlug}` : null;
+export const sustainingSlug = spellSlug => (spellSlug ? `${SUSTAINING_PREFIX}${spellSlug}` : null);
 
 /** Is a chat card PF2e's Sustain or Dismiss action? From the sheet it carries the action item (its slug, or its compendium source);
     from `game.pf2e.actions.get(x).use()` its flags are empty and only the flavor's `<h4 class="action"><strong>` names it
@@ -18,7 +18,8 @@ export function actionCardKind({ slug = null, origin = null, source = null, flav
   const ids = [origin, source].filter(Boolean).map(String);
   if (slug === "sustain" || ids.some(u => u.endsWith(SUSTAIN_ID))) return "sustain";
   if (slug === "dismiss" || ids.some(u => u.endsWith(DISMISS_ID))) return "dismiss";
-  const title = /<h4[^>]*class="[^"]*\baction\b[^"]*"[^>]*>\s*<strong>\s*([^<]+?)\s*<\/strong>/i.exec(`${flavor ?? ""} ${content ?? ""}`)?.[1] ?? "";
+  const title =
+    /<h4[^>]*class="[^"]*\baction\b[^"]*"[^>]*>\s*<strong>\s*([^<]+?)\s*<\/strong>/i.exec(`${flavor ?? ""} ${content ?? ""}`)?.[1] ?? "";
   if (/^sustain$/i.test(title)) return "sustain";
   if (/^dismiss$/i.test(title)) return "dismiss";
   return null;
@@ -28,7 +29,7 @@ export function actionCardKind({ slug = null, origin = null, source = null, flav
     (foundry-traps), so it is combat.previous.round when the previous turn is this combatant's. */
 export function endedRound(combat, combatantId) {
   const p = combat?.previous;
-  return p && p.combatantId === combatantId && Number.isFinite(p.round) ? p.round : combat?.round ?? null;
+  return p && p.combatantId === combatantId && Number.isFinite(p.round) ? p.round : (combat?.round ?? null);
 }
 
 /** Judge a running spell at its caster's turn end. rec: { sustained, cast: { combat, round, who } | null, kept: { combat, round } | null };
@@ -37,7 +38,8 @@ export function endedRound(combat, combatantId) {
 export function judgeSustain(rec, turn) {
   if (!rec?.sustained || !turn) return "skip";
   const c = rec.cast;
-  if (c && c.own !== false && c.combat === turn.combat && c.round === turn.round && c.who === turn.who) return "cast";   /* review E2: on its own turn only */
+  if (c && c.own !== false && c.combat === turn.combat && c.round === turn.round && c.who === turn.who)
+    return "cast"; /* review E2: on its own turn only */
   const k = rec.kept;
   if (k && k.combat === turn.combat && k.round === turn.round) return "kept";
   return "ends";
@@ -61,7 +63,12 @@ export function meant(kind, recs = []) {
   return { pick: null, choices: list.map(r => ({ key: r.key, name: r.name })) };
 }
 
-const WHY = { "not-sustained": "wasn't Sustained this turn", dismissed: "was Dismissed", stopped: "is no longer being Sustained", gm: "was ended by the GM" };
+const WHY = {
+  "not-sustained": "wasn't Sustained this turn",
+  dismissed: "was Dismissed",
+  stopped: "is no longer being Sustained",
+  gm: "was ended by the GM",
+};
 
 /** A tied item's words: "Slowed 1 on Goblin" (gm) or "Slowed 1" (a player, who may not see the creature's name). */
 const what = (t, gm) => `${t.label}${gm && t.name ? ` on ${t.name}` : ""}`;
@@ -71,8 +78,11 @@ export function endWords(rec, { gm = false } = {}) {
   const out = [];
   const why = WHY[rec?.why] ?? "ended";
   const ended = (rec?.ended ?? []).map(t => what(t, gm));
-  out.push(`${rec?.spell ?? "The spell"} ${why}, so it ends${ended.length ? `: ${ended.join(", ")} ${ended.length === 1 ? "ends" : "end"} with it` : ""}.`);
-  if (gm && rec?.holds) out.push(`${rec.holds === 1 ? "A hold" : `${rec.holds} holds`} tied to it no longer ${rec.holds === 1 ? "counts" : "count"}.`);
+  out.push(
+    `${rec?.spell ?? "The spell"} ${why}, so it ends${ended.length ? `: ${ended.join(", ")} ${ended.length === 1 ? "ends" : "end"} with it` : ""}.`
+  );
+  if (gm && rec?.holds)
+    out.push(`${rec.holds === 1 ? "A hold" : `${rec.holds} holds`} tied to it no longer ${rec.holds === 1 ? "counts" : "count"}.`);
   if (rec?.undone) out.push("(Undone by the GM.)");
   return out;
 }

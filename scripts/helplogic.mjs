@@ -10,12 +10,13 @@ export function readInteract(text) {
   const out = [];
   for (const s of sentencesOf(text)) {
     if (!/\binteract\b/i.test(s) || /\bif the creature moves\b|\bonly if\b/i.test(s)) continue;
-    if (/\bcan(?:'|no)t\b[^.]*\binteract\b|\bunable to\b[^.]*\binteract\b/i.test(s)) continue;   /* review B2: "can't use Interact actions" */
+    if (/\bcan(?:'|no)t\b[^.]*\binteract\b|\bunable to\b[^.]*\binteract\b/i.test(s)) continue; /* review B2: "can't use Interact actions" */
     const n = /\b(\d+|two|three) interact actions\b/i.exec(s)?.[1];
-    const count = n ? (Number(n) || { two: 2, three: 3 }[n.toLowerCase()]) : 1;
+    const count = n ? Number(n) || { two: 2, three: 3 }[n.toLowerCase()] : 1;
     /* review B2: the condition it ends ("to end the blinded condition", "removing the dazzled"), else every one the sentence names */
     const named = /\b(?:end|ending|remove|removing|decreasing|reduces?)\b(?: (?:this|the|its|their))? (.+?) condition\b/i.exec(s);
-    let slugs = named ? conditionsIn(named[1]) : []; if (!slugs.length) slugs = conditionsIn(s);
+    let slugs = named ? conditionsIn(named[1]) : [];
+    if (!slugs.length) slugs = conditionsIn(s);
     if (/\bnot the (\w+) condition\b/i.test(s)) slugs = slugs.filter(x => x !== /\bnot the (\w+) condition\b/i.exec(s)[1].toLowerCase());
     const by = /\breduces? (?:its|their) \w+ condition by 1\b/i.test(s) ? 1 : null;
     for (const slug of slugs) out.push({ slug, n: count, to: by ? null : 0, by, endsSpell: /\bending the spell\b/i.test(s) });
@@ -24,7 +25,8 @@ export function readInteract(text) {
 }
 
 /** The words of an Interact button: "Interact: end blinded" or "Interact (1 of 3): end blinded". */
-export const interactLabel = (x, done = 0) => `Interact${x.n > 1 ? ` (${done + 1} of ${x.n})` : ""}: ${x.by ? `lower ${x.slug} by 1` : `end ${x.slug}`}`;
+export const interactLabel = (x, done = 0) =>
+  `Interact${x.n > 1 ? ` (${done + 1} of ${x.n})` : ""}: ${x.by ? `lower ${x.slug} by 1` : `end ${x.slug}`}`;
 
 /* ---------- first aid and assisted recovery (D6) ---------- */
 
@@ -41,8 +43,9 @@ export function firstAidKind(options = []) {
 
 /** A damage formula's average ("2d6+1": 8), to tell the higher of two bleeds (review B11). */
 export function formulaAverage(f) {
-  let total = 0; const s = String(f ?? "").replace(/\s+/g, "");
-  for (const m of s.matchAll(/([+-]?)(\d*)d(\d+)/gi)) total += (m[1] === "-" ? -1 : 1) * (Number(m[2]) || 1) * (Number(m[3]) + 1) / 2;
+  let total = 0;
+  const s = String(f ?? "").replace(/\s+/g, "");
+  for (const m of s.matchAll(/([+-]?)(\d*)d(\d+)/gi)) total += ((m[1] === "-" ? -1 : 1) * (Number(m[2]) || 1) * (Number(m[3]) + 1)) / 2;
   for (const m of s.replace(/[+-]?\d*d\d+/gi, "").matchAll(/([+-]?\d+)/g)) total += Number(m[1]);
   return total;
 }
@@ -70,7 +73,8 @@ export function helpWords(rec, { gm = false } = {}) {
     else if (r.state === "gm" && gm) out.push(`${r.name}: ${r.why} The GM decides.`);
   }
   /* review B10: a dying change is undone on its own dying card */
-  if (gm && (rec.rows ?? []).some(r => r.card && (r.state === "stabilized" || r.state === "worse"))) out.push("Its Undo is on the dying card below.");
+  if (gm && (rec.rows ?? []).some(r => r.card && (r.state === "stabilized" || r.state === "worse")))
+    out.push("Its Undo is on the dying card below.");
   if (rec.undone) out.push("Undone by the GM.");
   return out;
 }
