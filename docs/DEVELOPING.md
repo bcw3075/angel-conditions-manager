@@ -37,7 +37,7 @@ The build protocol of `bcw3075/foundry-mod-tools`: `guide start`, guide --diff, 
 | helps | `docs/features/helps.md` | scripts/helps.mjs, scripts/helplogic.mjs | 6 |
 | lowering | `docs/features/lowering.md` | scripts/lowering.mjs, scripts/lowerlogic.mjs | 7 |
 | maneuvers | `docs/features/maneuvers.md` | scripts/maneuvers.mjs, scripts/maneuverlogic.mjs | 10 |
-| module | `docs/features/module.md` | scripts/main.mjs, scripts/clock.mjs, scripts/guardlogic.mjs, scripts/guard.mjs, scripts/shared.mjs, scripts/commonlogic.mjs, scripts/outside.mjs, scripts/outsidelogic.mjs, module.json, tools/test/unit.mjs, tools/setup/calendar-off.js | 13 |
+| module | `docs/features/module.md` | scripts/main.mjs, scripts/clock.mjs, scripts/guardlogic.mjs, scripts/guard.mjs, scripts/shared.mjs, scripts/commonlogic.mjs, scripts/outside.mjs, scripts/outsidelogic.mjs, module.json, tools/test/unit.mjs, tools/test/fakes.mjs, .github/workflows/tests.yml, tools/setup/calendar-off.js | 13 |
 | one-strike | `docs/features/one-strike.md` | scripts/onestrike.mjs, scripts/onestrikelogic.mjs | 4 |
 | restoration | `docs/features/restoration.md` | scripts/relief.mjs, scripts/relieflogic.mjs | 8 |
 | smite | `docs/features/smite.md` | scripts/smite.mjs, scripts/smitelogic.mjs | 5 |

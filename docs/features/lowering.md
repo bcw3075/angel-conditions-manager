@@ -17,6 +17,7 @@ Feats, actions and items that lower conditions: a creature's own abilities as a 
 
 - **A counteracting item is counteract's** (0.13.1): a feat, action or consumable whose text counteracts a condition (Treat Condition, a Surging Serum) is left to the counteract feature, never read as a plain lowering.
 - **Turn-end auras judge holds at the turn end's own time** (0.13.3, with turns): `auraTurnEnd` takes the time read in its hook (sources' `turnEndTime`).
+- **The "arrives lower" card after the write** (0.13.6, code review CM-15): it is posted when the condition's create or update has gone through on this page (or at once when the condition already has that value, or when it doesn't arrive at all), so a write that fails posts no card. The creature's own rules are cached until one of its items changes or its running spells change (code review CM-11), not at every tick of the clock.
 
 ## How it works
 `lowerlogic.mjs` is pure: `readOnGain` ("whenever you would become X, reduce it by N"), `readWouldGain` ("attempt a DC N flat check; on a success you don't gain it"), `readTurnAura` (allies' extra decline, enemies' floor, the aura's feet; a champion's aura is 15 feet), `readUse` (a use's rows: self, target, allies, with the slugs, amount and any choice), `lowerWords`.

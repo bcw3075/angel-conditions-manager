@@ -18,6 +18,7 @@ Turn start and end: stunned lowers the actions a creature regains, frightened go
 
 - **Frightened's turn-end drop goes through the source record** (0.13.0, cm-9): `lowerCondition` with `turnEnd`, so every copy drops (a timed copy included), a floor (Dirge of Doom, Aura of Despair, Workbench's minimum) or a steady hold stops it and the card says why, and a champion's Aura of Courage adds its extra decline (lowering's `auraAtTurnEnd`).
 - **Names by PF2e's name rule** (0.13.4, code review CM-1): the stunned card hide a name from players only when `nameHidden` says so (PF2e's "tokens determine NPC name visibility" rule on and the token's name hidden), as every other card does. Before, every NPC's name was treated as hidden while that rule was off.
+- **Dwarven Doughtiness and Calm and Centered** (0.13.6, code review CM-15): counted from a feat or an action (an NPC's copy) only, not from any other item with the same slug.
 
 ## How it works
 - `pf2e.startTurn` (active GM): `reduceStunned` for the combatant and its minions: `stunPlan`, `updateConditionValue` or remove, `flags.<id>.stunReduction` `{ combat, round, reducedBy }` (and Workbench's while active), a card with `flags.<id>.stunCard` and an Undo (`undoStun`: `increaseCondition` by the amount lost, the flags cleared).
