@@ -2,7 +2,7 @@
    reaches every feature: the active GM test, the one job queue, escaping, a creature's token, a card button, a uuid read that never
    throws, PF2e's damage roll class, the creatures a sweep looks through, a request to the active GM's page and the one Undo wrapper. */
 import { ID, escHTML } from "./effect.mjs";
-import { PLAYER_KEYS } from "./guardlogic.mjs";
+import { PLAYER_KEYS, OLD_REQUEST_KEYS } from "./guardlogic.mjs";
 
 /** Is this page the active GM's (where all automatic work runs)? */
 export const isActiveGM = () => !!game.user?.isGM && game.users?.activeGM?.id === game.user.id;
@@ -105,17 +105,31 @@ async function answer(card, what, data, user, now) {
   return a.run(card, data ?? {}, user, now);
 }
 
-/** A request card: the active GM's page deletes it first (so a reload can't answer it twice), then answers it. */
-function onRequest(m, user) {
-  const q = m.flags?.[ID]?.ask; if (!q) return;
-  const card0 = game.messages.get(q.card), now = readNow(card0, q.what, q.data);
-  later(async () => { await m.delete().catch(() => null); const card = game.messages.get(q.card); if (card) await answer(card, q.what, q.data, user, now); }, `${q.what} (requested)`);
+/** A request card (a whisper to the GMs carrying `ask`): the active GM's page deletes it first (so a reload can't answer it twice), and
+    answers it only when that delete was its own (review 0.13.5, finding 9: two pages, or the load scan and the hook, can both see it).
+    A request left from before a reload (`replay`) reads no "now": the moment it was sent is gone. */
+const isRequest = m => !!m?.flags?.[ID]?.ask && (m.whisper?.length ?? 0) > 0;
+function onRequest(m, user, { replay = false } = {}) {
+  const q = m.flags[ID].ask;
+  const now = replay ? undefined : readNow(game.messages.get(q.card), q.what, q.data);
+  later(async () => {
+    if (!game.messages.has(m.id)) return null;
+    const gone = await m.delete().then(() => true, () => false); if (!gone) return null;
+    const card = game.messages.get(q.card); return card ? answer(card, q.what, q.data, user, now) : null;
+  }, `${q.what} (requested)`).catch(e => console.error(`${ID} | ${q.what}`, e));
 }
 
 export function askHooks() {
-  Hooks.on("createChatMessage", (m, _o, userId) => { if (isActiveGM() && m.flags?.[ID]?.ask) onRequest(m, game.users.get(userId)); });
-  Hooks.on("renderChatMessageHTML", (m, html) => { if (m.flags?.[ID]?.ask && html?.style) html.style.display = "none"; });
-  Hooks.once("ready", () => { if (!isActiveGM()) return; for (const m of game.messages.contents.slice(-50)) if (m.flags?.[ID]?.ask) onRequest(m, m.author); });
+  Hooks.on("createChatMessage", (m, _o, userId) => { if (isActiveGM() && isRequest(m)) onRequest(m, game.users.get(userId)); });
+  Hooks.on("renderChatMessageHTML", (m, html) => { if ((isRequest(m) || OLD_REQUEST_KEYS.some(k => m.flags?.[ID]?.[k])) && html?.style) html.style.display = "none"; });
+  Hooks.once("ready", () => {
+    if (!isActiveGM()) return;
+    for (const m of game.messages.contents.slice(-50)) {
+      if (isRequest(m)) onRequest(m, m.author, { replay: true });
+      /* a request from 0.13.4 or before, still waiting at the upgrade: taken away (its button can be pressed again) */
+      else if (OLD_REQUEST_KEYS.some(k => m.flags?.[ID]?.[k])) { console.warn(`${ID} | an old request card (before 0.13.5) was taken away: press its button again`); m.delete().catch(() => null); }
+    }
+  });
 }
 
 /* ---------- the one Undo (code review CM-2) ---------- */

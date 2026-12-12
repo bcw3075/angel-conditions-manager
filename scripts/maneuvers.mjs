@@ -3,7 +3,7 @@
    Undo. A grip, a Feint's off-guard and Disarm's weakened grasp end on the right creature's turn (and a grip when its grappler moves);
    fascinated ends on a hostile action against the creature or its allies, for every creature. */
 import { ID, restoreCopies, handedOver, nameHidden } from "./effect.mjs";
-import { actorsAround, askActiveGM, askUndo, button as cardButton, damageRollClass, esc, isActiveGM, later, onAsk, tokenOf, undoFor, undoOnce } from "./shared.mjs";
+import { askActiveGM, askUndo, button as cardButton, damageRollClass, esc, isActiveGM, later, onAsk, tokenOf, undoFor, undoOnce } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { degreeOf } from "./afterlogic.mjs";
 import { DISARM, maneuverKind, maneuverResult, endsOn, turnEdgeEnds, fascinationEnds, hostileCheck, maneuverWords } from "./maneuverlogic.mjs";
@@ -238,8 +238,15 @@ async function endCard(rows, speakerTok) {
 }
 
 /** The creatures to look through: every token on the scenes of started fights, plus the given one. */
-/* code review CM-10 (0.13.5): the one set (shared.mjs), with a token: every scene's, not only the viewed one's */
-const creaturesAround = () => actorsAround().filter(x => x.token).map(({ actor, token }) => ({ actor, tok: token }));
+/** The creatures to look through: every started fight's combatants and the viewed scene's tokens. Code review CM-10 (0.13.5): kept on
+    purpose, not shared.mjs's actorsAround: grips, Feint and fascination are about who is in the fight or on the scene, and this runs on
+    every chat card (a walk of every scene each time would cost for nothing). */
+function creaturesAround() {
+  const seen = new Map();
+  for (const c of game.combats?.contents ?? []) for (const x of c.combatants) if (x.actor) seen.set(x.actor.uuid, { actor: x.actor, tok: x.token });
+  for (const t of canvas?.scene?.tokens ?? []) if (t.actor) seen.set(t.actor.uuid, { actor: t.actor, tok: t });
+  return [...seen.values()];
+}
 
 const endWhat = e => { const m = e.flags[ID].maneuver; return m.grip ? `${m.grip} (${e.name})` : e.name; };
 

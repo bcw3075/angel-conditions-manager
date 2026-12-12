@@ -8,22 +8,17 @@
       off, and an Undo never runs on it (shared.mjs trusted()). The first load with this version records what is there (nothing to
       compare yet). */
 import { ID } from "./effect.mjs";
-import { isActiveGM, useTrust } from "./shared.mjs";
-import { PLAYER_KEYS, ACTOR_KEYS, forgedKeys, forgedActorKeys, guardedPart, canonical, judge } from "./guardlogic.mjs";
+import { isActiveGM, later, useTrust } from "./shared.mjs";
+import { PLAYER_KEYS, ACTOR_KEYS, forgedKeys, forgedActorKeys, guardedPart, fingerprint, judge } from "./guardlogic.mjs";
 
 const msgKeys = scope => Object.keys(scope ?? {}).filter(k => !PLAYER_KEYS.includes(k));
 const partOfMessage = m => guardedPart(m.flags?.[ID], msgKeys(m.flags?.[ID]));
 const partOfActor = a => guardedPart(a.flags?.[ID], ACTOR_KEYS);
 const playerCard = m => !!m && !m.author?.isGM;
-const playerOwned = a => !!a?.hasPlayerOwner;
+/* a world creature a player owns; an unlinked token's creature is left out of the record (its flags are partly its base actor's, and
+   whether updateActor fires for it wasn't checked): the live guard still covers it */
+const playerOwned = a => !!a?.hasPlayerOwner && !a.isToken;
 const del = keys => Object.fromEntries(keys.map(k => [`flags.${ID}.${k}`, new foundry.data.operators.ForcedDeletion()]));   /* v14: the -= form warns; a fresh one per write */
-
-/** A short fingerprint of the guarded data: SHA-256 where the page has it (https or localhost), else FNV-1a (only for plain http). */
-async function fingerprint(part) {
-  const text = canonical(part);
-  try { const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)); return [...new Uint8Array(buf).slice(0, 12)].map(b => b.toString(16).padStart(2, "0")).join(""); }
-  catch { let h = 0x811c9dc5; for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return `f${h.toString(16)}`; }
-}
 
 /* ---------- 1. live ---------- */
 
@@ -45,45 +40,55 @@ function stripForgedActor(actor, scope, userId) {
 
 /* ---------- 2. the record ---------- */
 
-let record = null;   /* { seeded: bool, docs: { uuid: fingerprint } }: this page's copy (the active GM's page keeps it) */
-let saving = Promise.resolve(), dirty = false;
-const load = () => { if (!record) { const r = game.settings.get(ID, "gmWrote") ?? {}; record = { seeded: !!r.seeded, docs: { ...(r.docs ?? {}) } }; } return record; };
+/* The record is the world setting, read fresh each time (another GM page may have been the active one meanwhile), with this page's
+   changes not yet saved laid over it; a save merges those changes into the setting as it is then (review 0.13.5, findings 4 and 6). */
+const pending = new Map();   /* uuid -> fingerprint, or null to forget */
+let saving = Promise.resolve(), queued = false;
+const stored = () => { const r = game.settings.get(ID, "gmWrote") ?? {}; return { seeded: !!r.seeded, docs: r.docs ?? {} }; };
+const known = uuid => pending.has(uuid) ? pending.get(uuid) : stored().docs[uuid];
 function save() {
-  if (dirty) return; dirty = true;
-  saving = saving.then(() => new Promise(r => setTimeout(r, 300))).then(async () => { dirty = false; await game.settings.set(ID, "gmWrote", { seeded: record.seeded, docs: record.docs }); })
-    .catch(e => console.warn(`${ID} | gmWrote`, e));
+  if (queued) return; queued = true;
+  saving = saving.then(async () => {
+    queued = false; if (!pending.size) return;
+    const r = stored(), docs = { ...r.docs };
+    for (const [u, fp] of pending) { if (fp == null) delete docs[u]; else docs[u] = fp; }
+    pending.clear();
+    await game.settings.set(ID, "gmWrote", { seeded: r.seeded, docs });
+  }).catch(e => console.warn(`${ID} | gmWrote`, e));
 }
-/** Note the doc's guarded data as a GM's page wrote it (or forget it when it holds none). */
-async function note(uuid, part) {
-  const rec = load();
-  if (!Object.keys(part).length) { if (rec.docs[uuid]) { delete rec.docs[uuid]; save(); } return; }
-  const fp = await fingerprint(part); if (rec.docs[uuid] !== fp) { rec.docs[uuid] = fp; save(); }
+/** Note the doc's guarded data as a GM's page wrote it (or forget it when it holds none). Synchronous: two quick writes note in order. */
+function note(uuid, part) {
+  const fp = Object.keys(part).length ? fingerprint(part) : null;
+  if ((known(uuid) ?? null) === fp) return;
+  pending.set(uuid, fp); save();
 }
-const watchCard = (message, userId) => { if (isActiveGM() && playerCard(message) && game.users.get(userId)?.isGM) note(message.uuid, partOfMessage(message)).catch(e => console.warn(`${ID} | gmWrote`, e)); };
-const watchActor = (actor, userId) => { if (isActiveGM() && playerOwned(actor) && game.users.get(userId)?.isGM) note(actor.uuid, partOfActor(actor)).catch(e => console.warn(`${ID} | gmWrote`, e)); };
+const watchCard = (message, userId) => { if (isActiveGM() && playerCard(message) && game.users.get(userId)?.isGM) note(message.uuid, partOfMessage(message)); };
+const watchActor = (actor, userId) => { if (isActiveGM() && playerOwned(actor) && game.users.get(userId)?.isGM) note(actor.uuid, partOfActor(actor)); };
 
-/** On the active GM's page at load: every player's card and player-owned creature checked against the record. */
+/* cards whose data failed the load check this session (taken off, but an Undo must not run on what a page still holds) */
+const failed = new Set();
+
+/** On the active GM's page at load, first in the queue (before any request or sweep reads the data, review 0.13.5 finding 3): every
+    player's card and player-owned creature checked against the record. */
 async function checkAll() {
-  const rec = load(), seen = new Set();
-  const docs = [];
+  const r = stored(), docs = [], seen = new Set(), fresh = {};
   for (const m of game.messages ?? []) if (playerCard(m)) docs.push([m, partOfMessage(m)]);
-  const actors = new Map(); for (const a of game.actors ?? []) actors.set(a.uuid, a);
-  for (const sc of game.scenes ?? []) for (const t of sc.tokens ?? []) if (!t.actorLink && t.actor) actors.set(t.actor.uuid, t.actor);
-  for (const a of actors.values()) if (playerOwned(a)) docs.push([a, partOfActor(a)]);
+  for (const a of game.actors ?? []) if (playerOwned(a)) docs.push([a, partOfActor(a)]);
   let stripped = 0;
   for (const [doc, part] of docs) {
     if (!Object.keys(part).length) continue;
+    const fp = fingerprint(part);
+    if (!r.seeded) { fresh[doc.uuid] = fp; continue; }
     seen.add(doc.uuid);
-    const fp = await fingerprint(part);
-    if (!rec.seeded) { rec.docs[doc.uuid] = fp; continue; }
-    const j = judge(part, fp, rec.docs[doc.uuid]); if (j.verdict === "ok") continue;
-    stripped++;
+    const j = judge(part, fp, known(doc.uuid)); if (j.verdict === "ok") continue;
+    stripped++; failed.add(doc.uuid);
     console.warn(`${ID} | ${doc.documentName} ${doc.uuid}: this module's ${j.keys.join(", ")} were written while no GM page was open: taken off`);
     await doc.update(del(j.keys), { diff: false, [ID]: { guard: true } }).catch(e => console.warn(`${ID} | guard`, e));
   }
-  for (const u of Object.keys(rec.docs)) if (!seen.has(u)) delete rec.docs[u];   /* gone, or no guarded data any more */
-  rec.seeded = true;
-  await game.settings.set(ID, "gmWrote", { seeded: true, docs: rec.docs });
+  await saving;
+  const now = stored();
+  const keep = r.seeded ? Object.fromEntries(Object.entries(now.docs).filter(([u]) => seen.has(u) || pending.has(u))) : fresh;   /* gone, or no guarded data any more */
+  await game.settings.set(ID, "gmWrote", { seeded: true, docs: keep });
   if (stripped) ui.notifications?.warn(`Conditions Manager: data on ${stripped} card(s) or creature(s) was written while no GM was on, so it was taken off (see the console).`);
 }
 
@@ -92,8 +97,10 @@ async function checkAll() {
     Pages that are not the active GM's have no record to hand and leave it to that page (the Undo runs there). */
 function trust(message) {
   if (!message || message.author?.isGM) return true;
-  if (!isActiveGM() || !record?.seeded) return true;
-  return !Object.keys(partOfMessage(message)).length || !!record.docs[message.uuid];
+  if (failed.has(message.uuid)) return false;
+  if (!isActiveGM() || !stored().seeded) return true;
+  const part = partOfMessage(message);
+  return !Object.keys(part).length || known(message.uuid) === fingerprint(part);
 }
 
 export function guardSettings() {
@@ -105,7 +112,7 @@ export function guardHooks() {
   useTrust(trust);
   Hooks.on("createChatMessage", (message, options, userId) => { stripForgedCard(message, message.flags?.[ID], userId); watchCard(message, userId); });
   Hooks.on("updateChatMessage", (message, changes, options, userId) => { stripForgedCard(message, changes?.flags?.[ID], userId); if (changes?.flags?.[ID] !== undefined) watchCard(message, userId); });
-  Hooks.on("deleteChatMessage", (message) => { if (isActiveGM() && record?.docs?.[message.uuid]) { delete record.docs[message.uuid]; save(); } });
+  Hooks.on("deleteChatMessage", (message) => { if (isActiveGM() && known(message.uuid) != null) { pending.set(message.uuid, null); save(); } });
   Hooks.on("updateActor", (actor, changes, options, userId) => { stripForgedActor(actor, changes?.flags?.[ID], userId); if (changes?.flags?.[ID] !== undefined) watchActor(actor, userId); });
-  Hooks.once("ready", () => { if (isActiveGM()) checkAll().catch(e => console.error(`${ID} | guard check`, e)); });
+  Hooks.once("ready", () => { if (isActiveGM()) later(checkAll, "the guard's load check").catch(e => console.error(`${ID} | guard check`, e)); });
 }

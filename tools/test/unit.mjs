@@ -1,5 +1,6 @@
 /* Unit tests for the pure logic: node tools/test/unit.mjs */
-import { forgedKeys, PLAYER_KEYS, ACTOR_KEYS, forgedActorKeys, guardedPart, canonical, judge } from "../../scripts/guardlogic.mjs";
+import { forgedKeys, PLAYER_KEYS, ACTOR_KEYS, forgedActorKeys, guardedPart, canonical, judge, sha256, fingerprint, OLD_REQUEST_KEYS } from "../../scripts/guardlogic.mjs";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { OUTSIDE, outsideWords } from "../../scripts/outsidelogic.mjs";
 import * as COMMON from "../../scripts/commonlogic.mjs";
@@ -664,6 +665,12 @@ t("guard: creature flags and the record of what a GM wrote (CMS-1's gap, 0.13.5)
   assert.deepEqual(judge({ buff: {} }, "f1", "f1"), { verdict: "ok", keys: ["buff"] });
   assert.deepEqual(judge({ buff: {} }, "f2", "f1"), { verdict: "strip", keys: ["buff"] });
   assert.deepEqual(judge({ buff: {} }, "f2", undefined), { verdict: "strip", keys: ["buff"] });
+  /* the plain-JavaScript SHA-256 against Node's, and the fingerprint (same data in any key order, same answer) */
+  for (const t of ["", "abc", "a".repeat(1000), "héllo ✓ " + "x".repeat(63), "y".repeat(55), "y".repeat(56), "y".repeat(64)]) assert.equal(sha256(t), createHash("sha256").update(t).digest("hex"), `length ${t.length}`);
+  assert.equal(fingerprint({ b: [1], a: { y: 1, x: 2 } }), fingerprint({ a: { x: 2, y: 1 }, b: [1] }));
+  assert.notEqual(fingerprint({ a: 1 }), fingerprint({ a: 2 }));
+  assert.equal(fingerprint({ a: 1 }).length, 24);
+  for (const k of OLD_REQUEST_KEYS) assert.ok(!PLAYER_KEYS.includes(k), k);
 });
 t("outside names: one list, each with its feature (CM-4, 0.13.5)", () => {
   assert.ok(OUTSIDE.length >= 15);
