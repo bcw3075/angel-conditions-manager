@@ -217,20 +217,23 @@ export async function switchOffToolbelt() {
   for (const s of game.settings.storage.get("user")?.contents ?? [...(game.settings.storage.get("user") ?? [])]) {
     if (s?.key !== TB_KEY) continue;
     let v = s.value; try { if (typeof v === "string") v = JSON.parse(v); } catch { /* keep */ }
-    if (v === true) { await s.update({ value: "false" }); if (s.user) was[s.user] = true; n++; }
+    if (v === true) { await s.update({ value: "false" }); const uid = userOf(s); if (uid) was[uid] = true; n++; }
   }
   if (n) { await game.settings.set(ID, "toolbeltWas", was); console.log(`${ID} | switched PF2e Toolbelt's Condition Manager off for ${n} user(s)`); }
   return n;
 }
 
+/* a user setting's user, as an id (the field may read as a document: review 0.13.6, finding 3) */
+const userOf = s => { const u = s?._source?.user ?? s?.user; return typeof u === "string" ? u : (u?.id ?? null); };
 /** Code review CMS-6 (0.13.6): the setting switched off again puts back each user's Toolbelt Condition Manager this module switched off
-    (remembered in the world setting `toolbeltWas`, as Workbench's are), unless the user has set it since. Active GM only. */
+    (remembered in the world setting `toolbeltWas`, as Workbench's are): each such user whose setting is off is switched on, even
+    one who switched it off again by hand since. Active GM, and only while Toolbelt is on (the memory is kept until then). */
 export async function putBackToolbelt() {
-  if (!isActiveGM()) return 0;
+  if (!isActiveGM() || !game.modules.get(TOOLBELT)?.active) return 0;
   const was = { ...(game.settings.get(ID, "toolbeltWas") ?? {}) }; if (!Object.keys(was).length) return 0;
   let n = 0;
-  if (game.modules.get(TOOLBELT)?.active) for (const s of game.settings.storage.get("user")?.contents ?? [...(game.settings.storage.get("user") ?? [])]) {
-    if (s?.key !== TB_KEY || !was[s.user]) continue;
+  for (const s of game.settings.storage.get("user")?.contents ?? [...(game.settings.storage.get("user") ?? [])]) {
+    if (s?.key !== TB_KEY || !was[userOf(s)]) continue;
     let v = s.value; try { if (typeof v === "string") v = JSON.parse(v); } catch { /* keep */ }
     if (v === false) { await s.update({ value: "true" }); n++; }
   }

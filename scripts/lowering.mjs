@@ -20,10 +20,10 @@ const enemyOf = (a, b) => typeof a?.isEnemyOf === "function" ? a.isEnemyOf(b) : 
 
 /* ---------- a creature's own texts ---------- */
 
-/** The texts of a creature's own abilities that act on its conditions: passive feats and actions, effects on it (with the spell or
-    feat that gave each), invested or worn items, and its own running spells on itself (Veil of Confidence). [{ name, text }] */
 /** The spells running from this creature that the clock hasn't ended. */
 const liveRunning = actor => runningOf(actor).filter(r => !(Number.isFinite(r.seconds) && game.time.worldTime - r.at >= r.seconds));
+/** The texts of a creature's own abilities that act on its conditions: passive feats and actions, effects on it (with the spell or
+    feat that gave each), invested or worn items, and its own running spells on itself (Veil of Confidence). [{ name, text }] */
 function ownTexts(actor) {
   const out = [];
   for (const i of actor?.items ?? []) {
@@ -93,16 +93,17 @@ function preCreate(item, data, options, userId) {
   if (to >= v) return;
   if (to <= 0) { gainCard(actor, item.slug, v, to, r.names); return false; }   /* refused here: nothing else can make it fail */
   item.updateSource({ "system.value.value": to });
-  laterCard(options, actor, item.slug, v, to, r.names);
+  laterCard(actor, item.slug, v, to, r.names);
 }
-/* code review CM-15 (0.13.6): the card for a condition that arrives lower waits for the write (createItem, updateItem on this page,
-   which get the same options), so a write that fails posts nothing */
-const GAINED = "acmGained";
-function laterCard(options, actor, slug, from, to, names) { if (options) (options[GAINED] ??= []).push({ actor: actor.uuid, slug, from, to, names }); }
-function gainWritten(item, options, userId) {
-  if (userId !== game.user.id || item?.type !== "condition" || !options?.[GAINED]?.length) return;
-  const i = options[GAINED].findIndex(g => g.actor === item.parent?.uuid && g.slug === item.slug); if (i < 0) return;
-  const [g] = options[GAINED].splice(i, 1);
+/* code review CM-15 (0.13.6): the card for a condition that arrives lower waits for the write (createItem or updateItem on this
+   page, matched by creature and condition within 10 seconds), so a write that fails posts nothing. Kept on this page, not in the
+   operation's options (review 0.13.6, finding 2: whether those reach the hooks wasn't proved). */
+const gainsDue = [];
+function laterCard(actor, slug, from, to, names) { const t = Date.now(); while (gainsDue.length && t - gainsDue[0].t > 10000) gainsDue.shift(); gainsDue.push({ actor: actor.uuid, slug, from, to, names, t }); }
+function gainWritten(item, userId) {
+  if (userId !== game.user.id || item?.type !== "condition" || !gainsDue.length) return;
+  const i = gainsDue.findIndex(g => g.actor === item.parent?.uuid && g.slug === item.slug && Date.now() - g.t < 10000); if (i < 0) return;
+  const [g] = gainsDue.splice(i, 1);
   gainCard(item.parent, g.slug, g.from, g.to, g.names);
 }
 function preUpdate(item, changes, options, userId) {
@@ -114,7 +115,8 @@ function preUpdate(item, changes, options, userId) {
   const to = Math.max(old, r.min, Number(next) - r.by);
   if (to >= Number(next)) return;
   foundry.utils.setProperty(changes, "system.value.value", to);
-  laterCard(options, actor, item.slug, Number(next), to, r.names);
+  /* already at that value: no write follows (Foundry sends no empty update), so the card goes now (review 0.13.6, finding 1) */
+  if (to === old) gainCard(actor, item.slug, Number(next), to, r.names); else laterCard(actor, item.slug, Number(next), to, r.names);
 }
 
 /* ---------- B6: a flat check when it would arrive ---------- */
@@ -373,8 +375,8 @@ export function renderLowering(message, html) {
 export function loweringHooks() {
   Hooks.on("preCreateItem", preCreate);
   Hooks.on("preUpdateItem", preUpdate);
-  Hooks.on("createItem", gainWritten);
-  Hooks.on("updateItem", (item, _changes, options, userId) => { gainWritten(item, options, userId); });
+  Hooks.on("createItem", (item, _options, userId) => { gainWritten(item, userId); });
+  Hooks.on("updateItem", (item, _changes, _options, userId) => { gainWritten(item, userId); });
   Hooks.on("createItem", (item, options) => {   /* review A2: an Undo's write (options raw, or asRaw on this page) is never checked again */
     if (isActiveGM() && item.type === "condition" && !options?.[ID]?.raw && !raw.has(item.actor?.uuid)) later(() => wouldGain(item)).catch(e => console.error(`${ID} | lowering`, e)); });
   Hooks.on("pf2e.endTurn", (combatant) => { if (!isActiveGM()) return; const end = turnEndTime(combatant); later(() => auraTurnEnd(combatant, end)); });   /* 0.13.3 */

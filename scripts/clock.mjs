@@ -5,24 +5,26 @@
 const gaps = [];
 let gap = 0;
 
-/** Note a document this page just made: its server-stamped time against this page's clock now. */
+/** Note a document this page just made: its server-stamped time against this page's clock now. A sample more than 5 minutes from
+    the gap so far is left out once a few are known (a restored copy can carry its old stats: review 0.13.6, finding 9). */
 export function noteMade(doc) {
   const t = doc?._stats?.createdTime; if (!Number.isFinite(t)) return;
-  gaps.push(t - Date.now()); if (gaps.length > 7) gaps.shift();
+  const g = t - Date.now(); if (gaps.length >= 3 && Math.abs(g - gap) > 300000) return;
+  gaps.push(g); if (gaps.length > 7) gaps.shift();
   gap = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
 }
 
 /** The server's time now, as near as this page can tell. */
 export const serverNow = () => Date.now() + gap;
 
-/** When a document was made, by the server's clock (a chat card's own timestamp only when it has no stats). */
+/** When a document was made, by the server's clock (a chat card's own timestamp, the making page's clock, only when it has no stats:
+    in Foundry 14 every stored document has them). */
 export const madeAt = doc => { const t = doc?._stats?.createdTime ?? doc?.timestamp; return Number.isFinite(t) ? t : null; };
 
 /** How long ago (ms) a document was made, by the server's clock; Infinity when unknown. */
 export const ageOf = doc => { const t = madeAt(doc); return t == null ? Infinity : serverNow() - t; };
 
-/** Wire the notes (main.mjs, at init): chat cards and items this page makes. */
+/** Wire the notes (main.mjs, at init): the chat cards this page makes (always new: never a restored copy). */
 export function clockHooks() {
   Hooks.on("createChatMessage", (m, _o, userId) => { if (userId === game.user?.id) noteMade(m); });
-  Hooks.on("createItem", (i, _o, userId) => { if (userId === game.user?.id) noteMade(i); });
 }

@@ -51,8 +51,6 @@ export async function restoreCopies(actor, docs, options = {}) {
   return made ?? [];
 }
 
-/** How long ago (ms) a document was made, from its stats; Infinity when unknown. */
-
 /** Put a spell effect on a creature. opts: { caster (the casting actor), token (its token document), spell (the spell item),
     rank (the cast rank: the effect's level), self (the creature is the caster), cast (the cast card's id) }.
     Answers { state, effect?, old? }: state "on" (made), "renewed" (the same caster's earlier copy replaced: a recast starts it
