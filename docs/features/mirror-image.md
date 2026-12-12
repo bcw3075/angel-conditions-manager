@@ -16,7 +16,7 @@ Mirror Image: an attack roll at a creature with the spell's images rolls their c
 - **A hero point's reroll** (as spell saves and after-effects): PF2e posts a new attack card and deletes the first; the first result's images come back before the new roll is read (the creature's `lastMirror` record, within 5 minutes).
 
 ## How it works
-`mirrorHooks` (main.mjs's init) listens for new attack cards (`attack-roll`, `spell-attack-roll`) with a target and an outcome on the active GM's page, skips another module's cards (`ownedElsewhere`) and queues `resolveMirror`. `resolveMirror` finds the effect (`mirrorOf`: slug or compendium source), rolls `mirrorDie` on a hit, reads `mirrorOutcome`, lowers the badge or deletes the effect, records `lastMirror` on the creature (the images before, the die, the attacker, the item's uuid, the effect's source) and writes `flags.angel-conditions-manager.mirror` on the card (`mirrorWords`). `renderMirror` draws the line and the GM's Undo (`undoFor("mirror")`, `restore`). `wrapMirrorDamage` (main.mjs's ready) wraps PF2e's `applyDamage` on every page as its own libWrapper MIXED wrapper (it may skip the call): `mirrorCheck` answers "block" or "halve" from `mirrorDamage`. World setting `mirrorImage`; `api.handOvers()` lists "mirrorImage" while it is on.
+`mirrorHooks` (main.mjs's init) listens for new attack cards (`attack-roll`, `spell-attack-roll`) with a target and an outcome on the active GM's page, skips another module's cards (`ownedElsewhere`) and queues `resolveMirror`. `resolveMirror` finds the effect (`mirrorOf`: slug or compendium source), rolls `mirrorDie` on a hit, reads `mirrorOutcome`, lowers the badge or deletes the effect, records `lastMirror` on the creature (the images before, the die, the attacker, the item's uuid, the effect's source) and writes its `mirror` flag on the card (`mirrorWords`). `renderMirror` draws the line and the GM's Undo (`undoFor("mirror")`, `restore`). `wrapMirrorDamage` (main.mjs's ready) wraps PF2e's `applyDamage` on every page as its own libWrapper MIXED wrapper (it may skip the call): `mirrorCheck` answers "block" or "halve" from `mirrorDamage`. World setting `mirrorImage`; `api.handOvers()` lists "mirrorImage" while it is on.
 
 ## Checks
 - (mi-1) {live} {player} Test Player's character Strikes a monster with Mirror Image (three images) by a real click: on a hit the line shows the 1d4 and either the hit gets through or an image is destroyed (2 left); a failure that isn't a critical failure destroys an image; a critical failure changes nothing; Test Player sees the line.
@@ -28,7 +28,7 @@ Mirror Image: an attack roll at a creature with the spell's images rolls their c
 - (mi-7) {unit} `mirrorDie`, `mirrorOutcome`, `mirrorWords`, `mirrorDamage`.
 
 ## Traps
-- PF2e's attack card names its target in `flags.pf2e.context.target.token` and its degree in `context.outcome`; with no target there is no outcome, and nothing is done.
+- PF2e's attack card names its target in its context's target token and its degree in its outcome; with no target there is no outcome, and nothing is done.
 
 ## Open items
 - An attack that targets several creatures at once (none in PF2e's attack rolls today) would need one roll per creature.
