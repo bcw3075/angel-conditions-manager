@@ -53,7 +53,7 @@ export function mirrorWords(name, r, { die = null, left = 0 } = {}) {
     of the damage (its item's uuid, the time). within: how long after the attack its damage may come. Answers "block" (an image took
     it: no damage), "halve" (a critical turned into a success: a critical damage roll counts as a hit's), or null. */
 export function mirrorDamage(mark, hit, { within = 120000, crit = false } = {}) {
-  if (!mark || mark.undone || !hit?.item || mark.item !== hit.item) return null;
+  if (!mark || mark.undone || mark.spent || !hit?.item || mark.item !== hit.item) return null;
   if (Math.abs(Number(hit.at) - Number(mark.at)) > within) return null;
   if (mark.why === "image" || mark.why === "miss") return "block";
   if (mark.why === "crit" && crit) return "halve";

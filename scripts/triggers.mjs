@@ -4,7 +4,6 @@
    passive abilities and fires each one the blow sets off: a splash on everyone in reach (one damage roll, a basic save each: a Save
    button for a creature a player owns, rolled at once for any other, damage by degree), a creature effect, condition or persistent
    damage on itself. Whatever it can't do goes to the GMs as a reminder with the ability's text. Every card has the GM's Undo. */
-import { mirrorCheck } from "./mirror.mjs";
 import { ID, applyEffect, restoreCopies, nameHidden } from "./effect.mjs";
 import {
   askUndo,
@@ -71,22 +70,6 @@ export function dealtOf(damage, { outcome = null, rollOptions = null, item = nul
 }
 
 async function applyDamageWrap(wrapped, params = {}, ...rest) {
-  /* 0.13.7: an attack's damage that one of the creature's mirror images took never lands; a critical that struck an image is a hit's */
-  try {
-    const m = mirrorCheck(this, params);
-    if (m === "block") {
-      ui.notifications?.info(`${this.name}: a mirror image took that attack, so its damage doesn't land (Conditions Manager).`);
-      return this;
-    }
-    if (m === "halve" && params?.damage?.alter) {
-      ui.notifications?.info(
-        `${this.name}: the critical hit struck a mirror image and counts as a hit, so the critical damage is halved (Conditions Manager).`
-      );
-      params = { ...params, damage: params.damage.alter(0.5, 0), outcome: "success" };
-    }
-  } catch (e) {
-    console.warn(`${ID} | mirror image damage`, e);
-  }
   const uuid = this?.uuid,
     list = uuid ? (applying.get(uuid) ?? []) : null;
   let entry = null;

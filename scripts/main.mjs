@@ -29,7 +29,7 @@ import { maneuverKind } from "./maneuverlogic.mjs";
 import { maneuverHooks, maneuverCardKind, handleManeuver, renderManeuver, grip, turnEdge, holdersOf } from "./maneuvers.mjs";
 import { dcHooks, renderDcs, dcsOf, setDC, rollReduce, handleReduce, recordOf } from "./dcs.mjs";
 import { renderSpellSaves } from "./spellsaves.mjs";
-import { mirrorHooks, renderMirror, resolveMirror, mirrorOf } from "./mirror.mjs";
+import { mirrorHooks, renderMirror, resolveMirror, mirrorOf, wrapMirrorDamage } from "./mirror.mjs";
 import { oneStrikeKind, handleOneStrike, renderOneStrike } from "./onestrike.mjs";
 import { bardCardKind, onBardCard, bardGapHooks, renderBardGap } from "./bardgaps.mjs";
 import { reliefCardKind, handleRelief, reliefHooks, renderRelief, pick as reliefPick } from "./relief.mjs";
@@ -374,6 +374,7 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
 
 Hooks.once("ready", () => {
   wrapApplyDamage(); /* 0.12.0: every page, since damage is applied where it is clicked */
+  wrapMirrorDamage(); /* 0.13.7: Mirror Image, every page */
   if (isActiveGM() && game.settings.get(ID, "replaceToolbelt")) switchOffToolbelt().catch(e => console.error(`${ID} | Toolbelt`, e));
   syncWorkbench().catch(e => console.error(`${ID} | Workbench`, e));
   const all = {

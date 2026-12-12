@@ -53,17 +53,22 @@ export async function resolveMirror({ target, degree, attacker = null, item = nu
   const tok = target?.document ?? target,
     actor = tok?.actor ?? target;
   if (!actor) return null;
-  /* a hero point's reroll: the first roll's images back first (the first card is gone, the record on the creature says what it did) */
+  /* a hero point's reroll: the first roll's images back first (PF2e deleted the first card; the record on the creature says what it did).
+     Any other new attack at this creature ends the last record's hold on damage (review 1: a later real hit with the same weapon, after
+     the last image went, was blocked) */
   const last = actor.flags?.[ID]?.lastMirror;
-  if (
-    reroll &&
-    last &&
-    !last.undone &&
-    last.attacker === (attacker?.uuid ?? null) &&
-    last.item === item &&
-    Date.now() - (last.at ?? 0) < REROLL_WITHIN
-  )
-    await restore(actor, last);
+  if (last && !last.undone && !last.spent) {
+    const firstGone = !!last.card && !game.messages.has(last.card);
+    if (
+      reroll &&
+      firstGone &&
+      last.attacker === (attacker?.uuid ?? null) &&
+      last.item === item &&
+      Date.now() - (last.at ?? 0) < REROLL_WITHIN
+    )
+      await restore(actor, last, { whole: true });
+    else await actor.update({ [`flags.${ID}.lastMirror.spent`]: true }).catch(() => {});
+  }
   let eff = mirrorOf(actor);
   const images = imagesOf(eff);
   if (!images) return null;
@@ -102,30 +107,36 @@ export async function resolveMirror({ target, degree, attacker = null, item = nu
   const words = mirrorWords(name, out, { die: rolled, left });
   if (card)
     await card
-      .update({ [`flags.${ID}.mirror`]: new foundry.data.operators.ForcedReplacement({ ...rec, effect: null, words, hidden }) })
+      .update({ [`flags.${ID}.mirror`]: new foundry.data.operators.ForcedReplacement({ ...rec, words, hidden }) })
       .catch(e => console.warn(`${ID} | mirror card`, e));
   return { you: out.you, degree: out.degree, why: out.why, images, left, words };
 }
 
-/** Put the images back as they were before a record (an Undo, a reroll). */
-async function restore(actor, rec) {
+/** Put the images back. whole: as they were before the record (a reroll of the latest attack); otherwise the one image that record
+    destroyed comes back on top of what is left now (review 4: an older card's Undo must not undo later attacks too). The creature's
+    record is marked undone only when it is this one. */
+async function restore(actor, rec, { whole = false } = {}) {
+  const lost = Math.max(0, (rec.images ?? 0) - (rec.left ?? rec.images ?? 0));
   const eff = mirrorOf(actor);
-  if (eff) await eff.update({ "system.badge.value": rec.images });
+  if (!whole && !lost) return false;
+  if (eff) await eff.update({ "system.badge.value": whole ? rec.images : Math.min(3, imagesOf(eff) + lost) });
   else if (rec.effect) {
     const src = foundry.utils.deepClone(rec.effect);
-    src.system.badge.value = rec.images;
+    src.system.badge.value = whole ? rec.images : lost;
     await actor.createEmbeddedDocuments("Item", [src], { keepId: true });
-  }
-  await actor.update({ [`flags.${ID}.lastMirror.undone`]: true }).catch(() => {});
+  } else return false;
+  const last = actor.flags?.[ID]?.lastMirror;
+  if (last && last.at === rec.at) await actor.update({ [`flags.${ID}.lastMirror.undone`]: true }).catch(() => {});
+  return true;
 }
 
-/** The GM's Undo on the attack card: the images come back. */
+/** The GM's Undo on the attack card: the image it destroyed comes back (the effect too, if it was the last). */
 undoFor("mirror", message =>
   undoOnce(message, "mirror", async rec => {
     const actor = await fromUuid(rec.actor).catch(() => null);
     if (!actor) return false;
     const last = actor.flags?.[ID]?.lastMirror;
-    await restore(actor, last && last.at === rec.at ? last : rec);
+    return restore(actor, last && last.at === rec.at ? last : { ...rec, effect: rec.effect ?? last?.effect ?? null });
   })
 );
 
@@ -165,7 +176,50 @@ export function mirrorHooks() {
   Hooks.on("createChatMessage", message => {
     if (!isActiveGM() || !mirrorOn() || ownedElsewhere(message) || message.flags?.[ID]?.mirror) return;
     const f = attackFacts(message);
-    if (!f || !mirrorOf(f.target.actor)) return;
+    const last = f?.target?.actor?.flags?.[ID]?.lastMirror;
+    if (!f || !(mirrorOf(f.target.actor) || (last && !last.spent && !last.undone))) return;
     later(() => resolveMirror({ ...f, card: message }), "Mirror Image").catch(e => console.error(`${ID} | Mirror Image`, e));
   });
+}
+
+/* review R2: a wrapper that may skip PF2e's applyDamage is its own, MIXED under libWrapper (a WRAPPER must always call on) */
+async function mirrorWrap(wrapped, params = {}, ...rest) {
+  let p = params;
+  try {
+    const m = mirrorCheck(this, params);
+    if (m === "block") {
+      ui.notifications?.info(`${this.name}: a mirror image took that attack, so its damage doesn't land (Conditions Manager).`);
+      return this;
+    }
+    if (m === "halve" && params?.damage?.alter) {
+      ui.notifications?.info(
+        `${this.name}: the critical hit struck a mirror image and counts as a hit, so the critical damage is halved (Conditions Manager).`
+      );
+      p = { ...params, damage: params.damage.alter(0.5, 0), outcome: "success" };
+    }
+  } catch (e) {
+    console.warn(`${ID} | mirror image damage`, e);
+  }
+  return wrapped(p, ...rest);
+}
+
+/** PF2e's applyDamage, wrapped on every page for Mirror Image (0.13.7): libWrapper MIXED when it is on, otherwise a plain wrap. */
+export function wrapMirrorDamage() {
+  const path = "CONFIG.Actor.documentClass.prototype.applyDamage";
+  if (globalThis.libWrapper) {
+    try {
+      libWrapper.register(ID, path, mirrorWrap, "MIXED");
+      return "libWrapper";
+    } catch (e) {
+      console.warn(`${ID} | libWrapper (mirror)`, e);
+    }
+  }
+  const proto = CONFIG.Actor.documentClass?.prototype;
+  if (!proto?.applyDamage || proto.applyDamage[`${ID}Mirror`]) return null;
+  const orig = proto.applyDamage;
+  proto.applyDamage = function (...args) {
+    return mirrorWrap.call(this, (...a) => orig.apply(this, a), ...args);
+  };
+  proto.applyDamage[`${ID}Mirror`] = true;
+  return "plain";
 }

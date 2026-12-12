@@ -3,7 +3,7 @@
    module's timed-condition effect, ending on the caster's or the creature's turn as the text says), on the active GM's page. What
    the text says in a way this can't read is left to the GM on a GM-only line. The card says what went on, with the GM's Undo. A hero
    point's reroll of the save takes back what the first result put on. */
-import { ID, immuneTo, notUnderstood, nameHidden, handedOver } from "./effect.mjs";
+import { ID, immuneTo, notUnderstood, nameHidden, handedOver, escHTML } from "./effect.mjs";
 import { askUndo, button, tokenOf, undoFor, undoOnce } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { putTimed } from "./timers.mjs";
@@ -27,6 +27,13 @@ const runnerPlays = token => {
   if (!game.modules.get(EB)?.active) return false;
   try {
     return (token?.document ?? token)?.getFlag?.(EB, "run") === true;
+  } catch {
+    return false;
+  }
+};
+const showDCs = () => {
+  try {
+    return !!game.settings.get("pf2e", "metagame_showDC");
   } catch {
     return false;
   }
@@ -154,7 +161,8 @@ export async function onSpellSave(saver, save, message, slot) {
             row.interact = { slug: x.slug, n: x.n, to: x.to, by: x.by, endsSpell: x.endsSpell, done: 0 };
         } /* test build 2: the label names it */
       /* 0.13.7: a handed-over save that isn't basic: the degree's own damage, rolled and applied to this creature (never the GM's target) */
-      if (handed && !save.basic && !traitImm) {
+      /* review 9: basic from the row, else from the spell itself, so a basic save's damage is never rolled here as well as by the Runner */
+      if (handed && !(save.basic ?? false) && !spell.system?.defense?.save?.basic && !traitImm) {
         try {
           const d = await degreeDamage(actor, token, spell, html, save, { caster, casterToken, name, hidden });
           if (d) rows.unshift(d);
@@ -177,7 +185,14 @@ export async function onSpellSave(saver, save, message, slot) {
     key: save.key,
     degree: save.degree,
     value: save.value ?? null,
-    ...(handed ? { head: saveHead(name, save), hidden } : {}),
+    /* review 11: a private save's total and the DC (unless PF2e shows DCs to players) stay the GM's: the head has a players' version */
+    ...(handed
+      ? {
+          head: saveHead(name, save),
+          headPlayers: saveHead(name, { degree: save.degree, value: save.private ? null : save.value, dc: showDCs() ? save.dc : null }),
+          hidden,
+        }
+      : {}),
   };
   if (rows.length || had) await message.update({ [`flags.${ID}.spellSaves.${slot}`]: new foundry.data.operators.ForcedReplacement(entry) });
   await actor
@@ -281,7 +296,7 @@ async function degreeDamage(actor, token, spell, html, save, { caster, casterTok
   await ChatMessage.implementation.create({
     speaker,
     rolls: [roll],
-    flavor: `<strong>${spell.name}</strong>: ${name}, ${["critical failure", "failure", "success", "critical success"][save.degree]}`,
+    flavor: `<strong>${escHTML(spell.name)}</strong>: ${escHTML(name)}, ${["critical failure", "failure", "success", "critical success"][save.degree]} (already applied by Conditions Manager)`,
     ...(hidden ? { whisper: gms } : {}),
     flags: { [ID]: { degreeDamage: { card: save.card ?? null, actor: actor.uuid } } },
   });
@@ -372,14 +387,14 @@ export function renderSpellSaves(message, html) {
     const words = spellSaveWords(rows, {
       undone: s.undone,
       gm: game.user.isGM,
-      head: s.head && (game.user.isGM || !s.hidden) ? s.head : null,
+      head: game.user.isGM ? (s.head ?? null) : !s.hidden ? (s.headPlayers ?? null) : null,
     });
     if (!words.length) continue;
     const p = document.createElement("p");
     p.style.margin = "0";
     p.textContent = words.join(" ");
     box.append(p);
-    if (game.user.isGM && !s.undone && (s.rows ?? []).some(r => r.state === "on" || r.state === "damage")) {
+    if (game.user.isGM && !s.undone && (s.rows ?? []).some(r => r.state === "on" || (r.state === "damage" && r.taken))) {
       box.append(
         button("Undo", () => askUndo(message, "spellSaves", { slot }), {
           style: "margin:2px 0 4px;",

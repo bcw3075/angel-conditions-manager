@@ -1325,6 +1325,7 @@ t("0.13.7: Mirror Image's chance, outcomes, words and damage marks", () => {
   assert.equal(MI.mirrorDamage(mark, { item: "Actor.a.Item.x", at: 5000 }), null);   /* another weapon or spell: lands */
   assert.equal(MI.mirrorDamage(mark, { item: "Actor.a.Item.w", at: 200000 }), null);   /* too late */
   assert.equal(MI.mirrorDamage({ ...mark, undone: true }, { item: "Actor.a.Item.w", at: 5000 }), null);
+  assert.equal(MI.mirrorDamage({ ...mark, spent: true }, { item: "Actor.a.Item.w", at: 5000 }), null);   /* review 1: a later attack ended it */
   assert.equal(MI.mirrorDamage({ ...mark, why: "crit" }, { item: "Actor.a.Item.w", at: 5000 }, { crit: true }), "halve");
   assert.equal(MI.mirrorDamage({ ...mark, why: "crit" }, { item: "Actor.a.Item.w", at: 5000 }), null);
   assert.equal(MI.mirrorDamage({ ...mark, why: "you" }, { item: "Actor.a.Item.w", at: 5000 }), null);

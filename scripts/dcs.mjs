@@ -521,7 +521,8 @@ export async function onToolbeltSaves(message) {
         ...save,
         value: s.value ?? null,
         private: !!s.private,
-        basic: !!sv.basic /* 0.13.7: a handed-over save spell's degree damage is only for one that isn't basic */,
+        basic:
+          sv.basic == null ? undefined : !!sv.basic /* 0.13.7: a handed-over save spell's degree damage is only for one that isn't basic */,
       }; /* 0.12.1: the row's total and privacy, for spell results */
       if (on()) await recordSave(tok.actor, save);
       await afflictFromSave(tok.actor, save); /* 0.6.0: a failed save against a poison or disease */
