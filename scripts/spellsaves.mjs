@@ -3,11 +3,11 @@
    module's timed-condition effect, ending on the caster's or the creature's turn as the text says), on the active GM's page. What
    the text says in a way this can't read is left to the GM on a GM-only line. The card says what went on, with the GM's Undo. A hero
    point's reroll of the save takes back what the first result put on. */
-import { ID, immuneTo, notUnderstood, nameHidden } from "./effect.mjs";
+import { ID, immuneTo, notUnderstood, nameHidden, handedOver } from "./effect.mjs";
 import { askUndo, button, tokenOf, undoFor, undoOnce } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { putTimed } from "./timers.mjs";
-import { readResults, readResult, degreeTexts, spellSaveWords } from "./spellsavelogic.mjs";
+import { readResults, readResult, degreeTexts, degreeHtml, degreeDamageOf, spellSaveWords, saveHead } from "./spellsavelogic.mjs";
 import { readHolds } from "./sourcelogic.mjs";
 import { addHolds, dropHolds, runningOf } from "./sources.mjs";
 import { spellEndsOn } from "./spellend.mjs";
@@ -52,8 +52,10 @@ export async function onSpellSave(saver, save, message, slot) {
   if (spell?.type !== "spell") return null;
   const caster = spell.actor,
     casterToken = tokenOf(caster);
-  /* cm-1: a card the Runner made, or a monster the Runner plays, is the Runner's */
-  if (ownedElsewhere(message) || runnerPlays(casterToken)) return null;
+  /* cm-1: a card the Runner made, or a monster the Runner plays, is the Runner's, unless it hands this job over (0.13.7: the Runner rolls
+     the save, this puts on what the degree gives and, for a save that isn't basic, its damage: Phantasmal Killer in play, 2026-12-12) */
+  const handed = !!message.flags?.[ID]?.handled && handedOver(message, "spellSaves");
+  if (!handed && (ownedElsewhere(message) || runnerPlays(casterToken))) return null;
   const html = localized(spell.description ?? spell.system?.description?.value);
   const results = readResults(html, {
     durationText: spell.system?.duration?.value ?? "",
@@ -151,6 +153,16 @@ export async function onSpellSave(saver, save, message, slot) {
           /* review B3: a raised condition is another source's copy */ if (row)
             row.interact = { slug: x.slug, n: x.n, to: x.to, by: x.by, endsSpell: x.endsSpell, done: 0 };
         } /* test build 2: the label names it */
+      /* 0.13.7: a handed-over save that isn't basic: the degree's own damage, rolled and applied to this creature (never the GM's target) */
+      if (handed && !save.basic && !traitImm) {
+        try {
+          const d = await degreeDamage(actor, token, spell, html, save, { caster, casterToken, name, hidden });
+          if (d) rows.unshift(d);
+        } catch (e) {
+          console.error(`${ID} | degree damage`, e);
+          rows.push({ state: "gm", name, text: `its damage: an error, see the console (${text})`, hidden: true });
+        }
+      }
       if (r.rest && r.conds.length && (!holds.length || readResult(restText).rest))
         rows.push({ state: "rest", name, text: holds.length ? restText.replace(/\s+/g, " ").trim() : text, hidden: true });
       else if (r.rest && !r.conds.length && /Spell Effect:/i.test(text))
@@ -158,7 +170,15 @@ export async function onSpellSave(saver, save, message, slot) {
     }
   }
   /* the card first (review: its line and Undo), as a whole slot (a reroll's rows replace the first ones, not merged) */
-  const entry = { rows, undone: false, at: Date.now(), key: save.key, degree: save.degree, value: save.value ?? null };
+  const entry = {
+    rows,
+    undone: false,
+    at: Date.now(),
+    key: save.key,
+    degree: save.degree,
+    value: save.value ?? null,
+    ...(handed ? { head: saveHead(name, save), hidden } : {}),
+  };
   if (rows.length || had) await message.update({ [`flags.${ID}.spellSaves.${slot}`]: new foundry.data.operators.ForcedReplacement(entry) });
   await actor
     .update({
@@ -240,6 +260,52 @@ async function putOn(actor, token, c, { caster, casterToken, spell, save, name, 
   return { ...row, made: id };
 }
 
+/** A degree's own damage (0.13.7): its inline rolls, enriched with the spell's roll data at its cast rank, rolled as one PF2e damage roll
+    under the caster's name and applied to the creature that saved with its resistances. Null when the degree has none, or its damage hangs
+    on something else (another save, "if"): then a GM-only row says so. */
+async function degreeDamage(actor, token, spell, html, save, { caster, casterToken, name, hidden }) {
+  const para = degreeHtml(html)[save.degree];
+  if (!para || !/@Damage\[/i.test(para)) return null;
+  const words = degreeTexts(html)[save.degree] ?? "";
+  const enriched = await foundry.applications.ux.TextEditor.implementation.enrichHTML(para, { rollData: spell.getRollData?.() ?? {} });
+  const box = document.createElement("div");
+  box.innerHTML = enriched;
+  const formulas = [...box.querySelectorAll("a[data-damage-roll]")].map(a => a.dataset.formula).filter(Boolean);
+  const plan = degreeDamageOf(words, formulas);
+  if (!plan) return { state: "gm", name, text: `its damage (${words})`, hidden: true };
+  const DamageRoll = CONFIG.Dice.rolls.find(r => r.name === "DamageRoll");
+  const formula = plan.formulas.length === 1 ? plan.formulas[0] : `{${plan.formulas.map(f => f.replace(/^\{|\}$/g, "")).join(",")}}`;
+  const roll = await new DamageRoll(formula, spell.getRollData?.() ?? {}).evaluate();
+  const speaker = ChatMessage.implementation.getSpeaker({ actor: caster, token: casterToken ?? undefined });
+  const gms = game.users.filter(u => u.isGM).map(u => u.id);
+  await ChatMessage.implementation.create({
+    speaker,
+    rolls: [roll],
+    flavor: `<strong>${spell.name}</strong>: ${name}, ${["critical failure", "failure", "success", "critical success"][save.degree]}`,
+    ...(hidden ? { whisper: gms } : {}),
+    flags: { [ID]: { degreeDamage: { card: save.card ?? null, actor: actor.uuid } } },
+  });
+  const since = Date.now();
+  const rollOptions = new Set([...(spell.getRollOptions?.("item") ?? []), ...(caster?.getSelfRollOptions?.("origin") ?? [])]);
+  await actor.applyDamage({ damage: roll, token: token ?? undefined, item: spell, rollOptions });
+  const taken = game.messages.contents.findLast(
+    m =>
+      m.flags?.pf2e?.context?.type === "damage-taken" &&
+      m.timestamp >= since - 50 &&
+      (m.flags.pf2e.appliedDamage?.uuid ?? m.actor?.uuid) === actor.uuid
+  );
+  return {
+    state: "damage",
+    name,
+    hidden,
+    actor: actor.uuid,
+    total: roll.total,
+    formula: roll.formula,
+    types: [...new Set((roll.instances ?? []).map(i => i.type).filter(Boolean))],
+    taken: taken?.id ?? null,
+  };
+}
+
 /** Take back what rows put on (the GM's Undo, a reroll). */
 async function undoRows(rows) {
   for (const r of rows ?? []) {
@@ -248,13 +314,27 @@ async function undoRows(rows) {
       if (a) await dropHolds(a, r.holds ?? []).catch(e => console.warn(`${ID} | undo`, e));
       continue;
     } /* 0.13.0 */
+    if (r.state === "damage") {
+      /* 0.13.7: PF2e's own revert of the damage-taken card, once */
+      const m = r.taken ? game.messages.get(r.taken) : null,
+        a = await fromUuid(r.actor).catch(() => null),
+        applied = m?.flags?.pf2e?.appliedDamage;
+      if (a && applied && !applied.isReverted) {
+        await a.undoDamage(applied).catch(e => console.warn(`${ID} | undo`, e));
+        await m.update({ "flags.pf2e.appliedDamage.isReverted": true }).catch(() => {});
+      }
+      continue;
+    }
     if (r.state !== "on") continue;
     const actor = await fromUuid(r.actor).catch(() => null);
     if (!actor) continue;
     if (r.effect && actor.items.has(r.effect))
       await actor.deleteEmbeddedDocuments("Item", [r.effect]).catch(e => console.warn(`${ID} | undo`, e));
-    /* review 7: only while the condition is still as this put it (another source may have raised it since) */
-    else if (r.made && actor.items.has(r.made) && (r.value == null || Number(actor.items.get(r.made).value ?? 0) === r.value))
+    /* review 7: only while the condition is still as this put it (another source may have raised it since) */ else if (
+      r.made &&
+      actor.items.has(r.made) &&
+      (r.value == null || Number(actor.items.get(r.made).value ?? 0) === r.value)
+    )
       await actor.deleteEmbeddedDocuments("Item", [r.made]).catch(e => console.warn(`${ID} | undo`, e));
     else if (r.raised && actor.items.has(r.raised) && Number(actor.items.get(r.raised).value ?? 0) === r.value)
       await game.pf2e.ConditionManager.updateConditionValue(r.raised, actor, r.from).catch(e => console.warn(`${ID} | undo`, e));
@@ -289,13 +369,17 @@ export function renderSpellSaves(message, html) {
   for (const [slot, s] of Object.entries(all)) {
     if (s.replaced) continue;
     const rows = (s.rows ?? []).filter(r => game.user.isGM || !r.hidden);
-    const words = spellSaveWords(rows, { undone: s.undone, gm: game.user.isGM });
+    const words = spellSaveWords(rows, {
+      undone: s.undone,
+      gm: game.user.isGM,
+      head: s.head && (game.user.isGM || !s.hidden) ? s.head : null,
+    });
     if (!words.length) continue;
     const p = document.createElement("p");
     p.style.margin = "0";
     p.textContent = words.join(" ");
     box.append(p);
-    if (game.user.isGM && !s.undone && (s.rows ?? []).some(r => r.state === "on")) {
+    if (game.user.isGM && !s.undone && (s.rows ?? []).some(r => r.state === "on" || r.state === "damage")) {
       box.append(
         button("Undo", () => askUndo(message, "spellSaves", { slot }), {
           style: "margin:2px 0 4px;",

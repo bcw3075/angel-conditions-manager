@@ -29,6 +29,7 @@ import { maneuverKind } from "./maneuverlogic.mjs";
 import { maneuverHooks, maneuverCardKind, handleManeuver, renderManeuver, grip, turnEdge, holdersOf } from "./maneuvers.mjs";
 import { dcHooks, renderDcs, dcsOf, setDC, rollReduce, handleReduce, recordOf } from "./dcs.mjs";
 import { renderSpellSaves } from "./spellsaves.mjs";
+import { mirrorHooks, renderMirror, resolveMirror, mirrorOf } from "./mirror.mjs";
 import { oneStrikeKind, handleOneStrike, renderOneStrike } from "./onestrike.mjs";
 import { bardCardKind, onBardCard, bardGapHooks, renderBardGap } from "./bardgaps.mjs";
 import { reliefCardKind, handleRelief, reliefHooks, renderRelief, pick as reliefPick } from "./relief.mjs";
@@ -195,7 +196,15 @@ Hooks.once("init", () => {
   });
   game.settings.register(ID, "spellSaves", {
     name: "Put on the conditions from a spell's save",
-    hint: "When a creature saves against a spell the party or the GM cast (PF2e's save card or PF2e Toolbelt's save row), the conditions the spell's text gives for that result go on (Stupefy's stupefied 1 until the start of the caster's next turn, Slow's slowed for 1 minute, Fear's frightened), each timed as the text says. A result worded in a way it can't read is left to the GM on a GM-only line. The card says what went on, with the GM's Undo; a hero point's reroll takes the first result back. The Encounter Runner's monsters' spells stay the Runner's.",
+    hint: "When a creature saves against a spell the party or the GM cast (PF2e's save card or PF2e Toolbelt's save row), the conditions the spell's text gives for that result go on (Stupefy's stupefied 1 until the start of the caster's next turn, Slow's slowed for 1 minute, Fear's frightened), each timed as the text says. A result worded in a way it can't read is left to the GM on a GM-only line. The card says what went on, with the GM's Undo; a hero point's reroll takes the first result back. The Encounter Runner's monsters' spells stay the Runner's unless it hands them over: it rolls the save, and this puts on what the result gives, with the damage of a save that isn't basic (Phantasmal Killer).",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true,
+  });
+  game.settings.register(ID, "mirrorImage", {
+    name: "Track Mirror Image",
+    hint: "An attack roll at a creature with Mirror Image rolls the images' chance on a hit (1 on 1d4 with three images, 1-2 on 1d6 with two, 1-3 on 1d6 with one): an image that is hit is destroyed and the attack's damage doesn't land; a miss that isn't a critical failure destroys an image; a critical hit that strikes an image destroys it and counts as a hit. The last image ends the spell. The card says what happened, with the GM's Undo; a hero point's reroll puts the images back first. The Encounter Runner asks for its monsters' attacks.",
     scope: "world",
     config: true,
     type: Boolean,
@@ -272,6 +281,7 @@ Hooks.once("init", () => {
   afflictHooks();
   turnHooks();
   dyingHooks();
+  mirrorHooks();
 });
 
 Hooks.on("preCreateChatMessage", (message, data, options, userId) => {
@@ -352,6 +362,7 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
   renderTrigger(message, html);
   renderOneStrike(message, html);
   renderSpellSaves(message, html);
+  renderMirror(message, html);
   renderBardGap(message, html);
   renderRelief(message, html);
   renderCounter(message, html);
@@ -483,7 +494,15 @@ Hooks.once("ready", () => {
         game.settings.get(ID, "dcs") && "retch",
         game.settings.get(ID, "maneuvers") && "escape",
         game.settings.get(ID, "afflictions") && "poison",
+        game.settings.get(ID, "spellSaves") && "spellSaves",
+        game.settings.get(ID, "mirrorImage") && "mirrorImage",
       ].filter(Boolean),
+    /** Mirror Image (0.13.7) for a card another module made: before applying an attack's damage, ask whether an image took it.
+        mirrorImage({ target: token, degree: 0-3, attacker: actor, item: uuid, card: the attack's message }) answers null (no images)
+        or { you: the blow reaches the creature, degree: its degree against it, why, images, left, words }; it changes the images and
+        writes its line on the card. A GM's page only. */
+    mirrorImage: async opts => (game.user.isGM ? resolveMirror(opts ?? {}) : null),
+    mirrorOf: actor => mirrorOf(actor?.actor ?? actor),
     /** The token ids of the creatures whose grips (this module's) hold a creature (0.11.0). */
     holdersOf: actor => holdersOf(actor?.actor ?? actor),
     /** Act on a Retch or new-save card again by id (for tests), and the GM's Undo of it. */
@@ -681,6 +700,8 @@ Hooks.once("ready", () => {
     "dyingOf",
     "usesDying",
     "handOvers",
+    "mirrorImage",
+    "mirrorOf",
     "holdersOf",
     "grip",
     "dcsOf",

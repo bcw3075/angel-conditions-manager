@@ -16,6 +16,7 @@ export const ACTOR_KEYS = Object.freeze([
   "lastRecovery",
   "lastManeuver",
   "lastSpellSave",
+  "lastMirror",
   "lastStrike",
   "suppressed",
 ]);

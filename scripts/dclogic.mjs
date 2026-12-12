@@ -44,6 +44,62 @@ export const NEVER_REDUCE = new Set(["frightened", "stunned", "dying", "persiste
 
 /** A description as plain words: inline rolls and links become their labels, `@Check[fortitude|dc:20]` becomes "DC 20 Fortitude
     save", tags go (tools repo traps: PF2e writes an ability's numbers as inline rolls and links). */
+/** An inline damage roll as words (0.13.7, Phantasmal Killer): PF2e's `@Damage[...]` can hold brackets and parentheses of its own
+    (`@Damage[(max(8,@item.rank*2))d6[mental]]`), which the generic inline rule cut short. Its label wins; otherwise the formula with a
+    worked-out count where it is a plain max or a number ("8d6 mental"), else "X" for the count. */
+export function inlineDamageWords(s) {
+  let out = "",
+    i = 0;
+  for (;;) {
+    const at = s.indexOf("@Damage[", i);
+    if (at < 0) return out + s.slice(i);
+    let depth = 0,
+      j = at + 7;
+    for (; j < s.length; j++) {
+      if (s[j] === "[") depth++;
+      else if (s[j] === "]" && --depth === 0) break;
+    }
+    if (j >= s.length) return out + s.slice(i);
+    const inner = s.slice(at + 8, j);
+    let end = j + 1,
+      words = null;
+    const label = /^\{([^}]*)\}/.exec(s.slice(end));
+    if (label) {
+      words = label[1];
+      end += label[0].length;
+    } else words = formulaWords(inner.split("|")[0]);
+    out += s.slice(i, at) + words;
+    i = end;
+  }
+}
+/** "(max(8,@item.rank*2))d6[mental]" -> "8d6 mental" (the least it can be); "2d6[fire],1d6[persistent,fire]" -> "2d6 fire, 1d6 persistent fire". */
+export function formulaWords(f) {
+  const parts = [];
+  let depth = 0,
+    from = 0;
+  const t = String(f ?? "");
+  for (let k = 0; k < t.length; k++) {
+    if ("([{".includes(t[k])) depth++;
+    else if (")]}".includes(t[k])) depth--;
+    else if (t[k] === "," && depth === 0) {
+      parts.push(t.slice(from, k));
+      from = k + 1;
+    }
+  }
+  parts.push(t.slice(from));
+  return parts
+    .map(part =>
+      part
+        .replace(/\(?max\((\d+),[^()]*\)\)?(?=d\d)/g, "$1")
+        .replace(/\((\d+)\)(?=d\d)/g, "$1")
+        .replace(/\([^()]*(?:\([^()]*\)[^()]*)*\)(?=d\d)/g, "X")
+        .replace(/\[([^\]]*)\]/g, (m, t) => ` ${t.replace(/,/g, " ")}`)
+        .replace(/[{}]/g, "")
+        .trim()
+    )
+    .join(", ");
+}
+
 export function plainText(html) {
   let s = String(html ?? "");
   s = s.replace(/\[\[[^\]]*\]\]\{([^}]*)\}/g, "$1").replace(/\[\[[^\]]*\]\]/g, "");
@@ -54,6 +110,7 @@ export function plainText(html) {
       dc = parts.map(p => /^dc:(\d+)/.exec(p)?.[1]).find(Boolean);
     return `${dc ? `DC ${dc} ` : ""}${type.charAt(0).toUpperCase()}${type.slice(1)} save`;
   });
+  s = inlineDamageWords(s); /* 0.13.7: @Damage[(max(8,@item.rank*2))d6[mental]] has brackets inside: "8d6 mental" */
   s = s.replace(/@\w+\[[^\]]*\]\{([^}]*)\}/g, "$1").replace(/@\w+\[([^\]]*)\]/g, (m, inner) => inner.split(".").pop());
   return s
     .replace(/<[^>]+>/g, " ")

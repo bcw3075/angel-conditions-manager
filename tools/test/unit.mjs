@@ -1277,6 +1277,60 @@ t("0.13.2: a sustained spell's results take its longest duration, marked sustain
   assert.equal(readResults(puppet, { durationText: "1 minute", sustained: true, sustainEnds: false })[1].gm, true);   /* live test: the setting off keeps them the GM's */   /* no duration to read: the GM's, as before */
 });
 
+import * as MI from "../../scripts/mirrorlogic.mjs";
+import * as SSL from "../../scripts/spellsavelogic.mjs";
+import * as DCL from "../../scripts/dclogic.mjs";
+t("0.13.7: Phantasmal Killer's results read (damage words, nested inline rolls), its damage by degree", () => {
+  const pk = `<p>You create a phantasmal image.</p><hr /><p><strong>Critical Success</strong> The target is unaffected.</p><p><strong>Success</strong> The target takes @Damage[4d6[mental]] damage and is @UUID[Compendium.pf2e.conditionitems.Item.TBSHQspnbcqxsmjL]{Frightened 1}.</p><p><strong>Failure</strong> The target takes @Damage[(max(8,@item.rank*2))d6[mental]] damage and is @UUID[Compendium.pf2e.conditionitems.Item.TBSHQspnbcqxsmjL]{Frightened 2}.</p><p><strong>Critical Failure</strong> The target is so afraid it might die. It must attempt a @Check[fortitude|against:spell|options:damaging-effect,inflicts:fleeing,inflicts:frightened|traits:incapacitation] save; if the target fails, it dies. On a successful Fortitude save, the target takes @Damage[(max(12,@item.rank*3))d6[mental]] damage, is @UUID[Compendium.pf2e.conditionitems.Item.sDPxOjQ9kx2RZE8D]{Fleeing} until the end of its next turn, and is @UUID[Compendium.pf2e.conditionitems.Item.TBSHQspnbcqxsmjL]{Frightened 4}.</p><hr /><p><strong>Heightened (+1)</strong> The damage increases by 2d6 on a failure.</p>`;
+  const tx = degreeTexts(pk);
+  assert.equal(tx[1], "The target takes 8d6 mental damage and is Frightened 2.");
+  assert.equal(tx[2], "The target takes 4d6 mental damage and is Frightened 1.");
+  const r = readResults(pk, { durationText: "" });
+  assert.deepEqual(r[2].conds, [{ slug: "frightened", value: 1, duration: null }]); assert.equal(r[2].gm, false); assert.equal(r[2].damage, true);
+  assert.deepEqual(r[1].conds, [{ slug: "frightened", value: 2, duration: null }]); assert.equal(r[1].gm, false);
+  assert.equal(r[0].gm, true); assert.equal(r[3].unaffected, true);
+  const h = SSL.degreeHtml(pk); assert.match(h[2], /@Damage\[4d6\[mental\]\]/); assert.equal(Object.keys(h).length, 4);
+  assert.deepEqual(SSL.degreeDamageOf(tx[2], ["{4d6[mental]}"]), { formulas: ["{4d6[mental]}"] });
+  assert.equal(SSL.degreeDamageOf(tx[0], ["{12d6[mental]}"]), null);   /* another save first: the GM's */
+  assert.equal(SSL.degreeDamageOf("The target takes half damage.", ["{4d6}"]), null);
+  assert.equal(SSL.degreeDamageOf(tx[2], []), null);
+  assert.equal(SSL.saveHead("Test Hero", { value: 19, dc: 27, degree: 1 }), "Test Hero: 19 vs DC 27, failure.");
+  assert.deepEqual(spellSaveWords([{ state: "damage", name: "Test Hero", total: 31, formula: "8d6[mental]", types: ["mental"] }, { state: "on", name: "Test Hero", cond: "frightened", value: 2 }], { head: "Test Hero: 19 vs DC 27, failure." }),
+    ["Test Hero: 19 vs DC 27, failure.", "Test Hero takes 31 mental damage (8d6[mental]).", "Test Hero: Frightened 2."]);
+  assert.deepEqual(spellSaveWords([], { head: "Test Hero: 30 vs DC 27, success." }), []);
+  /* the inline rule: labels win, brackets inside, two parts */
+  assert.equal(DCL.inlineDamageWords("takes @Damage[2d6[fire]]{2d6 fire damage} now"), "takes 2d6 fire damage now");
+  assert.equal(DCL.formulaWords("2d6[fire],1d6[persistent,fire]"), "2d6 fire, 1d6 persistent fire");
+  assert.equal(DCL.formulaWords("(@item.rank)d6[cold]"), "Xd6 cold");
+  assert.equal(plainText("takes @Damage[(max(8,@item.rank*2))d6[mental]] damage"), "takes 8d6 mental damage");
+  assert.equal(SSL.DAMAGE_PHRASE.test("takes 2d6 persistent fire damage"), true); SSL.DAMAGE_PHRASE.lastIndex = 0;
+});
+t("0.13.7: Mirror Image's chance, outcomes, words and damage marks", () => {
+  assert.deepEqual(MI.mirrorDie(3), { formula: "1d4", you: 1 }); assert.deepEqual(MI.mirrorDie(2), { formula: "1d6", you: 2 }); assert.deepEqual(MI.mirrorDie(1), { formula: "1d6", you: 3 }); assert.equal(MI.mirrorDie(0), null);
+  assert.equal(MI.mirrorOutcome(0, 3).why, "none");
+  assert.deepEqual(MI.mirrorOutcome(1, 3), { you: false, degree: 1, destroy: true, why: "miss" });
+  assert.deepEqual(MI.mirrorOutcome(2, 3, 1), { you: true, degree: 2, destroy: false, why: "you" });
+  assert.deepEqual(MI.mirrorOutcome(2, 3, 2), { you: false, degree: 1, destroy: true, why: "image" });
+  assert.deepEqual(MI.mirrorOutcome(2, 2, 2), { you: true, degree: 2, destroy: false, why: "you" });
+  assert.deepEqual(MI.mirrorOutcome(2, 2, 3).why, "image");
+  assert.deepEqual(MI.mirrorOutcome(2, 1, 3).why, "you"); assert.deepEqual(MI.mirrorOutcome(2, 1, 4).why, "image");
+  assert.deepEqual(MI.mirrorOutcome(3, 3, 4), { you: true, degree: 2, destroy: true, why: "crit" });
+  assert.deepEqual(MI.mirrorOutcome(3, 3, 1), { you: true, degree: 3, destroy: false, why: "you" });
+  assert.equal(MI.mirrorOutcome(2, 0, 1).why, "none");
+  assert.match(MI.mirrorWords("Ogre Boss", MI.mirrorOutcome(2, 3, 3), { die: { formula: "1d4", result: 3 }, left: 2 }), /^Mirror Image \(1d4: 3\): the attack hits an image instead of Ogre Boss.*2 images left\.$/);
+  assert.match(MI.mirrorWords("Ogre Boss", MI.mirrorOutcome(1, 1), { left: 0 }), /no images left: Mirror Image ends\.$/);
+  assert.match(MI.mirrorWords("Ogre Boss", MI.mirrorOutcome(3, 2, 6), { die: { formula: "1d6", result: 6 }, left: 1 }), /roll damage as a hit, not a critical\). 1 image left\./);
+  const mark = { why: "image", item: "Actor.a.Item.w", at: 1000 };
+  assert.equal(MI.mirrorDamage(mark, { item: "Actor.a.Item.w", at: 5000 }), "block");
+  assert.equal(MI.mirrorDamage(mark, { item: "Actor.a.Item.x", at: 5000 }), null);   /* another weapon or spell: lands */
+  assert.equal(MI.mirrorDamage(mark, { item: "Actor.a.Item.w", at: 200000 }), null);   /* too late */
+  assert.equal(MI.mirrorDamage({ ...mark, undone: true }, { item: "Actor.a.Item.w", at: 5000 }), null);
+  assert.equal(MI.mirrorDamage({ ...mark, why: "crit" }, { item: "Actor.a.Item.w", at: 5000 }, { crit: true }), "halve");
+  assert.equal(MI.mirrorDamage({ ...mark, why: "crit" }, { item: "Actor.a.Item.w", at: 5000 }), null);
+  assert.equal(MI.mirrorDamage({ ...mark, why: "you" }, { item: "Actor.a.Item.w", at: 5000 }), null);
+  assert.ok(ACTOR_KEYS.includes("lastMirror"));
+});
+
 n += await (await import("./fakes.mjs")).fakeTests();   /* code review CM-16 (0.13.6): the Undo order and the clock, with a thin Foundry fake */
 
 console.log(`unit: ${n} groups passed`);

@@ -66,6 +66,29 @@ export function degreeTexts(html) {
   return out;
 }
 
+/** Each degree's own HTML (0.13.7): the paragraph after <strong>Critical Success</strong> and the like, unconverted, so the Foundry side can
+    enrich it with the spell's roll data and read its inline damage rolls. Only result paragraphs (a body sentence's damage stays the GM's). */
+export function degreeHtml(html) {
+  const out = {};
+  for (const m of String(html ?? "").matchAll(
+    /<p>\s*<strong>\s*(Critical Success|Success|Failure|Critical Failure)\s*<\/strong>([\s\S]*?)<\/p>/gi
+  )) {
+    const d = DEGREES[m[1].toLowerCase()];
+    if (d != null) out[d] = m[2];
+  }
+  return out;
+}
+
+/** The damage a degree deals by itself, from its inline rolls (0.13.7): what the Runner hands over for a save spell that isn't a basic
+    save (Phantasmal Killer). null when the degree has none or its damage hangs on something this doesn't read ("if", "unless",
+    another check, half or double of something): then the GM rolls it. formulas: the inline rolls' formulas, as the enriched text gives. */
+export function degreeDamageOf(words, formulas = []) {
+  const t = String(words ?? "");
+  if (!formulas.length) return null;
+  if (/\b(if|unless|when|whenever|instead|half|double|additional|extra|increases?)\b|\bsave\b|\bcheck\b/i.test(t)) return null;
+  return { formulas: [...formulas] };
+}
+
 /** A duration phrase: { value, unit, expiry, whose: "caster" | "self" } for a timed one, { unit: "unlimited" } for "unlimited",
     { spell: true } for the spell's own duration, or null (no phrase). */
 export function durationOf(words) {
@@ -91,6 +114,10 @@ export function spellDuration(text, sustained = false) {
 }
 
 const condRe = new RegExp(`\\b(${RESULT_CONDITIONS.map(s => s.replace(/-/g, "[- ]")).join("|")})(?:\\s+(\\d+))?\\b`, "gi");
+/** A damage phrase in a result ("4d6 mental damage", "2d6 persistent fire damage", "8d6+4 force damage"): its dice and types are
+    damage words too (0.13.7, Phantasmal Killer's "takes 4d6 mental damage and is Frightened 1" went to the GM). */
+export const DAMAGE_PHRASE =
+  /\b\d+d\d+(?:\s*[+-]\s*\d+)?(?:\s+(?:persistent|acid|bludgeoning|cold|electricity|fire|force|mental|piercing|poison|slashing|sonic|spirit|vitality|void|bleed|precision|untyped|splash))*(?=\s+damage\b)/gi;
 /** The words a simple result sentence may hold besides its conditions and duration. */
 const FILLER =
   /\b(the|target|targets|creature|creatures|each|it|they|also|is|are|becomes?|become|gains?|and|or|instead|falls?|lands?|knocked|takes?|half|full|double|damage|as|but|with|while|of|on|a|critical|failure|success|in|addition)\b/gi;
@@ -100,7 +127,7 @@ const FILLER =
     gm: true when it names a condition this can't read, unaffected: true }. base: the degree it says "As failure, but" of. */
 export function readResult(words, { base = null, spellDur = null } = {}) {
   const t = String(words ?? "").trim(),
-    out = { conds: [], rest: false, gm: false, unaffected: /\bunaffected\b/i.test(t) };
+    out = { conds: [], rest: false, gm: false, unaffected: /\bunaffected\b/i.test(t), damage: /\bdamage\b/i.test(t) };
   if (!t) return out;
   let sentences = t
     .split(/(?<=[.!])\s+/)
@@ -156,6 +183,7 @@ export function readResult(words, { base = null, spellDur = null } = {}) {
     if (!found.length) {
       /* a sentence with no condition: damage or "unaffected" is fine, anything else the GM reads */
       const left = s
+        .replace(DAMAGE_PHRASE, " ")
         .replace(/\([^)]*\)/g, " ")
         .replace(FILLER, " ")
         .replace(/\bunaffected\b|\bno effect\b|\d+d\d+|[.,;!]/gi, " ")
@@ -164,6 +192,7 @@ export function readResult(words, { base = null, spellDur = null } = {}) {
       continue;
     }
     let left = s
+      .replace(DAMAGE_PHRASE, " ")
       .replace(condRe, " ")
       .replace(
         /\b(until the (start|end) of (your|its|their|the target's|the creature's) next turn|for an unlimited duration|permanently|for the (spell's )?duration|for the duration of the spell|for as long as the spell lasts|for (\d+|one|two|three|four|five|six|ten|a|an) (round|minute|hour|day)s?)\b/gi,
@@ -244,8 +273,14 @@ export function readResults(html, { durationText = "", sustained = false, sustai
 
 /** Words for the card. rows: [{ state, name, cond, value, duration, text }]; gm: the GM's page. state "on" (put on), "immune",
     "gm" (a result left to the GM, with its text), "rest" (put on, and more words left to the GM). */
-export function spellSaveWords(rows, { undone = false, gm = true } = {}) {
-  const out = [];
+/** The save's own words for a handed-over row (0.13.7: the table couldn't tell what a monster's spell save came to): "Test Hero: 19 vs DC 27, failure." */
+export function saveHead(name, save) {
+  const deg = ["critical failure", "failure", "success", "critical success"][save?.degree] ?? "rolled";
+  return `${name}: ${save?.value != null ? `${save.value} vs ` : ""}${save?.dc ? `DC ${save.dc}, ` : ""}${deg}.`;
+}
+
+export function spellSaveWords(rows, { undone = false, gm = true, head = null } = {}) {
+  const out = head ? [head] : []; /* 0.13.7: "Test Hero: 19 vs DC 27, failure." before what it did */
   const label = r => `${r.cond.charAt(0).toUpperCase()}${r.cond.slice(1).replace(/-/g, " ")}${r.value ? ` ${r.value}` : ""}`;
   const when = d =>
     !d
@@ -258,7 +293,9 @@ export function spellSaveWords(rows, { undone = false, gm = true } = {}) {
             ? " until the end of the turn"
             : ` for ${d.value} ${d.value === 1 ? d.unit.replace(/s$/, "") : d.unit}${d.expiry === "turn-end" ? " (to a turn's end)" : ""}`;
   for (const r of rows ?? []) {
-    if (r.state === "on") out.push(`${r.name}: ${label(r)}${when(r.duration)}.`);
+    if (r.state === "damage")
+      out.push(`${r.name} takes ${r.total} ${r.types?.length ? `${r.types.join(" and ")} ` : ""}damage (${r.formula}).`);
+    else if (r.state === "on") out.push(`${r.name}: ${label(r)}${when(r.duration)}.`);
     else if (gm && r.state === "already") out.push(`${r.name} already has ${label(r)}.`);
     else if (gm && r.state === "immune" && r.why === "linguistic")
       out.push(`${r.name} doesn't understand the spell (no shared language): no ${r.cond.replace(/-/g, " ")}.`);
@@ -269,6 +306,7 @@ export function spellSaveWords(rows, { undone = false, gm = true } = {}) {
     else if (gm && r.state === "rest") out.push(`${r.name}: the rest of the result is left to you (${r.text}).`);
   }
   const said = [...new Set(out)]; /* 0.12.1 live test: two conditions the creature is immune to for one reason said it twice */
+  if (head && said.length === 1) return []; /* only the save's words: nothing to say */
   if (said.length && undone) said.push("(Undone by the GM.)");
   return said;
 }
