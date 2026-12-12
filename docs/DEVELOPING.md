@@ -19,7 +19,7 @@
 - Whoever made a card owns what it causes: a card with `flags.angel-conditions-manager.handled` is never acted on.
 
 ## Testing and releasing
-The build protocol of `bcw3075/foundry-mod-tools`: `guide start`, guide --diff, `gate`, push to `main` (the pre-push hook checks the stamp), install, live checks, `gate` again.
+Since 0.13.6 a GitHub Action runs the unit tests (and doccheck) on every push to any branch and emails Rhea when they fail: run `node tools/test/unit.mjs` and doccheck before any push, work branches included. The build protocol of `bcw3075/foundry-mod-tools`: `guide start`, guide --diff, `gate`, push to `main` (the pre-push hook checks the stamp), install, live checks, `gate` again.
 
 ## Features
 <!-- feature-index:start -->

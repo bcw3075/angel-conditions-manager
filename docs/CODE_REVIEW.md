@@ -118,7 +118,7 @@ Rhea asked for an in-depth code review of every current project: "look for bugs,
 
 ### CM-9 (Low): very long lines
 
-- **Status:** open.
+- **Status:** fixed in 0.13.6 (Prettier at 140 columns over `scripts/`, `.prettierrc.json`, alone in its own commit, listed in `.git-blame-ignore-revs`; the "review N" comments stay at the line ends: 24 lines with long text or comments are still over 300 characters).
 - **Where:** most script files; many lines run 300 to 900 characters with a "review N" comment at the end.
 - **Why it matters:** a one-word change shows as a whole-line diff, review tools cut the lines, and a reader has to scroll sideways to find the comment that explains the line.
 - **Suggested fix:** a formatter pass (for example Prettier at 140 columns) in a release that changes nothing else, with the "review N" comments moved to the line above. After it, `git blame` needs `--ignore-rev` for that commit: list it in a `.git-blame-ignore-revs` file.
@@ -133,7 +133,7 @@ Rhea asked for an in-depth code review of every current project: "look for bugs,
 
 ### CM-11 (Low): work on every chat message
 
-- **Status:** open.
+- **Status:** fixed in 0.13.6 as far as measured: fascination's check is queued only for a card with a check, damage or save context, and the lowering rules cache is keyed on each item's `_stats.modifiedTime` and the running spells still going (capped at 500). Not done, on purpose: one `createChatMessage` dispatcher (each hook already stops at a cheap flag test; reordering 13 features' work for no measured gain). Checked live (lw-2, mv-7).
 - **Where:** 13 `createChatMessage` hooks, 8 `createItem`, 6 `updateItem`, 8 `deleteItem`, 8 `pf2e.startTurn`, 7 `pf2e.endTurn`. Every chat message queues `fascinationCheck` (`maneuvers.mjs:426-430`) and the smite checks (`smite.mjs:118`), which walk combatants or scene tokens. `lowering.mjs:48-63` caches each actor's own rules under a stamp that includes `game.time.worldTime`, so every clock tick throws the cache away, it never drops old entries, and it does not notice an edited description. `lowering.mjs:246-258` runs that read for every token on the scene at each turn end.
 - **Checked:** hook counts by grep; the cache read. No timing was measured.
 - **Why it matters:** fine at one table today; it grows with each feature, and with a calendar module ticking the clock the cache does little.
@@ -148,7 +148,7 @@ Rhea asked for an in-depth code review of every current project: "look for bugs,
 
 ### CM-13 (Low, unverified): page clock against server clock
 
-- **Status:** open.
+- **Status:** fixed in 0.13.6 (`scripts/clock.mjs`: the server's time learned from the chat cards a page makes; every comparison of a server-stamped time uses `serverNow()`/`ageOf()`, Bard Helper's windows included). A computer whose clock is really off was not available to test (u-21).
 - **Where:** `effect.mjs:47`, `:58`, `after.mjs:11`, `:80`, `sources.mjs:126`, `bardgaps.mjs:63`: `Date.now()` on the page compared with a document's `_stats.createdTime` or a stored time.
 - **What is wrong:** a "made in the last 3 seconds" or "10 seconds" test can be wrong when the GM's computer clock and the server's differ by more than the window.
 - **Checked:** read only.
@@ -163,7 +163,7 @@ Rhea asked for an in-depth code review of every current project: "look for bugs,
 
 ### CM-15 (Low): smaller correctness notes
 
-- **Status:** open; its last bullet (`dying.mjs:347` escape) fixed in 0.13.4. Each is read only.
+- **Status:** fixed in 0.13.6 (every bullet: `hasFeat` feats and actions only; confused put back whole by a Void; Restoration's Undo no second copy; the arrived-lower card after the write; `nowAt` commented; the `seen` set capped; the `raw` set safe since 0.13.5's one Undo on the active GM's page). Checked live (fc-7, lw-2, tn-2).
 - `turns.mjs:37`: `hasFeat` falls back to any item with that slug, not only a feat.
 - `flat.mjs:158`: confused is put back with `increaseCondition`, which loses its duration and source.
 - `relief.mjs:126`: Undo recreates an ended item with `keepId` only when no item with that id is on the actor; when one still is, Undo adds a second copy under a new id where skipping it would be safer.
@@ -175,7 +175,7 @@ Rhea asked for an in-depth code review of every current project: "look for bugs,
 
 ### CM-16 (Low): tests and tooling
 
-- **Status:** open.
+- **Status:** fixed in 0.13.6 (`tools/test/fakes.mjs`: the one Undo's order and the clock against a thin Foundry fake; `.github/workflows/tests.yml` on every push; `relationships.recommends`). Left on purpose: `download` stays on `main` (GitHub releases can't be made from Claude's sessions, and the bridge's install takes `main`), `setupChecks` and `functionOwned` empty (every file is owned whole).
 - **What:**
   - `node tools/test/unit.mjs` passes (99 groups). It covers the plain logic files well. Nothing Foundry-side is tested: the hooks, the queue, the Undo functions and the card rendering are checked only by live rounds.
   - No CI (`.github/` is absent), so the tests run only when someone runs `gate`.
@@ -185,7 +185,7 @@ Rhea asked for an in-depth code review of every current project: "look for bugs,
 
 ### CM-17 (Note): open items in `docs/unverified.md`
 
-- **Status:** open. Six items are open there (u-4, u-6, u-9, u-10, u-12, u-16) against a limit of eight. Nothing new to add; listed so a thread planning the next release sees them beside this file.
+- **Status:** closed in 0.13.6: the close-out pass closed u-18, u-19 and u-20; open items are listed in `docs/unverified.md`.
 
 ## Other ways to make it better
 
