@@ -600,8 +600,8 @@ export async function onStrikeHit(message) {
   const tdoc = ctx.target?.token ? await fromUuid(ctx.target.token).catch(() => null) : null,
     target = tdoc?.actor ?? (ctx.target?.actor ? await fromUuid(ctx.target.actor).catch(() => null) : null);
   if (!target) return;
-  /* 0.13.7 (EB 0.64.0 review 4): a hit that struck a mirror image exposes nobody */
-  const mi = await mirrorSettled(message, target).catch(() => null);
+  /* 0.13.7 (EB 0.64.0 review 4): a hit that struck a mirror image exposes nobody (the wait is done before this job is queued: see afflictHooks) */
+  const mi = await mirrorSettled(message, target, { wait: 0 }).catch(() => null);
   if (mi?.why === "image") return;
   for (const { item, save } of list) {
     const card = await postCard(
@@ -660,7 +660,19 @@ export function afflictHooks() {
   });
   /* a hit with a poison: a card someone else owns (the Runner's) is left alone (the card-ownership contract) */
   Hooks.on("createChatMessage", message => {
-    if (handedOver(message, "poison") && message.flags?.pf2e?.context?.type === "attack-roll") go(() => onStrikeHit(message));
+    if (!handedOver(message, "poison") || message.flags?.pf2e?.context?.type !== "attack-roll") return;
+    /* 0.13.7 live test: the Mirror Image answer is awaited outside the job queue; awaited inside, this job held up the image's own job behind it
+       and the exposure went out after the wait ran out */
+    const tok = message.flags?.pf2e?.context?.target?.token;
+    let target = null;
+    try {
+      target = tok ? (fromUuidSync(tok, { strict: false })?.actor ?? null) : null;
+    } catch {
+      target = null;
+    }
+    mirrorSettled(message, target)
+      .catch(() => null)
+      .then(() => go(() => onStrikeHit(message)));
   }); /* 0.11.0: a Runner monster's Strike is handed over for its poison */
   /* the GM ended it by hand (the sheet, the Timers list): its conditions go with it */
   Hooks.on("deleteItem", item => {

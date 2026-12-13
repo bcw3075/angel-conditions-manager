@@ -24,7 +24,7 @@ Poisons and diseases run by themselves: a failed save against one puts it on as 
 - **Sickened from a stage** keeps the affliction's DC for Retch (0.4.0), quietly (each stage makes it again): a Retch lowers it until the next stage; unless the text says it can't be reduced or doesn't improve (Arsenic, Putrid Plague), then no Retch.
 - **The setting** `afflictions` (on by default) switches it all off.
 
-- **A hit that struck a mirror image exposes nobody** (0.13.7, found by Encounter Builder 0.64.0's review): before a poisonous Strike's exposure, `onStrikeHit` waits (up to 6 seconds, only while the target still has Mirror Image) for the card's Mirror Image answer (`mirrorSettled`), and stops when an image took the hit; a critical hit that struck an image counts as a hit on the creature, so it still exposes.
+- **A hit that struck a mirror image exposes nobody** (0.13.7, found by Encounter Builder 0.64.0's review): before a poisonous Strike's exposure is queued, the hook waits (up to 6 seconds, only while the target still has Mirror Image) for the card's Mirror Image answer (`mirrorSettled`), outside the job queue (inside it, it held up the image's own job and went out after the wait ran out: seen live), and `onStrikeHit` stops when an image took the hit; a critical hit that struck an image counts as a hit on the creature, so it still exposes.
 
 ## How it works
 - `parseAffliction(html, { traits })` (pure): `damageWords` turns `@Damage[...]` into words, `plainText` the rest; `stageConditions`, `stageDamage`, `parseDuration`. `initialStage`, `exposeAgain`, `stageAfterSave`, `nextDue` are the rules; `afflictWords` the cards.
