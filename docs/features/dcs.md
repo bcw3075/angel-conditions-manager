@@ -55,6 +55,7 @@ Remembered DCs and the save buttons: a condition put on after a save keeps that 
 - (dc-12) {live} Sickened 2 with "Can't be lowered" from the timed-condition tool: a Retch success changes nothing and the card says it is held; without it, a Retch lowers a base copy and a timed copy together.
 
 ## Traps
+- A module card's words are rebuilt on every draw (`renderDcs`), from the card's flag and the live record: anything new in the posted words must also be kept on the card's flag, or the redraw drops it (0.13.9 test build 3: the rounds left).
 - A test of the Runner's Do It from a script runs only on the runner's page (the Bridge's), with the request id, one step per call; from Angel's page it does nothing (0.4.0).
 - A PF2e roll dialog opens on Angel's and Test Player's pages even with `skipDialog` (their "Always Show Dialog" is on): start the roll (or the API's retch) as a background job and press Roll with a real click. The dice rig (Foundry's randomUniform set to a constant u) gives d20 = 20 - floor(20u) (0.4.0).
 - A hero point reroll deletes the first card, and an older Retch card of the same creature is still in the chat: the roll a reroll replaces is the creature's `lastReduce`, never a chat search (test build 2 counted a success twice) (0.4.0).

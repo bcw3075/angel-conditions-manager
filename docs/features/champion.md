@@ -25,6 +25,7 @@ A champion's Retributive Strike or Liberating Step puts Champion's Resistance on
 - (ch-3) {unit} `championAlly` (aura, enemy, targeted ally, the Runner's blows, newest first) and `championWords`.
 
 ## Traps
+- PF2e's `appliedDamage` updates on a damage-taken card hold what came off HP and temporary HP, not what was left (0.13.9 test build 2 read them as the HP left, so every landed blow read as late). Tell "nothing changed since" by later damage or healing cards for the ally.
 
 ## Open items
 - An ally damaged by an enemy outside the champion's sight, or a blow from a hazard (not a creature): not handled, the GM's line says nothing fit.
