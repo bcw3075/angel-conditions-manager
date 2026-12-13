@@ -2,7 +2,7 @@
 import { isActiveGM, later, askHooks, askUndo, askActiveGM } from "./shared.mjs";
 import { guardSettings, guardHooks } from "./guard.mjs";
 import { clockHooks } from "./clock.mjs";
-import { outsideHooks, outsideCheck } from "./outside.mjs";
+import { outsideHooks, outsideCheck, snapshotSources } from "./outside.mjs";
 import { ID, applyEffect, effectsFrom } from "./effect.mjs";
 import { isCastCard, stampTargets, handleCast, renderLine, ownedElsewhere } from "./buffs.mjs";
 import { flatCardKind, handleFlat, voidFlat, renderFlat, flatToTarget } from "./flat.mjs";
@@ -374,6 +374,7 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
 
 Hooks.once("ready", () => {
   wrapApplyDamage(); /* 0.12.0: every page, since damage is applied where it is clicked */
+  snapshotSources(); /* before any wrap: the outside check reads PF2e's own code */
   wrapMirrorDamage(); /* 0.13.7: Mirror Image, every page */
   if (isActiveGM() && game.settings.get(ID, "replaceToolbelt")) switchOffToolbelt().catch(e => console.error(`${ID} | Toolbelt`, e));
   syncWorkbench().catch(e => console.error(`${ID} | Workbench`, e));

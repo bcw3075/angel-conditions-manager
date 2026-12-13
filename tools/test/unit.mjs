@@ -1,5 +1,16 @@
 /* Unit tests for the pure logic: node tools/test/unit.mjs */
-import { forgedKeys, PLAYER_KEYS, ACTOR_KEYS, forgedActorKeys, guardedPart, canonical, judge, sha256, fingerprint, OLD_REQUEST_KEYS } from "../../scripts/guardlogic.mjs";
+import {
+  forgedKeys,
+  PLAYER_KEYS,
+  ACTOR_KEYS,
+  forgedActorKeys,
+  guardedPart,
+  canonical,
+  judge,
+  sha256,
+  fingerprint,
+  OLD_REQUEST_KEYS,
+} from "../../scripts/guardlogic.mjs";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { OUTSIDE, outsideWords } from "../../scripts/outsidelogic.mjs";
@@ -8,15 +19,105 @@ import { degreeTexts, durationOf, spellDuration, readResult, readResults, spellS
 import { ONE_STRIKE, strikeStep, weaponOf, oneStrikeAction, oneStrikeWords } from "../../scripts/onestrikelogic.mjs";
 import { understands } from "../../scripts/logic.mjs";
 import { restorationOptions, restoredToday, reliefWords, reliefOptions, RELIEF } from "../../scripts/relieflogic.mjs";
-import { ENDS_ON_HOSTILE, hostileEnds, SMITE_EFFECT, nextTurnRound, onHostile, onEnemyTurnEnd, hostileToSmiter, smiteWords } from "../../scripts/smitelogic.mjs";
+import {
+  ENDS_ON_HOSTILE,
+  hostileEnds,
+  SMITE_EFFECT,
+  nextTurnRound,
+  onHostile,
+  onEnemyTurnEnd,
+  hostileToSmiter,
+  smiteWords,
+} from "../../scripts/smitelogic.mjs";
 import { optionValues, bhUnderstands, wronglyLeftOut, bhRange, songSide, gapWords } from "../../scripts/bardgaplogic.mjs";
-import { isCastCard, spellEffectLinks, effectWords, buffShape, heldItemTarget, ownedItemChoices, noTargetFallback, areaIncludesCaster, feetBetween, spaceOf, cardWords, onlyForOthers, undeadDiffers, harmingParts } from "../../scripts/logic.mjs";
+import {
+  isCastCard,
+  spellEffectLinks,
+  effectWords,
+  buffShape,
+  heldItemTarget,
+  ownedItemChoices,
+  noTargetFallback,
+  areaIncludesCaster,
+  feetBetween,
+  spaceOf,
+  cardWords,
+  onlyForOthers,
+  undeadDiffers,
+  harmingParts,
+} from "../../scripts/logic.mjs";
 import { targetFlat, actionFlats, flatKind, damageFromAttackOrSpell, flatWords, otherPreciseSense } from "../../scripts/flatlogic.mjs";
-import { afterKind, shieldBlocked, medicineDuration, demoralizeFrightened, treatBonus, frightenedImmunity, degreeOf, durationWords, afterWords, SPELL_COOLDOWN, FX } from "../../scripts/afterlogic.mjs";
-import { SAVE_CONDITIONS, NEVER_REDUCE, plainText, conditionsNamed, inflicted, newSaveRule, saveFacts, retchDrop, newSaveResult, pickSave, keepSaves, dcWords, dcCardWords, resultWords, conditionName } from "../../scripts/dclogic.mjs";
-import { UNITS, NOT_TIMED, counted, cleanDuration, timeLeft, endsWords, durationText, timedName, timedEffectData, isTimer, sortTimers, rowWords } from "../../scripts/timerlogic.mjs";
-import { damageWords, parseDuration, secondsOf, stageConditions, stageDamage, parseAffliction, isAfflictionItem, initialStage, exposeAgain, stageAfterSave, stageWords, afflictWords, nextDue } from "../../scripts/afflictlogic.mjs";
-import { WORKBENCH_PARTS, offValue, isOn, frightenedDrop, stunPlan, stunFlag, stunReduced, stunWords, isPersistentDamage, isPersistentHealing } from "../../scripts/turnlogic.mjs";
+import {
+  afterKind,
+  shieldBlocked,
+  medicineDuration,
+  demoralizeFrightened,
+  treatBonus,
+  frightenedImmunity,
+  degreeOf,
+  durationWords,
+  afterWords,
+  SPELL_COOLDOWN,
+  FX,
+} from "../../scripts/afterlogic.mjs";
+import {
+  SAVE_CONDITIONS,
+  NEVER_REDUCE,
+  plainText,
+  conditionsNamed,
+  inflicted,
+  newSaveRule,
+  saveFacts,
+  retchDrop,
+  newSaveResult,
+  pickSave,
+  keepSaves,
+  dcWords,
+  dcCardWords,
+  resultWords,
+  conditionName,
+} from "../../scripts/dclogic.mjs";
+import {
+  UNITS,
+  NOT_TIMED,
+  counted,
+  cleanDuration,
+  timeLeft,
+  endsWords,
+  durationText,
+  timedName,
+  timedEffectData,
+  isTimer,
+  sortTimers,
+  rowWords,
+} from "../../scripts/timerlogic.mjs";
+import {
+  damageWords,
+  parseDuration,
+  secondsOf,
+  stageConditions,
+  stageDamage,
+  parseAffliction,
+  isAfflictionItem,
+  initialStage,
+  exposeAgain,
+  stageAfterSave,
+  stageWords,
+  afflictWords,
+  nextDue,
+} from "../../scripts/afflictlogic.mjs";
+import {
+  WORKBENCH_PARTS,
+  offValue,
+  isOn,
+  frightenedDrop,
+  stunPlan,
+  stunFlag,
+  stunReduced,
+  stunWords,
+  isPersistentDamage,
+  isPersistentHealing,
+} from "../../scripts/turnlogic.mjs";
 import * as D from "../../scripts/dyinglogic.mjs";
 import * as M from "../../scripts/maneuverlogic.mjs";
 import * as T from "../../scripts/triggerlogic.mjs";
@@ -24,26 +125,43 @@ import * as SRC from "../../scripts/sourcelogic.mjs";
 import * as LOW from "../../scripts/lowerlogic.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 
-let n = 0; const t = (name, f) => { f(); n++; };
+let n = 0;
+const t = (name, f) => {
+  f();
+  n++;
+};
 
 /* 0.9.0 review: every script must at least parse (the unit tests import only the pure logic; a quote slip in main.mjs once broke the whole module) */
 import { execFileSync } from "node:child_process";
-t("every script parses", () => { for (const f of readdirSync(new URL("../../scripts/", import.meta.url))) if (f.endsWith(".mjs")) execFileSync(process.execPath, ["--check", new URL(`../../scripts/${f}`, import.meta.url).pathname]); });
+t("every script parses", () => {
+  for (const f of readdirSync(new URL("../../scripts/", import.meta.url)))
+    if (f.endsWith(".mjs")) execFileSync(process.execPath, ["--check", new URL(`../../scripts/${f}`, import.meta.url).pathname]);
+});
 
-const shieldText = '<p>... @UUID[Compendium.pf2e.spell-effects.Item.Jemq5UknGdMO7b73]{Spell Effect: Shield} ... @UUID[Compendium.pf2e.spell-effects.Item.QF6RDlCoTvkVHRo4]{Effect: Shield Immunity} @UUID[Compendium.pf2e.spell-effects.Item.Jemq5UknGdMO7b73]{Spell Effect: Shield}</p>';
+const shieldText =
+  "<p>... @UUID[Compendium.pf2e.spell-effects.Item.Jemq5UknGdMO7b73]{Spell Effect: Shield} ... @UUID[Compendium.pf2e.spell-effects.Item.QF6RDlCoTvkVHRo4]{Effect: Shield Immunity} @UUID[Compendium.pf2e.spell-effects.Item.Jemq5UknGdMO7b73]{Spell Effect: Shield}</p>";
 t("links: only Spell Effect labels, once each", () => {
-  assert.deepEqual(spellEffectLinks(shieldText), [{ uuid: "Compendium.pf2e.spell-effects.Item.Jemq5UknGdMO7b73", name: "Spell Effect: Shield" }]);
+  assert.deepEqual(spellEffectLinks(shieldText), [
+    { uuid: "Compendium.pf2e.spell-effects.Item.Jemq5UknGdMO7b73", name: "Spell Effect: Shield" },
+  ]);
   assert.deepEqual(spellEffectLinks(""), []);
-  assert.equal(spellEffectLinks('@UUID[Compendium.pf2e.conditionitems.Item.x]{Frightened}').length, 0);
+  assert.equal(spellEffectLinks("@UUID[Compendium.pf2e.conditionitems.Item.x]{Frightened}").length, 0);
 });
 t("a cast card, not a spell shown in chat", () => {
   const card = ro => ({ flags: { pf2e: { origin: { type: "spell", rollOptions: ro }, casting: { id: "e" } } } });
   assert.equal(isCastCard(card(["origin:item:shield", "origin:action:slug:cast-a-spell"])), true);
   assert.equal(isCastCard(card(["origin:item:shield"])), false);
-  assert.equal(isCastCard({ flags: { pf2e: { origin: { type: "consumable", rollOptions: ["origin:action:slug:cast-a-spell"] }, casting: {} } } }), false);
-  assert.equal(isCastCard({ flags: {} }), false); assert.equal(isCastCard(null), false);
+  assert.equal(
+    isCastCard({ flags: { pf2e: { origin: { type: "consumable", rollOptions: ["origin:action:slug:cast-a-spell"] }, casting: {} } } }),
+    false
+  );
+  assert.equal(isCastCard({ flags: {} }), false);
+  assert.equal(isCastCard(null), false);
 });
-t("effect words", () => { assert.equal(effectWords("Spell Effect: Courageous Anthem"), "Courageous Anthem"); assert.equal(effectWords(""), "the effect"); });
+t("effect words", () => {
+  assert.equal(effectWords("Spell Effect: Courageous Anthem"), "Courageous Anthem");
+  assert.equal(effectWords(""), "the effect");
+});
 
 const one = [{ uuid: "U", name: "Spell Effect: X" }];
 t("shape: not a buff", () => {
@@ -56,9 +174,20 @@ t("shape: not a buff", () => {
 t("shape: modes", () => {
   assert.deepEqual(buffShape({ damage: 0, links: one, targetText: "", area: null }), { effect: one[0], mode: "self" });
   assert.deepEqual(buffShape({ damage: 0, links: one, targetText: "1 creature", area: null }), { effect: one[0], mode: "target" });
-  assert.deepEqual(buffShape({ damage: 0, links: one, targetText: "", area: { type: "emanation", value: 60 } }), { effect: one[0], mode: "area", radius: 60 });
-  assert.deepEqual(buffShape({ damage: 0, links: one, targetText: "you and allies in the area", area: { type: "emanation", value: 15 } }), { effect: one[0], mode: "area", radius: 15 });
-  assert.deepEqual(buffShape({ damage: 0, links: one, targetText: "", area: { type: "burst", value: 10 } }), { effect: one[0], mode: "target" });
+  assert.deepEqual(buffShape({ damage: 0, links: one, targetText: "", area: { type: "emanation", value: 60 } }), {
+    effect: one[0],
+    mode: "area",
+    radius: 60,
+  });
+  assert.deepEqual(buffShape({ damage: 0, links: one, targetText: "you and allies in the area", area: { type: "emanation", value: 15 } }), {
+    effect: one[0],
+    mode: "area",
+    radius: 15,
+  });
+  assert.deepEqual(buffShape({ damage: 0, links: one, targetText: "", area: { type: "burst", value: 10 } }), {
+    effect: one[0],
+    mode: "target",
+  });
 });
 t("no target picked", () => {
   assert.equal(noTargetFallback("1 creature"), "caster");
@@ -70,11 +199,28 @@ t("no target picked", () => {
   assert.equal(noTargetFallback("1 willing creature other than you"), "gm");
 });
 t("a held weapon or staff is the caster's (0.12.1, Weapon Surge)", () => {
-  for (const line of ["1 weapon you're wielding", "1 weapon you\u2019re wielding", "one club or staff you're wielding", "1 club or staff you hold", "1 metal weapon you are wielding", "you or one weapon you're wielding"]) {
+  for (const line of [
+    "1 weapon you're wielding",
+    "1 weapon you\u2019re wielding",
+    "one club or staff you're wielding",
+    "1 club or staff you hold",
+    "1 metal weapon you are wielding",
+    "you or one weapon you're wielding",
+  ]) {
     assert.equal(heldItemTarget(line), true, line);
     assert.equal(buffShape({ damage: 0, links: one, targetText: line }).mode, "self", line);
   }
-  for (const line of ["1 creature", "1 weapon that is unattended or wielded by a willing creature", "1 weapon that is either unattended or wielded by you or a willing ally", "1 weapon without an unholy rune that is unattended or wielded by you or a willing ally", "1 metal weapon that is unattended or is wielded by you or a willing ally", "1 willing creature", "1 metal weapon", "1 weapon or tool", "1 ally"]) {
+  for (const line of [
+    "1 creature",
+    "1 weapon that is unattended or wielded by a willing creature",
+    "1 weapon that is either unattended or wielded by you or a willing ally",
+    "1 weapon without an unholy rune that is unattended or wielded by you or a willing ally",
+    "1 metal weapon that is unattended or is wielded by you or a willing ally",
+    "1 willing creature",
+    "1 metal weapon",
+    "1 weapon or tool",
+    "1 ally",
+  ]) {
     assert.equal(heldItemTarget(line), false, line);
     assert.equal(buffShape({ damage: 0, links: one, targetText: line }).mode, "target", line);
   }
@@ -97,31 +243,66 @@ t("a choice of the caster's own items (Weapon Surge's equipped weapon)", () => {
   assert.equal(ownedItemChoices({ ownedItems: true }, [guisarme], [], test), null);
   assert.deepEqual(ownedItemChoices({ ...ch, includeHandwraps: true }, [wraps, guisarme], [], test), ["G", "unarmed"]);
   assert.deepEqual(ownedItemChoices({ ...ch, includeHandwraps: true }, [{ ...wraps, options: [] }], [], test), []);
-  assert.deepEqual(ownedItemChoices({ ownedItems: true, types: ["weapon"] }, [guisarme, dagger], ["self:x"], test), ["G", "D"]);   /* no predicate: every weapon */
+  assert.deepEqual(ownedItemChoices({ ownedItems: true, types: ["weapon"] }, [guisarme, dagger], ["self:x"], test), [
+    "G",
+    "D",
+  ]); /* no predicate: every weapon */
 });
 t("spell save results (0.12.1, Stupefy)", () => {
   const C = l => `@UUID[Compendium.pf2e.conditionitems.Item.x]{${l}}`;
   const P = (d, t) => `<p><strong>${d}</strong> ${t}</p>\n`;
   const stupefy = `<p>You dull the target&#39;s mind.</p><hr />${P("Critical Success", "The target is unaffected.")}${P("Success", `The target is ${C("Stupefied 1")} until the start of your next turn.`)}${P("Failure", `The target is ${C("Stupefied 2")} for 1 minute.`)}${P("Critical Failure", `The target is ${C("Stupefied 3")} for 1 minute.`)}`;
   const r = readResults(stupefy, { durationText: "varies" });
-  assert.equal(r[3].unaffected, true); assert.deepEqual(r[3].conds, []);
-  assert.deepEqual(r[2].conds, [{ slug: "stupefied", value: 1, duration: { value: 1, unit: "rounds", expiry: "turn-start", whose: "caster" } }]);
-  assert.deepEqual(r[1].conds, [{ slug: "stupefied", value: 2, duration: { value: 1, unit: "minutes", expiry: "turn-start", whose: "caster" } }]);
-  assert.equal(r[0].conds[0].value, 3); assert.equal(r[0].gm, false); assert.equal(r[0].rest, false);
+  assert.equal(r[3].unaffected, true);
+  assert.deepEqual(r[3].conds, []);
+  assert.deepEqual(r[2].conds, [
+    { slug: "stupefied", value: 1, duration: { value: 1, unit: "rounds", expiry: "turn-start", whose: "caster" } },
+  ]);
+  assert.deepEqual(r[1].conds, [
+    { slug: "stupefied", value: 2, duration: { value: 1, unit: "minutes", expiry: "turn-start", whose: "caster" } },
+  ]);
+  assert.equal(r[0].conds[0].value, 3);
+  assert.equal(r[0].gm, false);
+  assert.equal(r[0].rest, false);
   /* each condition its own duration; frightened none (its own rule); prone none */
   const fear = readResult("The target is Frightened 3 and Fleeing for 1 round.");
-  assert.deepEqual(fear.conds.map(c => [c.slug, c.value, c.duration?.value ?? null]), [["frightened", 3, null], ["fleeing", null, 1]]);
+  assert.deepEqual(
+    fear.conds.map(c => [c.slug, c.value, c.duration?.value ?? null]),
+    [
+      ["frightened", 3, null],
+      ["fleeing", null, 1],
+    ]
+  );
   const fw = readResult("The creature is blinded for 1 round, dazzled for 1 minute, and deafened for 1 minute.");
-  assert.deepEqual(fw.conds.map(c => [c.slug, c.duration.unit]), [["blinded", "rounds"], ["dazzled", "minutes"], ["deafened", "minutes"]]);
+  assert.deepEqual(
+    fw.conds.map(c => [c.slug, c.duration.unit]),
+    [
+      ["blinded", "rounds"],
+      ["dazzled", "minutes"],
+      ["deafened", "minutes"],
+    ]
+  );
   assert.equal(readResult("The target falls and lands prone.", { spellDur: { value: 1, unit: "minutes" } }).conds[0].duration, null);
   /* no phrase: the spell's own duration (Befuddle) */
-  assert.equal(readResult("The target is clumsy 1 and stupefied 1.", { spellDur: { value: 1, unit: "rounds", expiry: "turn-start", whose: "caster" } }).conds[1].duration.unit, "rounds");
+  assert.equal(
+    readResult("The target is clumsy 1 and stupefied 1.", { spellDur: { value: 1, unit: "rounds", expiry: "turn-start", whose: "caster" } })
+      .conds[1].duration.unit,
+    "rounds"
+  );
   /* the creature's own turn */
   assert.equal(readResult("The target is dazzled until the end of its next turn.").conds[0].duration.whose, "self");
   /* left to the GM: a condition with an extra way out, a value-less valued condition, an increase */
-  assert.equal(readResult("The target takes full damage and is Immobilized by the iron maiden for 1 round or until it uses an Interact action to extricate itself, whichever comes first.").gm, true);
+  assert.equal(
+    readResult(
+      "The target takes full damage and is Immobilized by the iron maiden for 1 round or until it uses an Interact action to extricate itself, whichever comes first."
+    ).gm,
+    true
+  );
   assert.equal(readResult("The target is clumsy for 1 round.").gm, true);
-  assert.equal(readResult("The creature's frightened condition increases by 1 (to a maximum of Frightened 4) and it takes double damage.").gm, true);
+  assert.equal(
+    readResult("The creature's frightened condition increases by 1 (to a maximum of Frightened 4) and it takes double damage.").gm,
+    true
+  );
   /* damage and unaffected are fine; other words are "rest" */
   assert.equal(readResult("The target takes half damage.").rest, false);
   assert.equal(readResult("The target takes full damage and is Sickened 1. It can't drink potions.").rest, true);
@@ -133,8 +314,14 @@ t("spell save results (0.12.1, Stupefy)", () => {
   const tempest = `<p>The storm deals 1d12 damage with a basic Reflex save. On a failure, the target also is ${C("Clumsy 2")} for 1 round.</p><hr />${P("Heightened (+1)", "The damage increases by 1d12.")}`;
   assert.equal(degreeTexts(tempest)[1], "the target also is Clumsy 2 for 1 round.");
   const tr = readResults(tempest);
-  assert.equal(tr[1].conds[0].value, 2); assert.equal(tr[0].conds[0].value, 2); assert.equal(tr[2], undefined);
-  assert.equal(readResults(`<p>If the creature critically fails the save, it is also ${C("Enfeebled 1")} until the start of your next turn.</p>`)[0].conds[0].slug, "enfeebled");
+  assert.equal(tr[1].conds[0].value, 2);
+  assert.equal(tr[0].conds[0].value, 2);
+  assert.equal(tr[2], undefined);
+  assert.equal(
+    readResults(`<p>If the creature critically fails the save, it is also ${C("Enfeebled 1")} until the start of your next turn.</p>`)[0]
+      .conds[0].slug,
+    "enfeebled"
+  );
   /* review 3 to 5: a fail sentence with a limit, "or", brackets, no duration to take, a duration change */
   assert.equal(degreeTexts(`<p>If the target fails to Escape by the end of its turn, it is ${C("Restrained")}.</p>`)[1], undefined);
   assert.equal(readResult("The target is blinded or deafened for 1 round.").gm, true);
@@ -147,8 +334,16 @@ t("spell save results (0.12.1, Stupefy)", () => {
   assert.deepEqual(durationOf("for 10 minutes"), { value: 10, unit: "minutes", expiry: "turn-start", whose: "caster" });
   assert.deepEqual(durationOf("for an unlimited duration"), { unit: "unlimited" });
   assert.equal(durationOf("for the spell's duration").spell, true);
-  assert.equal(spellDuration("1 minute").unit, "minutes"); assert.equal(spellDuration("varies"), null); assert.equal(spellDuration("1 minute", true), null);
-  assert.deepEqual(spellSaveWords([{ state: "on", name: "Ogre", cond: "stupefied", value: 1, duration: { value: 1, unit: "rounds", expiry: "turn-start" } }], { gm: false }), ["Ogre: Stupefied 1 for 1 round."]);
+  assert.equal(spellDuration("1 minute").unit, "minutes");
+  assert.equal(spellDuration("varies"), null);
+  assert.equal(spellDuration("1 minute", true), null);
+  assert.deepEqual(
+    spellSaveWords(
+      [{ state: "on", name: "Ogre", cond: "stupefied", value: 1, duration: { value: 1, unit: "rounds", expiry: "turn-start" } }],
+      { gm: false }
+    ),
+    ["Ogre: Stupefied 1 for 1 round."]
+  );
   assert.deepEqual(spellSaveWords([{ state: "gm", name: "Ogre", text: "x" }], { gm: false }), []);
   assert.equal(spellSaveWords([{ state: "gm", name: "Ogre", text: "x" }])[0], "Ogre: left to you (x).");
 });
@@ -160,11 +355,12 @@ t("one-Strike buffs (0.12.1, Weapon Surge)", () => {
   assert.equal(strikeStep({ type: "attack-roll", outcome: "failure", options: o }), "miss");
   assert.equal(strikeStep({ type: "attack-roll", outcome: "criticalFailure", options: o }), "miss");
   assert.equal(strikeStep({ type: "damage-roll", outcome: "success", options: o }), "damage");
-  assert.equal(strikeStep({ type: "attack-roll", outcome: "success", options: ["item:id:G1"] }), null);   /* a spell attack, no Strike */
+  assert.equal(strikeStep({ type: "attack-roll", outcome: "success", options: ["item:id:G1"] }), null); /* a spell attack, no Strike */
   assert.equal(strikeStep({ type: "skill-check", outcome: "success", options: o }), null);
   assert.equal(strikeStep({ type: "attack-roll", options: o }), null);
   assert.equal(strikeStep(null), null);
-  assert.equal(weaponOf({ options: o }), "G1"); assert.equal(weaponOf({ options: [] }), null);
+  assert.equal(weaponOf({ options: o }), "G1");
+  assert.equal(weaponOf({ options: [] }), null);
   assert.equal(oneStrikeAction("damage"), "end");
   assert.equal(oneStrikeAction("miss"), "end");
   assert.equal(oneStrikeAction("hit"), "keep");
@@ -173,8 +369,13 @@ t("one-Strike buffs (0.12.1, Weapon Surge)", () => {
   assert.equal(oneStrikeAction("hit", { reroll: false, last: { removed: true } }), "keep");
   assert.equal(oneStrikeAction("miss", { reroll: true, last: { removed: false } }), "end");
   assert.equal(oneStrikeAction(null), null);
-  assert.deepEqual(oneStrikeWords([{ state: "ended", name: "Cleric", effect: "Spell Effect: Weapon Surge (+1 Striking Guisarme)" }]), ["Weapon Surge ends on Cleric: the Strike is done."]);
-  assert.deepEqual(oneStrikeWords([{ state: "back", name: "Cleric", effect: "Spell Effect: Weapon Surge" }], { undone: true }), ["Weapon Surge is back on Cleric for the rerolled hit.", "(Undone by the GM.)"]);
+  assert.deepEqual(oneStrikeWords([{ state: "ended", name: "Cleric", effect: "Spell Effect: Weapon Surge (+1 Striking Guisarme)" }]), [
+    "Weapon Surge ends on Cleric: the Strike is done.",
+  ]);
+  assert.deepEqual(oneStrikeWords([{ state: "back", name: "Cleric", effect: "Spell Effect: Weapon Surge" }], { undone: true }), [
+    "Weapon Surge is back on Cleric for the rerolled hit.",
+    "(Undone by the GM.)",
+  ]);
   assert.deepEqual(oneStrikeWords([]), []);
 });
 t("linguistic: a shared language (0.12.1, an animal companion)", () => {
@@ -184,14 +385,31 @@ t("linguistic: a shared language (0.12.1, an animal companion)", () => {
   assert.equal(understands([], []), true);
   assert.equal(understands(undefined, ["common"]), true);
   assert.equal(understands(["common"], [], "understands Common but can't speak"), true);
-  assert.equal(spellSaveWords([{ state: "immune", name: "Wolf", cond: "frightened", why: "linguistic" }])[0], "Wolf doesn't understand the spell (no shared language): no frightened.");
-  assert.deepEqual(spellSaveWords([{ state: "immune", name: "Bones", cond: "frightened", why: "mental" }, { state: "immune", name: "Bones", cond: "fleeing", why: "mental" }]), ["Bones is immune to mental effects."]);
-  assert.equal(spellSaveWords([{ state: "immune", name: "Golem", cond: "frightened", why: "mental" }])[0], "Golem is immune to mental effects.");
+  assert.equal(
+    spellSaveWords([{ state: "immune", name: "Wolf", cond: "frightened", why: "linguistic" }])[0],
+    "Wolf doesn't understand the spell (no shared language): no frightened."
+  );
+  assert.deepEqual(
+    spellSaveWords([
+      { state: "immune", name: "Bones", cond: "frightened", why: "mental" },
+      { state: "immune", name: "Bones", cond: "fleeing", why: "mental" },
+    ]),
+    ["Bones is immune to mental effects."]
+  );
+  assert.equal(
+    spellSaveWords([{ state: "immune", name: "Golem", cond: "frightened", why: "mental" }])[0],
+    "Golem is immune to mental effects."
+  );
 });
-t("a target line of 'you' alone is the caster", () => { assert.equal(buffShape({ damage: 0, links: one, targetText: "you" }).mode, "self"); assert.equal(buffShape({ damage: 0, links: one, targetText: "You" }).mode, "self"); });
+t("a target line of 'you' alone is the caster", () => {
+  assert.equal(buffShape({ damage: 0, links: one, targetText: "you" }).mode, "self");
+  assert.equal(buffShape({ damage: 0, links: one, targetText: "You" }).mode, "self");
+});
 t("does an emanation include its caster", () => {
-  assert.equal(areaIncludesCaster(""), true); assert.equal(areaIncludesCaster("you and allies in the area"), true);
-  assert.equal(areaIncludesCaster("allies in the area"), false); assert.equal(areaIncludesCaster("allies in the area other than you"), false);
+  assert.equal(areaIncludesCaster(""), true);
+  assert.equal(areaIncludesCaster("you and allies in the area"), true);
+  assert.equal(areaIncludesCaster("allies in the area"), false);
+  assert.equal(areaIncludesCaster("allies in the area other than you"), false);
 });
 t("feet between spaces (5-10 diagonals)", () => {
   const at = (col, row, w = 1, h = 1) => ({ col, row, w, h });
@@ -206,33 +424,69 @@ t("feet between spaces (5-10 diagonals)", () => {
   assert.equal(feetBetween(at(0, 0), at(12, 0)), 60);
   assert.equal(feetBetween(at(0, 0), at(13, 0)), 65);
 });
-t("space of a token", () => { assert.deepEqual(spaceOf({ x: 300, y: 200, width: 2, height: 2 }, 100), { col: 3, row: 2, w: 2, h: 2 }); assert.deepEqual(spaceOf({ x: 50, y: 0, width: 0.5, height: 0.5 }, 100), { col: 1, row: 0, w: 1, h: 1 }); });
+t("space of a token", () => {
+  assert.deepEqual(spaceOf({ x: 300, y: 200, width: 2, height: 2 }, 100), { col: 3, row: 2, w: 2, h: 2 });
+  assert.deepEqual(spaceOf({ x: 50, y: 0, width: 0.5, height: 0.5 }, 100), { col: 1, row: 0, w: 1, h: 1 });
+});
 t("card words", () => {
   assert.deepEqual(cardWords("Spell Effect: Shield", [{ name: "Wiz", state: "on" }]), ["Shield is on Wiz."]);
-  assert.deepEqual(cardWords("Spell Effect: Courageous Anthem", [{ name: "A", state: "on" }, { name: "B", state: "renewed" }, { name: "C", state: "on" }, { name: "Skel", state: "immune", immune: "mental" }]),
-    ["Courageous Anthem is on A, B and C.", "Skel is immune (mental)."]);
-  assert.deepEqual(cardWords("Spell Effect: Bless", [{ name: "Cleric", state: "on" }], { aura: true }), ["Bless is on Cleric (its aura gives it to allies inside it)."]);
-  assert.deepEqual(cardWords("Spell Effect: Heroism", [{ name: "Fighter", state: "dead", hidden: true }]), ["Fighter is dead: left to the GM."]);
+  assert.deepEqual(
+    cardWords("Spell Effect: Courageous Anthem", [
+      { name: "A", state: "on" },
+      { name: "B", state: "renewed" },
+      { name: "C", state: "on" },
+      { name: "Skel", state: "immune", immune: "mental" },
+    ]),
+    ["Courageous Anthem is on A, B and C.", "Skel is immune (mental)."]
+  );
+  assert.deepEqual(cardWords("Spell Effect: Bless", [{ name: "Cleric", state: "on" }], { aura: true }), [
+    "Bless is on Cleric (its aura gives it to allies inside it).",
+  ]);
+  assert.deepEqual(cardWords("Spell Effect: Heroism", [{ name: "Fighter", state: "dead", hidden: true }]), [
+    "Fighter is dead: left to the GM.",
+  ]);
   assert.deepEqual(cardWords("Spell Effect: Heroism", [{ name: "Fighter", state: "dead", hidden: true }], { gm: false }), []);
   assert.deepEqual(cardWords("Spell Effect: Haste", [{ name: "Gob", state: "foe" }]), ["Gob isn't an ally: left to the GM."]);
-  assert.deepEqual(cardWords("Spell Effect: Haste", [{ name: "x", state: "gm" }]), ["No target was picked: drag it from the card onto who gets it."]);
+  assert.deepEqual(cardWords("Spell Effect: Haste", [{ name: "x", state: "gm" }]), [
+    "No target was picked: drag it from the card onto who gets it.",
+  ]);
   assert.deepEqual(cardWords("Spell Effect: Haste", [{ name: "A", state: "on" }], { undone: true }), ["Haste: undone by the GM."]);
   assert.deepEqual(cardWords("Spell Effect: Haste", []), ["Haste: nobody in reach to put it on."]);
   assert.deepEqual(cardWords("Spell Effect: Heroism", [{ name: "A", state: "already" }]), ["A already had it from this cast."]);
-  const mix = [{ name: "A", state: "on" }, { name: "Hid", state: "on", hidden: true }, { name: "Skel", state: "immune", immune: "mental" }, { name: "Gob", state: "foe", hidden: true }];
+  const mix = [
+    { name: "A", state: "on" },
+    { name: "Hid", state: "on", hidden: true },
+    { name: "Skel", state: "immune", immune: "mental" },
+    { name: "Gob", state: "foe", hidden: true },
+  ];
   assert.deepEqual(cardWords("Spell Effect: X", mix, { gm: false }), ["X is on A."]);
-  assert.deepEqual(cardWords("Spell Effect: X", mix), ["X is on A and Hid.", "Skel is immune (mental).", "Gob isn't an ally: left to the GM."]);
+  assert.deepEqual(cardWords("Spell Effect: X", mix), [
+    "X is on A and Hid.",
+    "Skel is immune (mental).",
+    "Gob isn't an ally: left to the GM.",
+  ]);
   assert.deepEqual(cardWords("Spell Effect: X", [{ name: "Skel", state: "immune" }], { gm: false }), []);
-  assert.deepEqual(cardWords("Spell Effect: X", [{ name: "B", state: "error" }]), ["Something went wrong putting it on B (see the console): drag it from the card."]);
+  assert.deepEqual(cardWords("Spell Effect: X", [{ name: "B", state: "error" }]), [
+    "Something went wrong putting it on B (see the console): drag it from the card.",
+  ]);
 });
 t("only-for-others and undead-differs spells (Lay on Hands, live 2026-11-28)", () => {
-  assert.equal(onlyForOthers("<p>The target regains 6 Hit Points. If the target is someone other than yourself, it also gains a +2 status bonus to AC</p>"), true);
+  assert.equal(
+    onlyForOthers(
+      "<p>The target regains 6 Hit Points. If the target is someone other than yourself, it also gains a +2 status bonus to AC</p>"
+    ),
+    true
+  );
   assert.equal(onlyForOthers("<p>You and allies in the area gain a +1 status bonus</p>"), false);
   assert.equal(onlyForOthers("<p>a creature other than <strong>you</strong></p>"), true);
   assert.equal(undeadDiffers("1 willing living creature or 1 undead creature"), true);
   assert.equal(undeadDiffers("1 creature"), false);
-  assert.deepEqual(cardWords("Spell Effect: Lay on Hands", [{ name: "Champ", state: "notself", hidden: true }]), ["Not on Champ: the spell gives it only to others."]);
-  assert.deepEqual(cardWords("Spell Effect: Lay on Hands", [{ name: "Skel", state: "undead", hidden: true }]), ["Skel is undead: the spell works differently on undead, left to the GM."]);
+  assert.deepEqual(cardWords("Spell Effect: Lay on Hands", [{ name: "Champ", state: "notself", hidden: true }]), [
+    "Not on Champ: the spell gives it only to others.",
+  ]);
+  assert.deepEqual(cardWords("Spell Effect: Lay on Hands", [{ name: "Skel", state: "undead", hidden: true }]), [
+    "Skel is undead: the spell works differently on undead, left to the GM.",
+  ]);
   assert.deepEqual(cardWords("Spell Effect: Lay on Hands", [{ name: "Skel", state: "undead", hidden: true }], { gm: false }), []);
 });
 t("flat: targeting (Rules: Concealed, Hidden, Undetected, Invisible, Blinded, Dazzled)", () => {
@@ -249,14 +503,25 @@ t("flat: targeting (Rules: Concealed, Hidden, Undetected, Invisible, Blinded, Da
   assert.equal(targetFlat({ attacker: ["blinded"], otherPrecise: true }).dc, 0);
   assert.equal(targetFlat({ visioner: "concealed", attacker: ["blinded"] }).dc, 11, "only the highest is rolled");
   assert.equal(targetFlat({ visioner: "hidden", attacker: ["dazzled"] }).why, "hidden");
-  assert.equal(otherPreciseSense([{ type: "darkvision", acuity: "precise" }, { type: "scent", acuity: "imprecise" }]), false);
+  assert.equal(
+    otherPreciseSense([
+      { type: "darkvision", acuity: "precise" },
+      { type: "scent", acuity: "imprecise" },
+    ]),
+    false
+  );
   assert.equal(otherPreciseSense([{ type: "echolocation", acuity: "precise" }]), true);
 });
 t("flat: the doer's own (Rules: Stupefied, Grabbed, Deafened)", () => {
-  assert.deepEqual(actionFlats({ cast: true, traits: ["concentrate", "manipulate"], stupefied: 2 }), [{ dc: 7, why: "stupefied", value: 2 }]);
+  assert.deepEqual(actionFlats({ cast: true, traits: ["concentrate", "manipulate"], stupefied: 2 }), [
+    { dc: 7, why: "stupefied", value: 2 },
+  ]);
   assert.deepEqual(actionFlats({ cast: false, traits: ["manipulate"], stupefied: 2 }), []);
   assert.deepEqual(actionFlats({ cast: true, traits: ["concentrate"], grabbed: true }), [], "Shield has no manipulate");
-  assert.deepEqual(actionFlats({ cast: true, traits: ["manipulate", "auditory"], stupefied: 1, grabbed: true, deafened: true }).map(x => x.why), ["stupefied", "grabbed", "deafened"]);
+  assert.deepEqual(
+    actionFlats({ cast: true, traits: ["manipulate", "auditory"], stupefied: 1, grabbed: true, deafened: true }).map(x => x.why),
+    ["stupefied", "grabbed", "deafened"]
+  );
   assert.deepEqual(actionFlats({ traits: ["auditory"], deafened: true }), [{ dc: 5, why: "deafened" }]);
 });
 t("flat: which cards", () => {
@@ -271,7 +536,10 @@ t("flat: which cards", () => {
   assert.equal(flatKind(c("damage-taken")), "damage");
   assert.equal(flatKind(c("damage-roll")), null);
   assert.equal(flatKind({ flags: {} }), null);
-  assert.equal(flatKind({ flags: { pf2e: { origin: { type: "spell", rollOptions: ["origin:action:slug:cast-a-spell"] }, casting: {} } } }), "cast");
+  assert.equal(
+    flatKind({ flags: { pf2e: { origin: { type: "spell", rollOptions: ["origin:action:slug:cast-a-spell"] }, casting: {} } } }),
+    "cast"
+  );
 });
 t("flat: confused's damage", () => {
   assert.equal(damageFromAttackOrSpell({ applied: true, originType: "weapon" }), true);
@@ -284,38 +552,106 @@ t("flat: confused's damage", () => {
   assert.equal(damageFromAttackOrSpell({ applied: true, originType: null, options: [] }), false, "damage by hand");
 });
 t("flat: words", () => {
-  assert.equal(flatWords({ kind: "target", why: "hidden", dc: 11, total: 7, ok: false, who: "F", target: "Gob" }), "Flat check DC 11 (Gob is hidden): 7, failure. It doesn't affect Gob.");
-  assert.equal(flatWords({ kind: "target", why: "dazzled", dc: 5, total: 12, ok: true, who: "F", target: "Gob" }), "Flat check DC 5 (F is dazzled): 12, success. It goes ahead.");
-  assert.equal(flatWords({ kind: "action", why: "stupefied", value: 2, dc: 7, total: 3, ok: false, what: "spell" }), "Flat check DC 7 (stupefied 2, casting a spell): 3, failure. The spell is lost.");
-  assert.equal(flatWords({ kind: "action", why: "grabbed", dc: 5, total: 2, ok: false, what: "check" }), "Flat check DC 5 (grabbed, a manipulate action): 2, failure. The action is lost.");
-  assert.equal(flatWords({ kind: "confused", why: "confused", dc: 11, total: 15, ok: true, who: "Gob" }), "Flat check DC 11 (confused, took damage from an attack or spell): 15, success. Gob is no longer confused.");
-  assert.equal(flatWords({ kind: "target", why: "concealed", dc: 5, total: 2, ok: false, target: "Gob", void: true }), "Flat check DC 5 (Gob is concealed): voided by the GM.");
-  assert.deepEqual(cardWords("Spell Effect: Heroism", [{ name: "A", state: "on" }, { name: "B", state: "flat" }], { gm: false }), ["Heroism is on A.", "Not on B: the flat check failed."]);
+  assert.equal(
+    flatWords({ kind: "target", why: "hidden", dc: 11, total: 7, ok: false, who: "F", target: "Gob" }),
+    "Flat check DC 11 (Gob is hidden): 7, failure. It doesn't affect Gob."
+  );
+  assert.equal(
+    flatWords({ kind: "target", why: "dazzled", dc: 5, total: 12, ok: true, who: "F", target: "Gob" }),
+    "Flat check DC 5 (F is dazzled): 12, success. It goes ahead."
+  );
+  assert.equal(
+    flatWords({ kind: "action", why: "stupefied", value: 2, dc: 7, total: 3, ok: false, what: "spell" }),
+    "Flat check DC 7 (stupefied 2, casting a spell): 3, failure. The spell is lost."
+  );
+  assert.equal(
+    flatWords({ kind: "action", why: "grabbed", dc: 5, total: 2, ok: false, what: "check" }),
+    "Flat check DC 5 (grabbed, a manipulate action): 2, failure. The action is lost."
+  );
+  assert.equal(
+    flatWords({ kind: "confused", why: "confused", dc: 11, total: 15, ok: true, who: "Gob" }),
+    "Flat check DC 11 (confused, took damage from an attack or spell): 15, success. Gob is no longer confused."
+  );
+  assert.equal(
+    flatWords({ kind: "target", why: "concealed", dc: 5, total: 2, ok: false, target: "Gob", void: true }),
+    "Flat check DC 5 (Gob is concealed): voided by the GM."
+  );
+  assert.deepEqual(
+    cardWords(
+      "Spell Effect: Heroism",
+      [
+        { name: "A", state: "on" },
+        { name: "B", state: "flat" },
+      ],
+      { gm: false }
+    ),
+    ["Heroism is on A.", "Not on B: the flat check failed."]
+  );
 });
 t("after: which cards", () => {
-  const chk = (opts, extra = {}) => ({ flags: { pf2e: { context: { type: "skill-check", options: opts, traits: ["exploration", "healing", "manipulate"], ...extra } } } });
+  const chk = (opts, extra = {}) => ({
+    flags: { pf2e: { context: { type: "skill-check", options: opts, traits: ["exploration", "healing", "manipulate"], ...extra } } },
+  });
   assert.equal(afterKind(chk(["action:treat-wounds"])), "medicine", "PF2e's action, before its macro flag is written (seen live)");
   assert.equal(afterKind(chk(["action:treat-wounds"], { traits: [] })), null, "Workbench's own check: a bare Medicine roll");
-  assert.equal(afterKind({ flags: { pf2e: { context: { type: "skill-check", options: ["action:treat-wounds"], traits: ["healing"] }, origin: { messageId: "x" } } } }), null, "the healing roll after PF2e's check");
+  assert.equal(
+    afterKind({
+      flags: {
+        pf2e: { context: { type: "skill-check", options: ["action:treat-wounds"], traits: ["healing"] }, origin: { messageId: "x" } },
+      },
+    }),
+    null,
+    "the healing roll after PF2e's check"
+  );
   assert.equal(afterKind({ flags: { treat_wounds_battle_medicine: { id: "t" }, pf2e: {} } }), "workbench");
   assert.equal(afterKind(chk(["action:treat-poison"])), "treat-poison");
   assert.equal(afterKind(chk(["action:treat-disease"])), "treat-disease");
   assert.equal(afterKind(chk(["action:demoralize"])), "demoralize");
   assert.equal(afterKind(chk(["action:demoralize"], { isReroll: true })), "demoralize", "a reroll is a card of its kind (0.6.1)");
-  { const L = { harmingParts };
-    assert.equal(L.harmingParts({ traits: { value: ["healing", "mental"] }, damage: { 0: { formula: "1d10+4", kinds: new Set(["healing"]) } } }), 0, "Soothe's healing is no damage");
-    assert.equal(L.harmingParts({ traits: { value: ["healing", "mental"] }, damage: { 0: { formula: "1d10+4", kinds: new Set() } } }), 0, "a healing spell's part with no kind");
-    assert.equal(L.harmingParts({ traits: { value: ["healing"] }, damage: { 0: { formula: "1d8", kinds: new Set(["damage", "healing"]) } } }), 1, "Heal against undead harms");
-    assert.equal(L.harmingParts({ traits: { value: ["fire"] }, damage: { 0: { formula: "2d6", kinds: new Set() } } }), 1, "a plain damage spell");
-    assert.equal(L.harmingParts({ traits: { value: [] }, damage: {} }), 0); }
+  {
+    const L = { harmingParts };
+    assert.equal(
+      L.harmingParts({ traits: { value: ["healing", "mental"] }, damage: { 0: { formula: "1d10+4", kinds: new Set(["healing"]) } } }),
+      0,
+      "Soothe's healing is no damage"
+    );
+    assert.equal(
+      L.harmingParts({ traits: { value: ["healing", "mental"] }, damage: { 0: { formula: "1d10+4", kinds: new Set() } } }),
+      0,
+      "a healing spell's part with no kind"
+    );
+    assert.equal(
+      L.harmingParts({ traits: { value: ["healing"] }, damage: { 0: { formula: "1d8", kinds: new Set(["damage", "healing"]) } } }),
+      1,
+      "Heal against undead harms"
+    );
+    assert.equal(
+      L.harmingParts({ traits: { value: ["fire"] }, damage: { 0: { formula: "2d6", kinds: new Set() } } }),
+      1,
+      "a plain damage spell"
+    );
+    assert.equal(L.harmingParts({ traits: { value: [] }, damage: {} }), 0);
+  }
   assert.equal(afterKind({ flags: { pf2e: { context: { type: "damage-taken" } } } }), "damage");
   assert.equal(afterKind({ flags: { pf2e: { context: { type: "attack-roll", options: ["action:demoralize"] } } } }), null);
   assert.equal(afterKind({ flags: {} }), null);
 });
 t("after: Shield Block's words", () => {
-  const T = ["<actor>{actor}</actor>'s shield absorbs {absorbedDamage} damage, with an additional {hpDamage} making it through.", "<actor>{actor}</actor> is unscathed, their shield completely absorbing {absorbedDamage} damage."];
-  assert.equal(shieldBlocked(`<section class="damage-taken"><span class="statements"><span class="target-name">Wiz</span> is unscathed, their shield completely absorbing 8 damage.</span></section>`, T), true);
-  assert.equal(shieldBlocked(`<span class="target-name">Wiz</span>'s shield absorbs 10 damage, with an additional 5 making it through.`, T), true);
+  const T = [
+    "<actor>{actor}</actor>'s shield absorbs {absorbedDamage} damage, with an additional {hpDamage} making it through.",
+    "<actor>{actor}</actor> is unscathed, their shield completely absorbing {absorbedDamage} damage.",
+  ];
+  assert.equal(
+    shieldBlocked(
+      `<section class="damage-taken"><span class="statements"><span class="target-name">Wiz</span> is unscathed, their shield completely absorbing 8 damage.</span></section>`,
+      T
+    ),
+    true
+  );
+  assert.equal(
+    shieldBlocked(`<span class="target-name">Wiz</span>'s shield absorbs 10 damage, with an additional 5 making it through.`, T),
+    true
+  );
   assert.equal(shieldBlocked(`<span class="target-name">Wiz</span> takes 6 damage.`, T), false);
   assert.equal(shieldBlocked("anything", []), false);
 });
@@ -326,8 +662,16 @@ t("after: durations and results", () => {
   assert.deepEqual(medicineDuration({ bm: true, patient: ["robust-health"] }), { value: 1, unit: "hours" });
   assert.deepEqual(medicineDuration({ bm: true, patient: ["godless-healing"] }), { value: 1, unit: "hours" });
   assert.deepEqual(medicineDuration({ bm: true, healer: ["forensic-medicine-methodology"], degree: 2 }), { value: 1, unit: "hours" });
-  assert.deepEqual(medicineDuration({ bm: true, healer: ["forensic-medicine-methodology"], degree: 1 }), { value: 1, unit: "days" }, "only on a success");
-  assert.deepEqual(medicineDuration({ bm: true, healer: ["continual-recovery"] }), { value: 1, unit: "days" }, "Continual Recovery is Treat Wounds only");
+  assert.deepEqual(
+    medicineDuration({ bm: true, healer: ["forensic-medicine-methodology"], degree: 1 }),
+    { value: 1, unit: "days" },
+    "only on a success"
+  );
+  assert.deepEqual(
+    medicineDuration({ bm: true, healer: ["continual-recovery"] }),
+    { value: 1, unit: "days" },
+    "Continual Recovery is Treat Wounds only"
+  );
   assert.deepEqual([3, 2, 1, 0].map(demoralizeFrightened), [2, 1, 0, 0]);
   assert.deepEqual([3, 2, 1, 0].map(treatBonus), [4, 2, null, -2]);
   assert.equal(frightenedImmunity(["mental", "poison"]), "mental");
@@ -337,37 +681,84 @@ t("after: durations and results", () => {
   assert.equal(durationWords({ value: 1, unit: "hours" }), "1 hour");
   assert.equal(durationWords({ value: 10, unit: "minutes" }), "10 minutes");
   assert.equal(durationWords({ value: 1, unit: "days" }), "1 day");
-  assert.equal(SPELL_COOLDOWN.shield.uuid, FX.shieldImmunity); assert.equal(SPELL_COOLDOWN.guidance.onCast, true); assert.equal(SPELL_COOLDOWN.shield.onCast, false);
+  assert.equal(SPELL_COOLDOWN.shield.uuid, FX.shieldImmunity);
+  assert.equal(SPELL_COOLDOWN.guidance.onCast, true);
+  assert.equal(SPELL_COOLDOWN.shield.onCast, false);
 });
 t("after: the card's words", () => {
-  const h = { value: 1, unit: "hours" }, m10 = { value: 10, unit: "minutes" };
-  assert.deepEqual(afterWords([{ name: "Ana", state: "on", what: "treat-wounds", duration: h }]), ["Ana is now immune to Treat Wounds for 1 hour."]);
-  assert.deepEqual(afterWords([{ name: "Ana", state: "on", what: "battle-medicine", by: "Bo", duration: { value: 1, unit: "days" } }]), ["Ana is now immune to Bo's Battle Medicine for 1 day."]);
-  assert.deepEqual(afterWords([{ name: "Gob", state: "on", what: "demoralize", by: "Ana", duration: m10, frightened: 2 }]), ["Gob is frightened 2 and is immune to Ana's Demoralize for 10 minutes."]);
-  assert.deepEqual(afterWords([{ name: "Skel", state: "on", what: "demoralize", by: "Ana", duration: m10, immune: "mental" }], { gm: true }), ["Skel isn't frightened (immune: mental) and is immune to Ana's Demoralize for 10 minutes."]);
-  assert.deepEqual(afterWords([{ name: "Skel", state: "on", what: "demoralize", by: "Ana", duration: m10, immune: "mental" }], { gm: false }), ["Skel is immune to Ana's Demoralize for 10 minutes."]);
-  assert.deepEqual(afterWords([{ name: "Gob", state: "before", what: "demoralize", by: "Ana" }]), ["Gob was already immune to Ana's Demoralize: this Demoralize has no effect."]);
-  assert.deepEqual(afterWords([{ name: "Wiz", state: "shield", what: "shield", duration: m10 }]), ["Wiz's Shield spell ends after the Shield Block; no Shield again for 10 minutes."]);
-  assert.deepEqual(afterWords([{ name: "Ana", state: "on", what: "treat-poison", bonus: 2, against: "poison" }]), ["Ana: +2 circumstance bonus to the next save against poison."]);
-  assert.deepEqual(afterWords([{ name: "Ana", state: "on", what: "treat-poison", bonus: -2, against: "poison" }]), ["Ana: -2 circumstance penalty to the next save against poison."]);
-  assert.deepEqual(afterWords([{ name: "Hid", state: "on", what: "treat-wounds", duration: h, hidden: true }, { name: "A", state: "already", what: "treat-wounds" }], { gm: false }), []);
-  assert.deepEqual(afterWords([{ name: "x", state: "on", what: "treat-wounds", duration: h }], { undone: true }), ["After-effects: undone by the GM."]);
-  assert.deepEqual(afterWords([{ name: "Ana", state: "nodegree", what: "Treat Poison", hidden: true }]), ["Treat Poison was rolled with no DC, so its result isn't known: put its effect on by hand."]);
+  const h = { value: 1, unit: "hours" },
+    m10 = { value: 10, unit: "minutes" };
+  assert.deepEqual(afterWords([{ name: "Ana", state: "on", what: "treat-wounds", duration: h }]), [
+    "Ana is now immune to Treat Wounds for 1 hour.",
+  ]);
+  assert.deepEqual(afterWords([{ name: "Ana", state: "on", what: "battle-medicine", by: "Bo", duration: { value: 1, unit: "days" } }]), [
+    "Ana is now immune to Bo's Battle Medicine for 1 day.",
+  ]);
+  assert.deepEqual(afterWords([{ name: "Gob", state: "on", what: "demoralize", by: "Ana", duration: m10, frightened: 2 }]), [
+    "Gob is frightened 2 and is immune to Ana's Demoralize for 10 minutes.",
+  ]);
+  assert.deepEqual(
+    afterWords([{ name: "Skel", state: "on", what: "demoralize", by: "Ana", duration: m10, immune: "mental" }], { gm: true }),
+    ["Skel isn't frightened (immune: mental) and is immune to Ana's Demoralize for 10 minutes."]
+  );
+  assert.deepEqual(
+    afterWords([{ name: "Skel", state: "on", what: "demoralize", by: "Ana", duration: m10, immune: "mental" }], { gm: false }),
+    ["Skel is immune to Ana's Demoralize for 10 minutes."]
+  );
+  assert.deepEqual(afterWords([{ name: "Gob", state: "before", what: "demoralize", by: "Ana" }]), [
+    "Gob was already immune to Ana's Demoralize: this Demoralize has no effect.",
+  ]);
+  assert.deepEqual(afterWords([{ name: "Wiz", state: "shield", what: "shield", duration: m10 }]), [
+    "Wiz's Shield spell ends after the Shield Block; no Shield again for 10 minutes.",
+  ]);
+  assert.deepEqual(afterWords([{ name: "Ana", state: "on", what: "treat-poison", bonus: 2, against: "poison" }]), [
+    "Ana: +2 circumstance bonus to the next save against poison.",
+  ]);
+  assert.deepEqual(afterWords([{ name: "Ana", state: "on", what: "treat-poison", bonus: -2, against: "poison" }]), [
+    "Ana: -2 circumstance penalty to the next save against poison.",
+  ]);
+  assert.deepEqual(
+    afterWords(
+      [
+        { name: "Hid", state: "on", what: "treat-wounds", duration: h, hidden: true },
+        { name: "A", state: "already", what: "treat-wounds" },
+      ],
+      { gm: false }
+    ),
+    []
+  );
+  assert.deepEqual(afterWords([{ name: "x", state: "on", what: "treat-wounds", duration: h }], { undone: true }), [
+    "After-effects: undone by the GM.",
+  ]);
+  assert.deepEqual(afterWords([{ name: "Ana", state: "nodegree", what: "Treat Poison", hidden: true }]), [
+    "Treat Poison was rolled with no DC, so its result isn't known: put its effect on by hand.",
+  ]);
   assert.deepEqual(afterWords([{ name: "Ana", state: "nodegree", what: "Treat Poison", hidden: true }], { gm: false }), []);
-  assert.deepEqual(afterWords([{ name: "Bo", state: "nopatient", what: "Treat Poison" }]), ["No patient was targeted: put Treat Poison's effect on by hand."]);
-  assert.deepEqual(afterWords([{ name: "Bo", state: "nopatient", what: "treat-wounds" }]), ["No patient was targeted: put Treat Wounds immunity on by hand."]);
-  assert.deepEqual(cardWords("Spell Effect: Shield", [{ name: "Wiz", state: "cooldown" }], { gm: false }), ["Not on Wiz: still immune to Shield from an earlier one."]);
+  assert.deepEqual(afterWords([{ name: "Bo", state: "nopatient", what: "Treat Poison" }]), [
+    "No patient was targeted: put Treat Poison's effect on by hand.",
+  ]);
+  assert.deepEqual(afterWords([{ name: "Bo", state: "nopatient", what: "treat-wounds" }]), [
+    "No patient was targeted: put Treat Wounds immunity on by hand.",
+  ]);
+  assert.deepEqual(cardWords("Spell Effect: Shield", [{ name: "Wiz", state: "cooldown" }], { gm: false }), [
+    "Not on Wiz: still immune to Shield from an earlier one.",
+  ]);
 });
 t("hook handlers have block bodies (a handler returning false stops every later one)", () => {
   for (const f of readdirSync(new URL("../../scripts/", import.meta.url))) {
     const src = readFileSync(new URL(`../../scripts/${f}`, import.meta.url), "utf8");
-    for (const m of src.matchAll(/Hooks\.(?:on|once)\(\s*"[^"]+",\s*(?:async\s*)?\([^)]*\)\s*=>\s*(.)/g)) assert.equal(m[1], "{", `${f}: ${m[0]}`);
+    for (const m of src.matchAll(/Hooks\.(?:on|once)\(\s*"[^"]+",\s*(?:async\s*)?\([^)]*\)\s*=>\s*(.)/g))
+      assert.equal(m[1], "{", `${f}: ${m[0]}`);
   }
 });
 
 t("dcs: a description as plain words", () => {
-  assert.equal(plainText('<p>The target must attempt a @Check[fortitude|dc:20|basic] or be @UUID[Compendium.pf2e.conditionitems.Item.x]{Sickened 1} for [[/gmr 1d4 #rounds]]{1d4 rounds}.</p>'),
-    "The target must attempt a DC 20 Fortitude save or be Sickened 1 for 1d4 rounds.");
+  assert.equal(
+    plainText(
+      "<p>The target must attempt a @Check[fortitude|dc:20|basic] or be @UUID[Compendium.pf2e.conditionitems.Item.x]{Sickened 1} for [[/gmr 1d4 #rounds]]{1d4 rounds}.</p>"
+    ),
+    "The target must attempt a DC 20 Fortitude save or be Sickened 1 for 1d4 rounds."
+  );
   assert.equal(plainText("@Check[will]"), "Will save");
   assert.equal(plainText("@UUID[Compendium.pf2e.conditionitems.Item.Slowed]"), "Slowed");
   assert.equal(plainText(null), "");
@@ -378,16 +769,33 @@ t("dcs: which conditions a text names", () => {
   assert.deepEqual(conditionsNamed("It becomes Off Guard"), ["off-guard"]);
   assert.deepEqual(conditionsNamed("unsickened stupefaction"), [], "whole words only");
   assert.deepEqual(conditionsNamed("frightened 2 and stunned 1"), ["frightened", "stunned"]);
-  assert.deepEqual(inflicted("<p>10 feet. @Check[fortitude|dc:15|options:area-effect,inflicts:sickened,inflicts:slowed]</p>"), ["sickened", "slowed"]);
+  assert.deepEqual(inflicted("<p>10 feet. @Check[fortitude|dc:15|options:area-effect,inflicts:sickened,inflicts:slowed]</p>"), [
+    "sickened",
+    "slowed",
+  ]);
   assert.deepEqual(inflicted("@Check[will|dc:20|options:inflicts:persistent-damage]"), [], "only the conditions a save can put on");
-  assert.equal(SAVE_CONDITIONS.includes("persistent-damage"), false); assert.equal(NEVER_REDUCE.has("frightened"), true);
+  assert.equal(SAVE_CONDITIONS.includes("persistent-damage"), false);
+  assert.equal(NEVER_REDUCE.has("frightened"), true);
 });
 t("dcs: a new save at the end of its turns", () => {
   assert.equal(newSaveRule("At the end of each of its turns, the target can attempt a new Will save to end the effect."), "end");
-  assert.equal(newSaveRule("It can attempt a new Fortitude save at the end of each of its turns; on a success, it reduces the slowed value by 1."), "reduce");
+  assert.equal(
+    newSaveRule("It can attempt a new Fortitude save at the end of each of its turns; on a success, it reduces the slowed value by 1."),
+    "reduce"
+  );
   assert.equal(newSaveRule("The target can make another saving throw at the end of its turn to end the paralysis."), "end");
-  assert.equal(newSaveRule("Critical Failure The target is Paralyzed for 4 rounds. At the end of each of its turns, it can attempt a new Will save to reduce the remaining duration by 1 round, or end it entirely on a critical success."), "duration");
-  assert.equal(newSaveRule("It can attempt a new save at the end of each of its turns. If it succeeds, it's no longer Blinded, but its darkvision remains suppressed."), "end");
+  assert.equal(
+    newSaveRule(
+      "Critical Failure The target is Paralyzed for 4 rounds. At the end of each of its turns, it can attempt a new Will save to reduce the remaining duration by 1 round, or end it entirely on a critical success."
+    ),
+    "duration"
+  );
+  assert.equal(
+    newSaveRule(
+      "It can attempt a new save at the end of each of its turns. If it succeeds, it's no longer Blinded, but its darkvision remains suppressed."
+    ),
+    "end"
+  );
   assert.equal(newSaveRule("The target attempts a Fortitude save."), null);
   assert.equal(newSaveRule(""), null);
 });
@@ -395,8 +803,18 @@ t("dcs: a save card's facts", () => {
   const ctx = (o = {}) => ({ type: "saving-throw", dc: { value: 20 }, statistic: "fortitude", outcome: "failure", options: [], ...o });
   assert.deepEqual(saveFacts(ctx()), { dc: 20, stat: "fortitude", degree: 1, reduce: null, reroll: false });
   assert.deepEqual(saveFacts(ctx({ statistic: undefined, domains: ["will", "saving-throw"] })).stat, "will");
-  assert.deepEqual(saveFacts(ctx({ options: ["action:retch", "acm:reduce:sickened:abc123:retch"], outcome: "criticalSuccess" })).reduce, { slug: "sickened", item: "abc123", how: "retch", card: null });
-  assert.deepEqual(saveFacts(ctx({ options: ["acm:reduce:slowed:i1:end:c9"] })).reduce, { slug: "slowed", item: "i1", how: "end", card: "c9" });
+  assert.deepEqual(saveFacts(ctx({ options: ["action:retch", "acm:reduce:sickened:abc123:retch"], outcome: "criticalSuccess" })).reduce, {
+    slug: "sickened",
+    item: "abc123",
+    how: "retch",
+    card: null,
+  });
+  assert.deepEqual(saveFacts(ctx({ options: ["acm:reduce:slowed:i1:end:c9"] })).reduce, {
+    slug: "slowed",
+    item: "i1",
+    how: "end",
+    card: "c9",
+  });
   assert.equal(saveFacts(ctx({ dc: null })), null, "no DC: nothing to remember");
   assert.equal(saveFacts(ctx({ isReroll: true })).reroll, true, "a reroll counts (its result replaces the first)");
   assert.equal(saveFacts({ type: "skill-check", dc: { value: 15 } }), null);
@@ -404,12 +822,22 @@ t("dcs: a save card's facts", () => {
 });
 t("dcs: what a Retch or a new save takes off", () => {
   assert.deepEqual([3, 2, 1, 0, null].map(retchDrop), [2, 1, 0, 0, 0]);
-  assert.deepEqual(newSaveResult(2, "end"), { remove: true }); assert.deepEqual(newSaveResult(3, "reduce"), { drop: 2 });
-  assert.deepEqual(newSaveResult(2, "reduce"), { drop: 1 }); assert.deepEqual(newSaveResult(2, "duration"), { shorter: true }); assert.deepEqual(newSaveResult(3, "duration"), { remove: true }); assert.equal(newSaveResult(1, "end"), null); assert.equal(newSaveResult(null, "end"), null);
+  assert.deepEqual(newSaveResult(2, "end"), { remove: true });
+  assert.deepEqual(newSaveResult(3, "reduce"), { drop: 2 });
+  assert.deepEqual(newSaveResult(2, "reduce"), { drop: 1 });
+  assert.deepEqual(newSaveResult(2, "duration"), { shorter: true });
+  assert.deepEqual(newSaveResult(3, "duration"), { remove: true });
+  assert.equal(newSaveResult(1, "end"), null);
+  assert.equal(newSaveResult(null, "end"), null);
 });
 t("dcs: which save a condition takes", () => {
-  const now = 1000000, p = (at, names, origin = null, dc = 20) => ({ at, names, origin, dc });
-  const list = [p(now - 5000, ["sickened"], "A", 18), p(now - 1000, ["sickened", "slowed"], "B", 22), p(now - 700000, ["sickened"], "C", 30)];
+  const now = 1000000,
+    p = (at, names, origin = null, dc = 20) => ({ at, names, origin, dc });
+  const list = [
+    p(now - 5000, ["sickened"], "A", 18),
+    p(now - 1000, ["sickened", "slowed"], "B", 22),
+    p(now - 700000, ["sickened"], "C", 30),
+  ];
   assert.equal(pickSave(list, "sickened", { now }).dc, 22, "the newest that names it");
   assert.equal(pickSave(list, "slowed", { now }).origin, "B");
   assert.equal(pickSave(list, "dazzled", { now }), null);
@@ -420,21 +848,57 @@ t("dcs: which save a condition takes", () => {
 });
 t("dcs: keeping the newest saves", () => {
   const now = 1000000;
-  const kept = keepSaves([{ at: now - 700000, key: "old" }, { at: now - 10, key: "a" }], { at: now, key: "b" }, { now });
-  assert.deepEqual(kept.map(k => k.key), ["a", "b"]);
-  assert.deepEqual(keepSaves([{ at: now - 10, key: "a" }], { at: now, key: "a" }, { now }).map(k => k.at), [now], "the same save again replaces it");
-  assert.equal(keepSaves(Array.from({ length: 9 }, (_, i) => ({ at: now - i, key: String(i) })), null, { now }).length, 6);
+  const kept = keepSaves(
+    [
+      { at: now - 700000, key: "old" },
+      { at: now - 10, key: "a" },
+    ],
+    { at: now, key: "b" },
+    { now }
+  );
+  assert.deepEqual(
+    kept.map(k => k.key),
+    ["a", "b"]
+  );
+  assert.deepEqual(
+    keepSaves([{ at: now - 10, key: "a" }], { at: now, key: "a" }, { now }).map(k => k.at),
+    [now],
+    "the same save again replaces it"
+  );
+  assert.equal(
+    keepSaves(
+      Array.from({ length: 9 }, (_, i) => ({ at: now - i, key: String(i) })),
+      null,
+      { now }
+    ).length,
+    6
+  );
 });
 t("dcs: the cards' words", () => {
   const r = { name: "Ana", slug: "sickened", value: 2, dc: 20, stat: "fortitude", source: "Gob's Stench", how: "retch" };
-  assert.equal(dcWords(r), "DC 20 Fortitude save"); assert.equal(dcWords(r, false), "Fortitude save"); assert.equal(dcWords({}), "no DC known");
-  assert.equal(conditionName("off-guard"), "Off-guard"); assert.equal(conditionName("sickened", 2), "Sickened 2");
-  assert.equal(dcCardWords("remembered", r), "Ana is sickened 2: the DC 20 Fortitude save is remembered (from Gob's Stench). Retch (1 action) rolls it.");
-  assert.equal(dcCardWords("remembered", r, { showDC: false }), "Ana is sickened 2: the Fortitude save is remembered (from Gob's Stench). Retch (1 action) rolls it.");
+  assert.equal(dcWords(r), "DC 20 Fortitude save");
+  assert.equal(dcWords(r, false), "Fortitude save");
+  assert.equal(dcWords({}), "no DC known");
+  assert.equal(conditionName("off-guard"), "Off-guard");
+  assert.equal(conditionName("sickened", 2), "Sickened 2");
+  assert.equal(
+    dcCardWords("remembered", r),
+    "Ana is sickened 2: the DC 20 Fortitude save is remembered (from Gob's Stench). Retch (1 action) rolls it."
+  );
+  assert.equal(
+    dcCardWords("remembered", r, { showDC: false }),
+    "Ana is sickened 2: the Fortitude save is remembered (from Gob's Stench). Retch (1 action) rolls it."
+  );
   assert.equal(dcCardWords("remind", r), "Ana is sickened 2: Retch (1 action) is a DC 20 Fortitude save (from Gob's Stench).");
-  assert.equal(dcCardWords("nodc", { name: "Ana", slug: "sickened", value: 1 }), "Ana is sickened 1, but no DC is known for it. The GM can set one for Retch.");
+  assert.equal(
+    dcCardWords("nodc", { name: "Ana", slug: "sickened", value: 1 }),
+    "Ana is sickened 1, but no DC is known for it. The GM can set one for Retch."
+  );
   const s = { name: "Bo", slug: "slowed", value: 1, dc: 19, stat: "will", source: "Slow", how: "end" };
-  assert.equal(dcCardWords("remembered", s), "Bo is slowed 1: the DC 19 Will save is remembered (from Slow). A new save at the end of each of Bo's turns ends it.");
+  assert.equal(
+    dcCardWords("remembered", s),
+    "Bo is slowed 1: the DC 19 Will save is remembered (from Slow). A new save at the end of each of Bo's turns ends it."
+  );
   assert.equal(dcCardWords("retry", s), "End of Bo's turn: a new DC 19 Will save against slowed 1 (from Slow), to end it.");
   assert.equal(dcCardWords("x", s), "");
 });
@@ -443,66 +907,183 @@ t("dcs: the result line", () => {
   assert.equal(resultWords({ name: "Ana", slug: "sickened", from: 2, to: 0, removed: true }), "Ana is no longer sickened.");
   assert.equal(resultWords({ name: "Ana", slug: "sickened", from: 2, failed: true }), "Ana stays sickened 2.");
   assert.equal(resultWords({ name: "Ana", slug: "sickened", gone: true }), "Ana's sickened had already ended.");
-  assert.equal(resultWords({ name: "Ana", slug: "slowed", granted: true }), "Passed, but slowed comes from an effect: the GM ends it by hand.");
+  assert.equal(
+    resultWords({ name: "Ana", slug: "slowed", granted: true }),
+    "Passed, but slowed comes from an effect: the GM ends it by hand."
+  );
   assert.equal(resultWords({ undone: true }), "Undone by the GM.");
-  assert.equal(resultWords({ name: "Bo", slug: "paralyzed", shorter: true }), "Passed: Bo's paralyzed lasts 1 round less (the GM shortens it).");
+  assert.equal(
+    resultWords({ name: "Bo", slug: "paralyzed", shorter: true }),
+    "Passed: Bo's paralyzed lasts 1 round less (the GM shortens it)."
+  );
 });
 
 t("timers: durations kept clean", () => {
-  assert.deepEqual(cleanDuration({ value: "3", unit: "rounds", expiry: "turn-end" }), { value: 3, unit: "rounds", expiry: "turn-end", sustained: false });
+  assert.deepEqual(cleanDuration({ value: "3", unit: "rounds", expiry: "turn-end" }), {
+    value: 3,
+    unit: "rounds",
+    expiry: "turn-end",
+    sustained: false,
+  });
   assert.deepEqual(cleanDuration({ value: 0, unit: "minutes" }), { value: 1, unit: "minutes", expiry: "turn-start", sustained: false });
-  assert.deepEqual(cleanDuration({ value: 5, unit: "unlimited", expiry: "turn-end" }), { value: -1, unit: "unlimited", expiry: null, sustained: false });
+  assert.deepEqual(cleanDuration({ value: 5, unit: "unlimited", expiry: "turn-end" }), {
+    value: -1,
+    unit: "unlimited",
+    expiry: null,
+    sustained: false,
+  });
   assert.deepEqual(cleanDuration({ unit: "encounter" }), { value: -1, unit: "encounter", expiry: null, sustained: false });
   assert.equal(cleanDuration({ unit: "weeks" }).unit, "rounds");
-  assert.equal(counted("rounds"), true); assert.equal(counted("encounter"), false);
+  assert.equal(counted("rounds"), true);
+  assert.equal(counted("encounter"), false);
   assert.deepEqual(UNITS, ["rounds", "minutes", "hours", "days", "unlimited", "encounter"]);
 });
 t("timers: time left in words", () => {
-  assert.equal(timeLeft(Infinity), "until removed"); assert.equal(timeLeft(Infinity, { unit: "encounter" }), "until the encounter ends");
-  assert.equal(timeLeft(0), "ends now"); assert.equal(timeLeft(-5), "ends now");
-  assert.equal(timeLeft(12, { inCombat: true }), "2 rounds"); assert.equal(timeLeft(6, { inCombat: true }), "1 round"); assert.equal(timeLeft(7, { inCombat: true }), "2 rounds");
-  assert.equal(timeLeft(12), "12 seconds"); assert.equal(timeLeft(18, { unit: "rounds" }), "3 rounds"); assert.equal(timeLeft(60), "1 minute"); assert.equal(timeLeft(61), "2 minutes"); assert.equal(timeLeft(600, { inCombat: true }), "10 minutes");
-  assert.equal(timeLeft(3600), "1 hour"); assert.equal(timeLeft(3600 + 300), "1 hour 5 minutes"); assert.equal(timeLeft(7199), "2 hours");
-  assert.equal(timeLeft(86400), "1 day"); assert.equal(timeLeft(86400 + 7200), "1 day 2 hours"); assert.equal(timeLeft(2 * 86400 - 1), "2 days");
+  assert.equal(timeLeft(Infinity), "until removed");
+  assert.equal(timeLeft(Infinity, { unit: "encounter" }), "until the encounter ends");
+  assert.equal(timeLeft(0), "ends now");
+  assert.equal(timeLeft(-5), "ends now");
+  assert.equal(timeLeft(12, { inCombat: true }), "2 rounds");
+  assert.equal(timeLeft(6, { inCombat: true }), "1 round");
+  assert.equal(timeLeft(7, { inCombat: true }), "2 rounds");
+  assert.equal(timeLeft(12), "12 seconds");
+  assert.equal(timeLeft(18, { unit: "rounds" }), "3 rounds");
+  assert.equal(timeLeft(60), "1 minute");
+  assert.equal(timeLeft(61), "2 minutes");
+  assert.equal(timeLeft(600, { inCombat: true }), "10 minutes");
+  assert.equal(timeLeft(3600), "1 hour");
+  assert.equal(timeLeft(3600 + 300), "1 hour 5 minutes");
+  assert.equal(timeLeft(7199), "2 hours");
+  assert.equal(timeLeft(86400), "1 day");
+  assert.equal(timeLeft(86400 + 7200), "1 day 2 hours");
+  assert.equal(timeLeft(2 * 86400 - 1), "2 days");
 });
 t("timers: when it ends, and a duration", () => {
-  assert.equal(endsWords("turn-start", "Gob"), "at the start of Gob's turn"); assert.equal(endsWords("turn-end", null), "at the end of its own turn");
-  assert.equal(endsWords("round-end", "Gob"), "at the end of the round"); assert.equal(endsWords(null), "");
-  assert.equal(durationText({ value: 3, unit: "rounds" }), "3 rounds"); assert.equal(durationText({ value: 1, unit: "hours" }), "1 hour");
-  assert.equal(durationText({ unit: "unlimited" }), "until removed"); assert.equal(durationText({ unit: "encounter" }), "until the encounter ends");
+  assert.equal(endsWords("turn-start", "Gob"), "at the start of Gob's turn");
+  assert.equal(endsWords("turn-end", null), "at the end of its own turn");
+  assert.equal(endsWords("round-end", "Gob"), "at the end of the round");
+  assert.equal(endsWords(null), "");
+  assert.equal(durationText({ value: 3, unit: "rounds" }), "3 rounds");
+  assert.equal(durationText({ value: 1, unit: "hours" }), "1 hour");
+  assert.equal(durationText({ unit: "unlimited" }), "until removed");
+  assert.equal(durationText({ unit: "encounter" }), "until the encounter ends");
 });
 const cond = { uuid: "Compendium.pf2e.conditionitems.Item.F", slug: "frightened", name: "Frightened", img: "f.webp", valued: true };
 t("timers: the tool's effect", () => {
   assert.equal(timedName({ condition: "Frightened", value: 2, valued: true }), "Effect: Frightened");
   assert.equal(timedName({ condition: "Blinded", value: 2, valued: false, origin: "Gob" }), "Effect: Blinded (Gob)");
   assert.equal(timedName({ label: "  Fear  ", condition: "Frightened" }), "Fear");
-  const d = timedEffectData("acm", { condition: cond, value: "2", duration: { value: 3, unit: "rounds", expiry: "turn-end" }, origin: { actor: "Actor.g", token: "Scene.s.Token.t", name: "Gob" }, hidden: true, dc: "18", stat: "will", source: " Fear ", by: "u1" });
-  assert.equal(d.type, "effect"); assert.equal(d.name, "Effect: Frightened (Gob)"); assert.equal(d.img, "f.webp");
+  const d = timedEffectData("acm", {
+    condition: cond,
+    value: "2",
+    duration: { value: 3, unit: "rounds", expiry: "turn-end" },
+    origin: { actor: "Actor.g", token: "Scene.s.Token.t", name: "Gob" },
+    hidden: true,
+    dc: "18",
+    stat: "will",
+    source: " Fear ",
+    by: "u1",
+  });
+  assert.equal(d.type, "effect");
+  assert.equal(d.name, "Effect: Frightened (Gob)");
+  assert.equal(d.img, "f.webp");
   assert.deepEqual(d.system.duration, { value: 3, unit: "rounds", expiry: "turn-end", sustained: false });
-  assert.equal(d.system.unidentified, true); assert.deepEqual(d.system.tokenIcon, { show: false });
-  assert.deepEqual(d.system.rules, [{ key: "GrantItem", uuid: cond.uuid, onDeleteActions: { grantee: "restrict" }, alterations: [{ mode: "override", property: "badge-value", value: 2 }] }]);
-  assert.equal(d.system.context.origin.actor, "Actor.g"); assert.equal(d.system.context.origin.token, "Scene.s.Token.t");
+  assert.equal(d.system.unidentified, true);
+  assert.deepEqual(d.system.tokenIcon, { show: false });
+  assert.deepEqual(d.system.rules, [
+    {
+      key: "GrantItem",
+      uuid: cond.uuid,
+      onDeleteActions: { grantee: "restrict" },
+      alterations: [{ mode: "override", property: "badge-value", value: 2 }],
+    },
+  ]);
+  assert.equal(d.system.context.origin.actor, "Actor.g");
+  assert.equal(d.system.context.origin.token, "Scene.s.Token.t");
   assert.deepEqual(d.flags.acm.timed, { slug: "frightened", value: 2, dc: 18, stat: "will", source: "Fear", by: "u1", hidden: true });
-  const plain = timedEffectData("acm", { condition: { ...cond, slug: "blinded", name: "Blinded", valued: false }, value: 3, duration: { unit: "unlimited" } });
-  assert.deepEqual(plain.system.rules[0].alterations, [], "no value for an unvalued condition"); assert.equal(plain.system.context, undefined);
-  assert.equal(plain.flags.acm.timed.value, null); assert.equal(plain.flags.acm.timed.dc, null); assert.equal(plain.flags.acm.timed.stat, null);
-  assert.equal(timedEffectData("acm", { condition: cond, value: 1, duration: { value: 1, unit: "rounds" } }).system.rules[0].alterations.length, 0, "value 1 needs no alteration");
-  assert.equal(timedEffectData("acm", { condition: { ...cond, slug: "dying" } }), null); assert.equal(timedEffectData("acm", {}), null);
+  const plain = timedEffectData("acm", {
+    condition: { ...cond, slug: "blinded", name: "Blinded", valued: false },
+    value: 3,
+    duration: { unit: "unlimited" },
+  });
+  assert.deepEqual(plain.system.rules[0].alterations, [], "no value for an unvalued condition");
+  assert.equal(plain.system.context, undefined);
+  assert.equal(plain.flags.acm.timed.value, null);
+  assert.equal(plain.flags.acm.timed.dc, null);
+  assert.equal(plain.flags.acm.timed.stat, null);
+  assert.equal(
+    timedEffectData("acm", { condition: cond, value: 1, duration: { value: 1, unit: "rounds" } }).system.rules[0].alterations.length,
+    0,
+    "value 1 needs no alteration"
+  );
+  assert.equal(timedEffectData("acm", { condition: { ...cond, slug: "dying" } }), null);
+  assert.equal(timedEffectData("acm", {}), null);
   assert.equal(timedEffectData("acm", { condition: cond, dc: 15, stat: "luck" }).flags.acm.timed.stat, "fortitude");
   assert.ok(NOT_TIMED.has("persistent-damage"));
 });
 t("timers: which effects are timers, and their order and words", () => {
-  assert.equal(isTimer({ unit: "rounds" }), true); assert.equal(isTimer({ unit: "unlimited" }), false); assert.equal(isTimer({ unit: "unlimited", mine: true }), true);
-  assert.equal(isTimer({ unit: "unlimited", sustained: true }), true); assert.equal(isTimer({ unit: "encounter" }), true); assert.equal(isTimer({}), false);
-  assert.deepEqual(sortTimers([{ name: "b", remaining: Infinity }, { name: "a", remaining: 60 }, { name: "c", remaining: 6 }, { name: "a", remaining: Infinity }]).map(r => r.name), ["c", "a", "a", "b"]);
-  assert.equal(rowWords({ name: "Frightened 2", remaining: 12, inCombat: true, unit: "rounds", counted: true, expiry: "turn-start", originName: "Gob", dc: 18, stat: "will", source: "Fear", hidden: true }),
-    "Frightened 2: 2 rounds, ends at the start of Gob's turn. DC 18 Will (Fear). Hidden from players");
-  assert.equal(rowWords({ name: "Spell Effect: Heroism", remaining: 540, unit: "minutes", counted: true, expiry: "turn-start" }), "Spell Effect: Heroism: 9 minutes, ends at the start of its own turn");
+  assert.equal(isTimer({ unit: "rounds" }), true);
+  assert.equal(isTimer({ unit: "unlimited" }), false);
+  assert.equal(isTimer({ unit: "unlimited", mine: true }), true);
+  assert.equal(isTimer({ unit: "unlimited", sustained: true }), true);
+  assert.equal(isTimer({ unit: "encounter" }), true);
+  assert.equal(isTimer({}), false);
+  assert.deepEqual(
+    sortTimers([
+      { name: "b", remaining: Infinity },
+      { name: "a", remaining: 60 },
+      { name: "c", remaining: 6 },
+      { name: "a", remaining: Infinity },
+    ]).map(r => r.name),
+    ["c", "a", "a", "b"]
+  );
+  assert.equal(
+    rowWords({
+      name: "Frightened 2",
+      remaining: 12,
+      inCombat: true,
+      unit: "rounds",
+      counted: true,
+      expiry: "turn-start",
+      originName: "Gob",
+      dc: 18,
+      stat: "will",
+      source: "Fear",
+      hidden: true,
+    }),
+    "Frightened 2: 2 rounds, ends at the start of Gob's turn. DC 18 Will (Fear). Hidden from players"
+  );
+  assert.equal(
+    rowWords({ name: "Spell Effect: Heroism", remaining: 540, unit: "minutes", counted: true, expiry: "turn-start" }),
+    "Spell Effect: Heroism: 9 minutes, ends at the start of its own turn"
+  );
   assert.equal(rowWords({ name: "Blinded", remaining: Infinity, unit: "unlimited", counted: false }), "Blinded: until removed");
-  assert.equal(rowWords({ name: "Effect: Sustained", remaining: 60, unit: "minutes", counted: true, expiry: "turn-end", sustained: true }), "Effect: Sustained: 1 minute, sustained, ends at the end of its own turn");
-  assert.equal(rowWords({ kind: "affliction", name: "Spider Venom", remaining: 6, inCombat: true, unit: "rounds", stage: 2, maxStage: 3, dc: 17, stat: "fortitude" }), "Spider Venom: stage 2 of 3, next save in 1 round. DC 17 Fortitude");
-  assert.equal(rowWords({ kind: "affliction", name: "Arsenic", remaining: 600, stage: 0, maxStage: 3, dc: 18, stat: "fortitude", hidden: true }), "Arsenic: onset, ends in 10 minutes. DC 18 Fortitude. Hidden from players");
-  assert.equal(rowWords({ kind: "affliction", name: "Plague", remaining: -5, stage: 1, maxStage: 5, waiting: true }), "Plague: stage 1 of 5, the save is waiting");
+  assert.equal(
+    rowWords({ name: "Effect: Sustained", remaining: 60, unit: "minutes", counted: true, expiry: "turn-end", sustained: true }),
+    "Effect: Sustained: 1 minute, sustained, ends at the end of its own turn"
+  );
+  assert.equal(
+    rowWords({
+      kind: "affliction",
+      name: "Spider Venom",
+      remaining: 6,
+      inCombat: true,
+      unit: "rounds",
+      stage: 2,
+      maxStage: 3,
+      dc: 17,
+      stat: "fortitude",
+    }),
+    "Spider Venom: stage 2 of 3, next save in 1 round. DC 17 Fortitude"
+  );
+  assert.equal(
+    rowWords({ kind: "affliction", name: "Arsenic", remaining: 600, stage: 0, maxStage: 3, dc: 18, stat: "fortitude", hidden: true }),
+    "Arsenic: onset, ends in 10 minutes. DC 18 Fortitude. Hidden from players"
+  );
+  assert.equal(
+    rowWords({ kind: "affliction", name: "Plague", remaining: -5, stage: 1, maxStage: 5, waiting: true }),
+    "Plague: stage 1 of 5, the save is waiting"
+  );
 });
 /* 0.6.0: afflictions, from PF2e 8.7.0's own texts (Arsenic, Giant Centipede Venom from Monster Core, Putrid Plague, Lethargy Poison) */
 const ARSENIC = `<p>This toxin is a compound of arsenic and other substances. You can't reduce your sickened condition while affected.</p><hr /><p><strong>Activate</strong> <span class="action-glyph">A</span> (manipulate)</p>\n<p><strong>Saving Throw</strong> @Check[fortitude|dc:18|showDC:all]</p>\n<p><strong>Onset</strong> 10 minutes</p>\n<p><strong>Maximum Duration</strong> 5 minutes</p>\n<p><strong>Stage 1</strong> @Damage[1d4[poison]] damage and @UUID[Compendium.pf2e.conditionitems.Item.fesd1n5eVhpCSS18]{Sickened 1} (1 minute)</p>\n<p><strong>Stage 2</strong> @Damage[1d6[poison]] damage and @UUID[Compendium.pf2e.conditionitems.Item.fesd1n5eVhpCSS18]{Sickened 2} (1 minute)</p>\n<p><strong>Stage 3</strong> @Damage[1d8[poison]] damage and @UUID[Compendium.pf2e.conditionitems.Item.fesd1n5eVhpCSS18]{Sickened 3} (1 minute)</p>`;
@@ -510,32 +1091,63 @@ const CENTIPEDE = `<p><strong>Saving Throw</strong> @Check[fortitude|dc:14]</p><
 const PLAGUE = `<p>The @UUID[Compendium.pf2e.conditionitems.Item.fesd1n5eVhpCSS18]{Sickened} and @UUID[Compendium.pf2e.conditionitems.Item.fBnFDH2MTzgFijKf]{Unconscious} conditions from putrid plague don't improve on their own until the disease is cured.</p>\n<p><strong>Saving Throw</strong> @Check[fortitude|dc:14]</p>\n<hr />\n<p><strong>Stage 1</strong> carrier with no ill effect ([[/gmr 1d4 #hours]]{1d4 hours})</p>\n<p><strong>Stage 2</strong> @UUID[Compendium.pf2e.conditionitems.Item.fesd1n5eVhpCSS18]{Sickened 1} (1 day)</p>\n<p><strong>Stage 3</strong> Sickened 1 and @UUID[Compendium.pf2e.conditionitems.Item.xYTAsEpcJE1Ccni3]{Slowed 1} (1 day)</p>\n<p><strong>Stage 4</strong> @UUID[Compendium.pf2e.conditionitems.Item.fBnFDH2MTzgFijKf]{Unconscious} (1 day)</p>\n<p><strong>Stage 5</strong> dead</p>`;
 t("afflictions: reading the text", () => {
   assert.equal(damageWords("@Damage[1d4[poison]] damage"), "1d4 poison damage");
-  assert.equal(damageWords("@Damage[(1d6+2)[persistent,bleed]] and @Damage[2d6[fire],1d4[poison]]{3d6}"), "1d6+2 persistent bleed and 2d6 fire and 1d4 poison");
-  assert.deepEqual(parseDuration("1 round"), { value: 1, unit: "rounds" }); assert.deepEqual(parseDuration("1d4 hours"), { value: "1d4", unit: "hours" });
-  assert.deepEqual(parseDuration("2 weeks"), { value: 2, unit: "weeks" }); assert.equal(parseDuration("until cured"), null);
-  assert.equal(secondsOf({ value: 6, unit: "rounds" }), 36); assert.equal(secondsOf({ value: 1, unit: "days" }), 86400); assert.equal(secondsOf({ value: "1d4", unit: "hours" }), null); assert.equal(secondsOf(null), null);
-  assert.deepEqual(stageConditions("1d4 poison damage, Clumsy 1, and Fatigued"), [{ slug: "clumsy", value: 1 }, { slug: "fatigued", value: null }]);
+  assert.equal(
+    damageWords("@Damage[(1d6+2)[persistent,bleed]] and @Damage[2d6[fire],1d4[poison]]{3d6}"),
+    "1d6+2 persistent bleed and 2d6 fire and 1d4 poison"
+  );
+  assert.deepEqual(parseDuration("1 round"), { value: 1, unit: "rounds" });
+  assert.deepEqual(parseDuration("1d4 hours"), { value: "1d4", unit: "hours" });
+  assert.deepEqual(parseDuration("2 weeks"), { value: 2, unit: "weeks" });
+  assert.equal(parseDuration("until cured"), null);
+  assert.equal(secondsOf({ value: 6, unit: "rounds" }), 36);
+  assert.equal(secondsOf({ value: 1, unit: "days" }), 86400);
+  assert.equal(secondsOf({ value: "1d4", unit: "hours" }), null);
+  assert.equal(secondsOf(null), null);
+  assert.deepEqual(stageConditions("1d4 poison damage, Clumsy 1, and Fatigued"), [
+    { slug: "clumsy", value: 1 },
+    { slug: "fatigued", value: null },
+  ]);
   assert.deepEqual(stageConditions("carrier with no ill effect"), []);
   assert.deepEqual(stageDamage("1d4 poison damage and Off-Guard"), [{ formula: "1d4", type: "poison", persistent: false }]);
   assert.deepEqual(stageDamage("1d6 persistent bleed damage"), [{ formula: "1d6", type: "bleed", persistent: true }]);
   const a = parseAffliction(ARSENIC, { traits: ["poison"] });
-  assert.deepEqual(a.save, { dc: 18, stat: "fortitude" }); assert.deepEqual(a.onset, { value: 10, unit: "minutes" }); assert.deepEqual(a.max, { value: 5, unit: "minutes" });
-  assert.equal(a.stages.length, 3); assert.deepEqual(a.stages[1].conditions, [{ slug: "sickened", value: 2 }]); assert.deepEqual(a.stages[2].damage, [{ formula: "1d8", type: "poison", persistent: false }]);
+  assert.deepEqual(a.save, { dc: 18, stat: "fortitude" });
+  assert.deepEqual(a.onset, { value: 10, unit: "minutes" });
+  assert.deepEqual(a.max, { value: 5, unit: "minutes" });
+  assert.equal(a.stages.length, 3);
+  assert.deepEqual(a.stages[1].conditions, [{ slug: "sickened", value: 2 }]);
+  assert.deepEqual(a.stages[2].damage, [{ formula: "1d8", type: "poison", persistent: false }]);
   assert.deepEqual(a.noReduce, ["sickened"]);
   const c = parseAffliction(CENTIPEDE, { traits: ["poison"] });
-  assert.equal(c.onset, null); assert.deepEqual(c.max, { value: 6, unit: "rounds" }); assert.deepEqual(c.stages[0].duration, { value: 1, unit: "rounds" });
-  assert.deepEqual(c.stages[1].conditions, [{ slug: "off-guard", value: null }]); assert.deepEqual(c.stages[1].damage.length, 1);
+  assert.equal(c.onset, null);
+  assert.deepEqual(c.max, { value: 6, unit: "rounds" });
+  assert.deepEqual(c.stages[0].duration, { value: 1, unit: "rounds" });
+  assert.deepEqual(c.stages[1].conditions, [{ slug: "off-guard", value: null }]);
+  assert.deepEqual(c.stages[1].damage.length, 1);
   const p = parseAffliction(PLAGUE, { traits: ["disease"] });
-  assert.deepEqual(p.stages[0].duration, { value: "1d4", unit: "hours" }); assert.equal(p.stages[0].text, "carrier with no ill effect");
-  assert.equal(p.stages[4].dead, true); assert.equal(p.stages[4].duration, null); assert.deepEqual(p.noReduce, ["sickened", "unconscious"]);
-  assert.equal(parseAffliction("<p>Frightened 1</p>"), null, "no stages: not an affliction"); assert.equal(parseAffliction("<p><strong>Stage 2</strong> x</p>"), null);
-  assert.equal(isAfflictionItem(["poison"], c), true); assert.equal(isAfflictionItem([], c), true); assert.equal(isAfflictionItem(["poison"], null), false);
+  assert.deepEqual(p.stages[0].duration, { value: "1d4", unit: "hours" });
+  assert.equal(p.stages[0].text, "carrier with no ill effect");
+  assert.equal(p.stages[4].dead, true);
+  assert.equal(p.stages[4].duration, null);
+  assert.deepEqual(p.noReduce, ["sickened", "unconscious"]);
+  assert.equal(parseAffliction("<p>Frightened 1</p>"), null, "no stages: not an affliction");
+  assert.equal(parseAffliction("<p><strong>Stage 2</strong> x</p>"), null);
+  assert.equal(isAfflictionItem(["poison"], c), true);
+  assert.equal(isAfflictionItem([], c), true);
+  assert.equal(isAfflictionItem(["poison"], null), false);
   assert.equal(parseAffliction(CENTIPEDE, { traits: ["virulent"] }).virulent, true);
 });
 t("afflictions: stages by the rules", () => {
-  assert.equal(initialStage(1, 3), 1); assert.equal(initialStage(0, 3), 2); assert.equal(initialStage(0, 1), 1); assert.equal(initialStage(2, 3), 0); assert.equal(initialStage(null, 3), 0);
-  assert.equal(exposeAgain(1, 1, { maxStage: 3 }), 2); assert.equal(exposeAgain(2, 0, { maxStage: 3 }), 3); assert.equal(exposeAgain(1, 2, { maxStage: 3 }), 1);
-  assert.equal(exposeAgain(1, 0, { maxStage: 3, poison: false }), 1, "a disease doesn't stack"); assert.equal(exposeAgain(0, 1, { maxStage: 3 }), 0, "in its onset: nothing");
+  assert.equal(initialStage(1, 3), 1);
+  assert.equal(initialStage(0, 3), 2);
+  assert.equal(initialStage(0, 1), 1);
+  assert.equal(initialStage(2, 3), 0);
+  assert.equal(initialStage(null, 3), 0);
+  assert.equal(exposeAgain(1, 1, { maxStage: 3 }), 2);
+  assert.equal(exposeAgain(2, 0, { maxStage: 3 }), 3);
+  assert.equal(exposeAgain(1, 2, { maxStage: 3 }), 1);
+  assert.equal(exposeAgain(1, 0, { maxStage: 3, poison: false }), 1, "a disease doesn't stack");
+  assert.equal(exposeAgain(0, 1, { maxStage: 3 }), 0, "in its onset: nothing");
   const m = { maxStage: 3 };
   assert.deepEqual(stageAfterSave(2, 3, m), { stage: 0, passes: 0, ended: true, same: false });
   assert.deepEqual(stageAfterSave(2, 2, m), { stage: 1, passes: 0, ended: false, same: false });
@@ -550,92 +1162,186 @@ t("afflictions: stages by the rules", () => {
   assert.deepEqual(stageAfterSave(2, 1, { ...v, passes: 1 }).passes, 0, "a failure breaks the run");
 });
 t("afflictions: words and the clock", () => {
-  const c = parseAffliction(CENTIPEDE, { traits: ["poison"] }), p = parseAffliction(PLAGUE, { traits: ["disease"] });
-  assert.equal(stageWords(2, c), "stage 2 of 3: 1d4 poison damage and Off-Guard (1 round)"); assert.equal(stageWords(0, c), "in its onset");
+  const c = parseAffliction(CENTIPEDE, { traits: ["poison"] }),
+    p = parseAffliction(PLAGUE, { traits: ["disease"] });
+  assert.equal(stageWords(2, c), "stage 2 of 3: 1d4 poison damage and Off-Guard (1 round)");
+  assert.equal(stageWords(0, c), "in its onset");
   p.stages[0].rolled = { value: 3, unit: "hours" };
   assert.equal(stageWords(1, p), "stage 1 of 5: carrier with no ill effect (3 hours)");
-  assert.equal(afflictWords({ kind: "start", name: "Ezren", source: "Giant Centipede Venom", to: 1, aff: c }), "Ezren is afflicted by Giant Centipede Venom: stage 1 of 3: 1d4 poison damage (1 round).");
-  assert.equal(afflictWords({ kind: "start", name: "Ezren", source: "Arsenic", to: 0, aff: { onset: { value: 10, unit: "minutes" } }, onsetStage: 2 }), "Ezren is afflicted by Arsenic: onset 10 minutes, then stage 2.");
-  assert.equal(afflictWords({ kind: "save", name: "Goblin", source: "Giant Centipede Venom", from: 1, to: 2, degree: 1, aff: c }), "Goblin failed the save against Giant Centipede Venom: up to stage 2 of 3: 1d4 poison damage and Off-Guard (1 round).");
-  assert.equal(afflictWords({ kind: "save", name: "Goblin", source: "X", from: 1, to: 0, ended: true, degree: 2, aff: c }), "Goblin succeeded at the save against X: it ends.");
-  assert.equal(afflictWords({ kind: "save", name: "G", source: "X", from: 2, to: 2, degree: 2, passes: 1, aff: c }), "G succeeded at the save against X: stays at stage 2 of 3: 1d4 poison damage and Off-Guard (1 round) (virulent: one more success in a row lowers it).");
-  assert.equal(afflictWords({ kind: "due", name: "Ezren", source: "X", from: 2, aff: c, stat: "Fortitude" }), "X: Ezren's save (Fortitude) for the end of stage 2 of 3.");
-  assert.equal(afflictWords({ kind: "max", name: "Ezren", source: "X", aff: c }), "X ran its maximum duration (6 rounds): Ezren is no longer afflicted.");
-  assert.equal(nextDue({ ...c, stage: 2 }, 100), 106); assert.equal(nextDue({ ...c, stage: 0, onsetSeconds: 600 }, 100), 700); assert.equal(nextDue({ ...c, stage: 0, onsetSeconds: null }, 100), null);
-  assert.equal(nextDue({ ...p, stage: 5 }, 0), null, "the last stage (dead) has no length"); assert.equal(nextDue({ ...p, stage: 1 }, 0), 10800);
+  assert.equal(
+    afflictWords({ kind: "start", name: "Ezren", source: "Giant Centipede Venom", to: 1, aff: c }),
+    "Ezren is afflicted by Giant Centipede Venom: stage 1 of 3: 1d4 poison damage (1 round)."
+  );
+  assert.equal(
+    afflictWords({ kind: "start", name: "Ezren", source: "Arsenic", to: 0, aff: { onset: { value: 10, unit: "minutes" } }, onsetStage: 2 }),
+    "Ezren is afflicted by Arsenic: onset 10 minutes, then stage 2."
+  );
+  assert.equal(
+    afflictWords({ kind: "save", name: "Goblin", source: "Giant Centipede Venom", from: 1, to: 2, degree: 1, aff: c }),
+    "Goblin failed the save against Giant Centipede Venom: up to stage 2 of 3: 1d4 poison damage and Off-Guard (1 round)."
+  );
+  assert.equal(
+    afflictWords({ kind: "save", name: "Goblin", source: "X", from: 1, to: 0, ended: true, degree: 2, aff: c }),
+    "Goblin succeeded at the save against X: it ends."
+  );
+  assert.equal(
+    afflictWords({ kind: "save", name: "G", source: "X", from: 2, to: 2, degree: 2, passes: 1, aff: c }),
+    "G succeeded at the save against X: stays at stage 2 of 3: 1d4 poison damage and Off-Guard (1 round) (virulent: one more success in a row lowers it)."
+  );
+  assert.equal(
+    afflictWords({ kind: "due", name: "Ezren", source: "X", from: 2, aff: c, stat: "Fortitude" }),
+    "X: Ezren's save (Fortitude) for the end of stage 2 of 3."
+  );
+  assert.equal(
+    afflictWords({ kind: "max", name: "Ezren", source: "X", aff: c }),
+    "X ran its maximum duration (6 rounds): Ezren is no longer afflicted."
+  );
+  assert.equal(nextDue({ ...c, stage: 2 }, 100), 106);
+  assert.equal(nextDue({ ...c, stage: 0, onsetSeconds: 600 }, 100), 700);
+  assert.equal(nextDue({ ...c, stage: 0, onsetSeconds: null }, 100), null);
+  assert.equal(nextDue({ ...p, stage: 5 }, 0), null, "the last stage (dead) has no length");
+  assert.equal(nextDue({ ...p, stage: 1 }, 0), 10800);
 });
 t("afflictions: review fixes (test build 2)", () => {
-  assert.deepEqual(stageDamage("2d6 fire and 1d6 poison damage"), [{ formula: "2d6", type: "fire", persistent: false }, { formula: "1d6", type: "poison", persistent: false }], "mixed types: each read");
+  assert.deepEqual(
+    stageDamage("2d6 fire and 1d6 poison damage"),
+    [
+      { formula: "2d6", type: "fire", persistent: false },
+      { formula: "1d6", type: "poison", persistent: false },
+    ],
+    "mixed types: each read"
+  );
   assert.deepEqual(stageDamage("the damage doubles, no damage"), [], "words that aren't types");
   const p = parseAffliction(PLAGUE, { traits: ["disease"] });
   assert.match(stageWords(5, p), /death is the GM's call/, "a stage that kills says it is the GM's call");
-  assert.equal(afflictWords({ kind: "exposed", name: "Ezren", source: "Giant Centipede Venom", stat: "Fortitude" }), "Ezren is hit by Giant Centipede Venom: a Fortitude save against it.");
-  const f = saveFacts({ type: "saving-throw", dc: { value: 17 }, statistic: "fortitude", outcome: "failure", options: ["acm:expose:abc123"] });
-  assert.deepEqual(f.expose, { card: "abc123" }); assert.equal(f.afflict, undefined);
+  assert.equal(
+    afflictWords({ kind: "exposed", name: "Ezren", source: "Giant Centipede Venom", stat: "Fortitude" }),
+    "Ezren is hit by Giant Centipede Venom: a Fortitude save against it."
+  );
+  const f = saveFacts({
+    type: "saving-throw",
+    dc: { value: 17 },
+    statistic: "fortitude",
+    outcome: "failure",
+    options: ["acm:expose:abc123"],
+  });
+  assert.deepEqual(f.expose, { card: "abc123" });
+  assert.equal(f.afflict, undefined);
 });
 t("turns: frightened at the end of a turn", () => {
-  assert.equal(frightenedDrop({ value: 2 }), 1); assert.equal(frightenedDrop({ value: 1 }), 0);
+  assert.equal(frightenedDrop({ value: 2 }), 1);
+  assert.equal(frightenedDrop({ value: 1 }), 0);
   assert.equal(frightenedDrop({ value: 3, double: true }), 1, "Dwarven Doughtiness: 2 a turn");
   assert.equal(frightenedDrop({ value: 1, double: true }), 0);
-  assert.equal(frightenedDrop({ value: 2, min: 1 }), 1); assert.equal(frightenedDrop({ value: 1, min: 1 }), null, "never below Minimum Frightened");
+  assert.equal(frightenedDrop({ value: 2, min: 1 }), 1);
+  assert.equal(frightenedDrop({ value: 1, min: 1 }), null, "never below Minimum Frightened");
   assert.equal(frightenedDrop({ value: 3, min: 2, double: true }), 2);
   assert.equal(frightenedDrop({ value: 2, locked: true }), null, "granted by an effect: left alone");
-  assert.equal(frightenedDrop({ value: 0 }), null); assert.equal(frightenedDrop({}), null);
+  assert.equal(frightenedDrop({ value: 0 }), null);
+  assert.equal(frightenedDrop({}), null);
 });
 t("turns: stunned at the start of a turn", () => {
-  assert.deepEqual(stunPlan({ stunned: 1 }), { lose: 1, left: 0 }); assert.deepEqual(stunPlan({ stunned: 2 }), { lose: 2, left: 0 });
+  assert.deepEqual(stunPlan({ stunned: 1 }), { lose: 1, left: 0 });
+  assert.deepEqual(stunPlan({ stunned: 2 }), { lose: 2, left: 0 });
   assert.deepEqual(stunPlan({ stunned: 5 }), { lose: 3, left: 2 }, "at most what it regains");
-  assert.deepEqual(stunPlan({ stunned: 5, quickened: true }), { lose: 4, left: 1 }); assert.deepEqual(stunPlan({ stunned: 3, minion: true }), { lose: 2, left: 1 });
-  assert.equal(stunPlan({ stunned: null }), null, "a stunned with a duration is left to it"); assert.equal(stunPlan({ stunned: 0 }), null);
-  const f = stunFlag("c1", 3, 2); assert.deepEqual(f, { combat: "c1", round: 3, reducedBy: 2 });
-  assert.equal(stunReduced(f, "c1", 3), 2); assert.equal(stunReduced(f, "c1", 4), 0); assert.equal(stunReduced(f, "c2", 3), 0); assert.equal(stunReduced(null, "c1", 3), 0);
+  assert.deepEqual(stunPlan({ stunned: 5, quickened: true }), { lose: 4, left: 1 });
+  assert.deepEqual(stunPlan({ stunned: 3, minion: true }), { lose: 2, left: 1 });
+  assert.equal(stunPlan({ stunned: null }), null, "a stunned with a duration is left to it");
+  assert.equal(stunPlan({ stunned: 0 }), null);
+  const f = stunFlag("c1", 3, 2);
+  assert.deepEqual(f, { combat: "c1", round: 3, reducedBy: 2 });
+  assert.equal(stunReduced(f, "c1", 3), 2);
+  assert.equal(stunReduced(f, "c1", 4), 0);
+  assert.equal(stunReduced(f, "c2", 3), 0);
+  assert.equal(stunReduced(null, "c1", 3), 0);
   assert.equal(stunWords("Goblin", { lose: 2, left: 0 }), "Goblin is stunned: loses 2 actions this turn, and is no longer stunned.");
   assert.equal(stunWords("Goblin", { lose: 3, left: 2 }), "Goblin is stunned: loses 3 actions this turn (stunned 5 → 2).");
   assert.equal(stunWords("Ezren", { lose: 1, left: 1 }), "Ezren is stunned: loses 1 action this turn (stunned 2 → 1).");
 });
 t("turns: persistent damage and healing cards", () => {
   const pd = [{ instances: [{ persistent: true, options: { evaluatePersistent: true } }] }];
-  assert.equal(isPersistentDamage(pd, "Actor.a.Item.b"), true); assert.equal(isPersistentDamage(pd, "Scene.s.Token.t.Actor.a.Item.b"), true);
-  assert.equal(isPersistentDamage([{ instances: [{ persistent: true, options: {} }] }], "Actor.a.Item.b"), false, "a Strike's persistent part, not yet rolled to apply");
-  assert.equal(isPersistentDamage(pd, "Actor.a"), false); assert.equal(isPersistentDamage([], "Actor.a.Item.b"), false); assert.equal(isPersistentDamage(null, null), false);
+  assert.equal(isPersistentDamage(pd, "Actor.a.Item.b"), true);
+  assert.equal(isPersistentDamage(pd, "Scene.s.Token.t.Actor.a.Item.b"), true);
+  assert.equal(
+    isPersistentDamage([{ instances: [{ persistent: true, options: {} }] }], "Actor.a.Item.b"),
+    false,
+    "a Strike's persistent part, not yet rolled to apply"
+  );
+  assert.equal(isPersistentDamage(pd, "Actor.a"), false);
+  assert.equal(isPersistentDamage([], "Actor.a.Item.b"), false);
+  assert.equal(isPersistentDamage(null, null), false);
   const heal = [{ kinds: new Set(["healing"]) }];
   assert.equal(isPersistentHealing(heal, "<p>Fast Healing: received 5</p>", ["Fast Healing: received"]), true);
-  assert.equal(isPersistentHealing(heal, "Heal", ["Fast Healing: received"]), false); assert.equal(isPersistentHealing([{ kinds: new Set(["damage"]) }], "Fast Healing: received", ["Fast Healing: received"]), false);
+  assert.equal(isPersistentHealing(heal, "Heal", ["Fast Healing: received"]), false);
+  assert.equal(isPersistentHealing([{ kinds: new Set(["damage"]) }], "Fast Healing: received", ["Fast Healing: received"]), false);
 });
 t("turns: the Workbench settings taken over", () => {
-  assert.deepEqual(WORKBENCH_PARTS.turns.world, ["autoReduceStunned", "applyPersistentDamage", "applyPersistentDamageRecoveryRoll", "applyPersistentHealing"]);
+  assert.deepEqual(WORKBENCH_PARTS.turns.world, [
+    "autoReduceStunned",
+    "applyPersistentDamage",
+    "applyPersistentDamageRecoveryRoll",
+    "applyPersistentHealing",
+  ]);
   assert.deepEqual(WORKBENCH_PARTS.turns.client, ["decreaseFrightenedConditionEachTurn"]);
-  assert.equal(offValue(true), false); assert.equal(isOn(true), true); assert.equal(isOn(false), false);
-  assert.equal(isOn("no"), false); assert.equal(isOn("none"), false); assert.equal(isOn("noForCharacters"), false); assert.equal(isOn("addForCharacters"), true); assert.equal(isOn(undefined), false);
+  assert.equal(offValue(true), false);
+  assert.equal(isOn(true), true);
+  assert.equal(isOn(false), false);
+  assert.equal(isOn("no"), false);
+  assert.equal(isOn("none"), false);
+  assert.equal(isOn("noForCharacters"), false);
+  assert.equal(isOn("addForCharacters"), true);
+  assert.equal(isOn(undefined), false);
 });
 t("dying: who goes dying, and what a hit says", () => {
-  assert.equal(D.goesDying("character"), true); assert.equal(D.goesDying("familiar"), true); assert.equal(D.goesDying("npc"), false);
+  assert.equal(D.goesDying("character"), true);
+  assert.equal(D.goesDying("familiar"), true);
+  assert.equal(D.goesDying("npc"), false);
   /* 0.9.0 (cm-7): a creature the GM marked gets the dying rules; any other dies, or is knocked out by nonlethal damage */
-  assert.equal(D.goesDying("npc", { marked: true }), true); assert.equal(D.goesDying("npc", { marked: false }), false);
-  assert.equal(D.enemyAtZero({}), "dies"); assert.equal(D.enemyAtZero({ undead: true }), "destroyed"); assert.equal(D.enemyAtZero({ construct: true }), "destroyed");
-  assert.equal(D.enemyAtZero({ nonlethal: true }), "ko"); assert.equal(D.enemyAtZero({ nonlethal: true, unconscious: true }), null);
-  assert.equal(D.enemyAtZero({ dead: true }), null); assert.equal(D.enemyAtZero({ unconscious: true }), "dies");   /* knocked out, then a lethal blow */
+  assert.equal(D.goesDying("npc", { marked: true }), true);
+  assert.equal(D.goesDying("npc", { marked: false }), false);
+  assert.equal(D.enemyAtZero({}), "dies");
+  assert.equal(D.enemyAtZero({ undead: true }), "destroyed");
+  assert.equal(D.enemyAtZero({ construct: true }), "destroyed");
+  assert.equal(D.enemyAtZero({ nonlethal: true }), "ko");
+  assert.equal(D.enemyAtZero({ nonlethal: true, unconscious: true }), null);
+  assert.equal(D.enemyAtZero({ dead: true }), null);
+  assert.equal(D.enemyAtZero({ unconscious: true }), "dies"); /* knocked out, then a lethal blow */
   assert.equal(D.enemyAtZero({ nonlethal: true, undead: true }), "ko");
   assert.equal(D.dyingWords({ kind: "enemy", name: "Goblin", how: "dies" }), "Goblin is reduced to 0 HP and dies.");
   assert.equal(D.dyingWords({ kind: "enemy", name: "Zombie", how: "destroyed" }), "Zombie is reduced to 0 HP and is destroyed.");
-  assert.equal(D.dyingWords({ kind: "enemy", name: "Zombie", how: "destroyed", instant: "PF2e's instant death" }), "Zombie is reduced to 0 HP and is destroyed.");
-  assert.match(D.dyingWords({ kind: "enemy", name: "Goblin", how: "ko" }), /^Goblin is knocked out by nonlethal damage: unconscious at 0 HP, not dying\. Goblin comes to at 1 HP after 10 minutes or more/);
+  assert.equal(
+    D.dyingWords({ kind: "enemy", name: "Zombie", how: "destroyed", instant: "PF2e's instant death" }),
+    "Zombie is reduced to 0 HP and is destroyed."
+  );
+  assert.match(
+    D.dyingWords({ kind: "enemy", name: "Goblin", how: "ko" }),
+    /^Goblin is knocked out by nonlethal damage: unconscious at 0 HP, not dying\. Goblin comes to at 1 HP after 10 minutes or more/
+  );
   assert.equal(D.dyingWords({ kind: "woke", name: "Bo" }), "Bo takes damage and wakes up: no longer unconscious.");
   assert.equal(D.dyingWords({ kind: "woke", name: "Bo", healed: true }), "Bo is healed and wakes up: no longer unconscious.");
   assert.deepEqual(D.hitFacts(["check:outcome:critical-success", "item:trait:agile"]), { crit: true, nonlethal: false });
   assert.deepEqual(D.hitFacts(["check:outcome:critical-failure"]), { crit: true, nonlethal: false }, "its own critical failure");
-  assert.deepEqual(D.hitFacts(["item:trait:nonlethal"]), { crit: false, nonlethal: true }); assert.deepEqual(D.hitFacts(["nonlethal"]), { crit: false, nonlethal: true });
+  assert.deepEqual(D.hitFacts(["item:trait:nonlethal"]), { crit: false, nonlethal: true });
+  assert.deepEqual(D.hitFacts(["nonlethal"]), { crit: false, nonlethal: true });
   assert.deepEqual(D.hitFacts(null), { crit: false, nonlethal: false });
   assert.equal(D.hpChange({ updates: [{ path: "system.attributes.hp.value", value: 7 }] }), 7);
-  assert.equal(D.hpChange({ updates: [{ path: "system.attributes.hp.temp", value: 3 }] }), null); assert.equal(D.hpChange(null), null);
+  assert.equal(D.hpChange({ updates: [{ path: "system.attributes.hp.temp", value: 3 }] }), null);
+  assert.equal(D.hpChange(null), null);
 });
 t("dying: a damage card's words", () => {
-  const lines = { none: ["<actor>{actor}</actor> takes no damage.", "<actor>{actor}</actor> is unscathed, their shield completely absorbing {absorbedDamage} damage.", "<actor>{actor}</actor> starts taking {persistentDamages}."], instant: ["The death effect immediately kills them.", "The massive damage immediately kills them."] };
+  const lines = {
+    none: [
+      "<actor>{actor}</actor> takes no damage.",
+      "<actor>{actor}</actor> is unscathed, their shield completely absorbing {absorbedDamage} damage.",
+      "<actor>{actor}</actor> starts taking {persistentDamages}.",
+    ],
+    instant: ["The death effect immediately kills them.", "The massive damage immediately kills them."],
+  };
   assert.equal(D.damageWords('<p><span class="target-name">Bo</span> takes 0 damage.</p>', lines), "hit");
-  assert.equal(D.damageWords('<p><span>Bo</span> takes no damage.</p>', lines), "none");
-  assert.equal(D.damageWords('<p>Bo is unscathed, their shield completely absorbing 5 damage.</p>', lines), "none");
-  assert.equal(D.damageWords('<p>Bo starts taking 1d6 persistent fire damage.</p>', lines), "none");
-  assert.equal(D.damageWords('<p>Bo takes 30 damage. The massive damage immediately kills them.</p>', lines), "instant");
+  assert.equal(D.damageWords("<p><span>Bo</span> takes no damage.</p>", lines), "none");
+  assert.equal(D.damageWords("<p>Bo is unscathed, their shield completely absorbing 5 damage.</p>", lines), "none");
+  assert.equal(D.damageWords("<p>Bo starts taking 1d6 persistent fire damage.</p>", lines), "none");
+  assert.equal(D.damageWords("<p>Bo takes 30 damage. The massive damage immediately kills them.</p>", lines), "instant");
   /* code review CM-5 (0.13.4): a line with only short fixed parts matches nothing (it matched every card before) */
   assert.equal(D.damageWords("Goblin takes 5 damage.", { instant: ["{a} {b}"], none: [] }), "hit");
   assert.equal(D.damageWords("Goblin takes 5 damage.", { none: ["{name}: 0"] }), "hit");
@@ -643,7 +1349,8 @@ t("dying: a damage card's words", () => {
 t("guard: card data a player's page may not write (CMS-1)", () => {
   assert.deepEqual(forgedKeys({ targets: [], dealt: 3, handled: true, ask: {} }), []);
   assert.deepEqual(forgedKeys({ targets: [], buff: { rows: [] }, "-=lowering": null }), ["buff", "lowering"]);
-  assert.deepEqual(forgedKeys(null), []); assert.deepEqual(forgedKeys("x"), []);
+  assert.deepEqual(forgedKeys(null), []);
+  assert.deepEqual(forgedKeys("x"), []);
   assert.ok(PLAYER_KEYS.includes("ask") && !PLAYER_KEYS.includes("trigger"));
   /* 0.13.5: the old per-feature request keys are gone (one request, `ask`) */
   for (const k of ["counterAsk", "reliefPick", "helpAsk", "spellEndAsk", "lowerPick"]) assert.deepEqual(forgedKeys({ [k]: {} }), [k]);
@@ -652,7 +1359,8 @@ t("guard: creature flags and the record of what a GM wrote (CMS-1's gap, 0.13.5)
   assert.deepEqual(forgedActorKeys({ lastReduce: {}, suppressed: [], running: [] }), ["lastReduce", "suppressed"]);
   assert.deepEqual(forgedActorKeys({ "-=lastFirstAid": null }), ["lastFirstAid"]);
   assert.deepEqual(forgedActorKeys(null), []);
-  for (const k of ["lastAfter", "lastReduce", "lastFirstAid", "lastRecovery", "lastManeuver", "lastSpellSave", "lastStrike", "suppressed"]) assert.ok(ACTOR_KEYS.includes(k), k);
+  for (const k of ["lastAfter", "lastReduce", "lastFirstAid", "lastRecovery", "lastManeuver", "lastSpellSave", "lastStrike", "suppressed"])
+    assert.ok(ACTOR_KEYS.includes(k), k);
   /* canonical: key order never changes the text; undefined is left out */
   assert.equal(canonical({ b: 1, a: { d: [1, { y: 2, x: 1 }], c: null } }), canonical({ a: { c: null, d: [1, { x: 1, y: 2 }] }, b: 1 }));
   assert.equal(canonical({ a: undefined, b: 2 }), '{"b":2}');
@@ -666,7 +1374,8 @@ t("guard: creature flags and the record of what a GM wrote (CMS-1's gap, 0.13.5)
   assert.deepEqual(judge({ buff: {} }, "f2", "f1"), { verdict: "strip", keys: ["buff"] });
   assert.deepEqual(judge({ buff: {} }, "f2", undefined), { verdict: "strip", keys: ["buff"] });
   /* the plain-JavaScript SHA-256 against Node's, and the fingerprint (same data in any key order, same answer) */
-  for (const t of ["", "abc", "a".repeat(1000), "héllo ✓ " + "x".repeat(63), "y".repeat(55), "y".repeat(56), "y".repeat(64)]) assert.equal(sha256(t), createHash("sha256").update(t).digest("hex"), `length ${t.length}`);
+  for (const t of ["", "abc", "a".repeat(1000), "héllo ✓ " + "x".repeat(63), "y".repeat(55), "y".repeat(56), "y".repeat(64)])
+    assert.equal(sha256(t), createHash("sha256").update(t).digest("hex"), `length ${t.length}`);
   assert.equal(fingerprint({ b: [1], a: { y: 1, x: 2 } }), fingerprint({ a: { x: 2, y: 1 }, b: [1] }));
   assert.notEqual(fingerprint({ a: 1 }), fingerprint({ a: 2 }));
   assert.equal(fingerprint({ a: 1 }).length, 24);
@@ -674,18 +1383,30 @@ t("guard: creature flags and the record of what a GM wrote (CMS-1's gap, 0.13.5)
 });
 t("outside names: one list, each with its feature (CM-4, 0.13.5)", () => {
   assert.ok(OUTSIDE.length >= 15);
-  for (const e of OUTSIDE) { assert.ok(["uuid", "slug", "roll", "api", "source"].includes(e.kind), e.id); assert.ok(e.id && e.feature && e.what, e.id); }
+  for (const e of OUTSIDE) {
+    assert.ok(["uuid", "slug", "roll", "api", "source"].includes(e.kind), e.id);
+    assert.ok(e.id && e.feature && e.what, e.id);
+  }
   assert.equal(new Set(OUTSIDE.map(e => e.id)).size, OUTSIDE.length);
   assert.ok(OUTSIDE.some(e => e.kind === "source" && e.id === "finePowder"));
   assert.ok(OUTSIDE.some(e => e.kind === "uuid" && e.choiceSet));
-  assert.ok(OUTSIDE.filter(e => e.kind === "uuid").every(e => /^Compendium\.pf2e\.[\w-]+\.Item\.\w{16}$/.test(e.id)), "every uuid well formed");
+  assert.ok(
+    OUTSIDE.filter(e => e.kind === "uuid").every(e => /^Compendium\.pf2e\.[\w-]+\.Item\.\w{16}$/.test(e.id)),
+    "every uuid well formed"
+  );
   assert.deepEqual(outsideWords([{ id: "x", feature: "f", what: "w" }]), ["w (x), for f"]);
 });
 t("common constants and words (CM-8, 0.13.5)", () => {
-  assert.equal(COMMON.num("two"), 2); assert.equal(COMMON.num("Two"), 2); assert.equal(COMMON.num("12"), 12); assert.equal(COMMON.num("many"), null);
-  assert.equal(COMMON.cap("frightened"), "Frightened"); assert.equal(COMMON.capSlug("off-guard"), "Off guard"); assert.equal(COMMON.cap(null), "");
+  assert.equal(COMMON.num("two"), 2);
+  assert.equal(COMMON.num("Two"), 2);
+  assert.equal(COMMON.num("12"), 12);
+  assert.equal(COMMON.num("many"), null);
+  assert.equal(COMMON.cap("frightened"), "Frightened");
+  assert.equal(COMMON.capSlug("off-guard"), "Off guard");
+  assert.equal(COMMON.cap(null), "");
   for (const s of ["doomed", "wounded", "frightened"]) assert.ok(COMMON.VALUED.has(s), s);
-  assert.equal(COMMON.REROLL_WITHIN, 300000); assert.ok(COMMON.MAGIC.has("occult"));
+  assert.equal(COMMON.REROLL_WITHIN, 300000);
+  assert.ok(COMMON.MAGIC.has("occult"));
 });
 t("dying: knocked out, hurt, recovery", () => {
   assert.deepEqual(D.knockOut({}), { dying: 1, dead: false, unconscious: false });
@@ -693,9 +1414,12 @@ t("dying: knocked out, hurt, recovery", () => {
   assert.deepEqual(D.knockOut({ crit: true, wounded: 2 }), { dying: 4, dead: true, unconscious: false });
   assert.deepEqual(D.knockOut({ wounded: 1, max: 2 }), { dying: 2, dead: true, unconscious: false }, "doomed 2");
   assert.deepEqual(D.knockOut({ nonlethal: true, crit: true, wounded: 3 }), { dying: 0, dead: false, unconscious: true });
-  assert.deepEqual(D.hurtWhileDying({ dying: 1 }), { dying: 2, dead: false }); assert.deepEqual(D.hurtWhileDying({ dying: 2, crit: true }), { dying: 4, dead: true });
+  assert.deepEqual(D.hurtWhileDying({ dying: 1 }), { dying: 2, dead: false });
+  assert.deepEqual(D.hurtWhileDying({ dying: 2, crit: true }), { dying: 4, dead: true });
   assert.deepEqual(D.hurtWhileDying({ dying: 2, max: 3 }), { dying: 3, dead: true });
-  assert.equal(D.recoveryStep("criticalSuccess"), -2); assert.equal(D.recoveryStep("failure"), 1); assert.equal(D.recoveryStep("x"), 0);
+  assert.equal(D.recoveryStep("criticalSuccess"), -2);
+  assert.equal(D.recoveryStep("failure"), 1);
+  assert.equal(D.recoveryStep("x"), 0);
   assert.deepEqual(D.afterRecovery({ dying: 1, outcome: "success" }), { dying: 0, dead: false, stable: true });
   assert.deepEqual(D.afterRecovery({ dying: 3, outcome: "criticalSuccess" }), { dying: 1, dead: false, stable: false });
   assert.deepEqual(D.afterRecovery({ dying: 2, outcome: "criticalFailure" }), { dying: 4, dead: true, stable: false });
@@ -706,40 +1430,93 @@ t("dying: recovery cards", () => {
   assert.equal(D.isRecoveryCard({ pf2e: { context: { type: "flat-check", domains: ["dying-recovery-check", "flat-check"] } } }), true);
   assert.equal(D.isRecoveryCard({ pf2e: { modifierName: "persistent", context: { type: "flat-check", domains: ["flat-check"] } } }), false);
   assert.equal(D.isRecoveryCard(null), false);
-  assert.equal(D.dyingAtRoll(["self:condition:dying", "self:condition:dying:2"]), 2); assert.equal(D.dyingAtRoll([]), null);
+  assert.equal(D.dyingAtRoll(["self:condition:dying", "self:condition:dying:2"]), 2);
+  assert.equal(D.dyingAtRoll([]), null);
 });
 t("dying: feats", () => {
-  assert.equal(D.sparedWounded(["numb-to-death", "bounce-back"], []), "numb"); assert.equal(D.sparedWounded(["numb-to-death", "bounce-back"], ["numb-to-death-used"]), "bounce");
-  assert.equal(D.sparedWounded(["bounce-back"], ["bounce-back-used"]), null); assert.equal(D.sparedWounded([], []), null);
+  assert.equal(D.sparedWounded(["numb-to-death", "bounce-back"], []), "numb");
+  assert.equal(D.sparedWounded(["numb-to-death", "bounce-back"], ["numb-to-death-used"]), "bounce");
+  assert.equal(D.sparedWounded(["bounce-back"], ["bounce-back-used"]), null);
+  assert.equal(D.sparedWounded([], []), null);
   assert.deepEqual(D.ferocity(["orc-ferocity"], [], { level: 3 }), { hours: 24, temp: null, rampaging: false });
-  assert.deepEqual(D.ferocity(["orc-ferocity", "incredible-ferocity", "undying-ferocity"], [], { level: 5, temp: 2 }), { hours: 1, temp: 5, rampaging: false });
-  assert.equal(D.ferocity(["orc-ferocity"], ["orc-ferocity-used"]), null); assert.equal(D.ferocity([], []), null);
-  const e = D.usedEffect("x-used", "X (used)", "i.webp", 1); assert.equal(e.system.slug, "x-used"); assert.deepEqual(e.system.duration, { value: 1, unit: "hours", sustained: false, expiry: "turn-start" });
+  assert.deepEqual(D.ferocity(["orc-ferocity", "incredible-ferocity", "undying-ferocity"], [], { level: 5, temp: 2 }), {
+    hours: 1,
+    temp: 5,
+    rampaging: false,
+  });
+  assert.equal(D.ferocity(["orc-ferocity"], ["orc-ferocity-used"]), null);
+  assert.equal(D.ferocity([], []), null);
+  const e = D.usedEffect("x-used", "X (used)", "i.webp", 1);
+  assert.equal(e.system.slug, "x-used");
+  assert.deepEqual(e.system.duration, { value: 1, unit: "hours", sustained: false, expiry: "turn-start" });
 });
 t("dying: initiative and held items", () => {
-  assert.equal(D.initiativeBefore(15, [20, 10, 3]), 17.5); assert.equal(D.initiativeBefore(15, [10]), 16); assert.equal(D.initiativeBefore(15, [15, 12]), 16, "a tie isn't higher");
-  assert.deepEqual(D.heldItems([{ id: "a", held: true, type: "weapon", traits: [] }, { id: "b", held: true, type: "shield", traits: [] }, { id: "c", held: true, type: "weapon", traits: ["free-hand"] }, { id: "d", held: false, type: "weapon" }]), { drop: ["a"], stow: ["b", "c"] });
+  assert.equal(D.initiativeBefore(15, [20, 10, 3]), 17.5);
+  assert.equal(D.initiativeBefore(15, [10]), 16);
+  assert.equal(D.initiativeBefore(15, [15, 12]), 16, "a tie isn't higher");
+  assert.deepEqual(
+    D.heldItems([
+      { id: "a", held: true, type: "weapon", traits: [] },
+      { id: "b", held: true, type: "shield", traits: [] },
+      { id: "c", held: true, type: "weapon", traits: ["free-hand"] },
+      { id: "d", held: false, type: "weapon" },
+    ]),
+    { drop: ["a"], stow: ["b", "c"] }
+  );
 });
 t("dying: card words", () => {
   assert.equal(D.dyingWords({ kind: "knockout", name: "Bo", dying: 2, crit: true }), "Bo is knocked out: dying 2 (a critical).");
-  assert.equal(D.dyingWords({ kind: "knockout", name: "Bo", dying: 2, woundedFrom: 1, moved: "Goblin" }), "Bo is knocked out: dying 2, with wounded 1. Bo's initiative moves to just before Goblin.");
-  assert.equal(D.dyingWords({ kind: "knockout", name: "Bo", dying: 1, items: "Longsword", kept: "Wooden Shield", moved: true }), "Bo is knocked out: dying 1. Drops Longsword. Wooden Shield stays strapped on. Bo's initiative moves to just before the one that knocked Bo out.");
-  assert.equal(D.dyingWords({ kind: "dropped", name: "Bo", items: null, kept: "Buckler" }), "Bo falls unconscious. Buckler stays strapped on.");
-  assert.equal(D.dyingWords({ kind: "knockout", name: "Bo", nonlethal: true }), "Bo is knocked out by nonlethal damage: unconscious at 0 HP, not dying.");
+  assert.equal(
+    D.dyingWords({ kind: "knockout", name: "Bo", dying: 2, woundedFrom: 1, moved: "Goblin" }),
+    "Bo is knocked out: dying 2, with wounded 1. Bo's initiative moves to just before Goblin."
+  );
+  assert.equal(
+    D.dyingWords({ kind: "knockout", name: "Bo", dying: 1, items: "Longsword", kept: "Wooden Shield", moved: true }),
+    "Bo is knocked out: dying 1. Drops Longsword. Wooden Shield stays strapped on. Bo's initiative moves to just before the one that knocked Bo out."
+  );
+  assert.equal(
+    D.dyingWords({ kind: "dropped", name: "Bo", items: null, kept: "Buckler" }),
+    "Bo falls unconscious. Buckler stays strapped on."
+  );
+  assert.equal(
+    D.dyingWords({ kind: "knockout", name: "Bo", nonlethal: true }),
+    "Bo is knocked out by nonlethal damage: unconscious at 0 HP, not dying."
+  );
   assert.equal(D.dyingWords({ kind: "knockout", name: "Bo", dying: 4, dead: true }), "Bo is knocked out and dies: dying 4 is the limit.");
   assert.equal(D.dyingWords({ kind: "hurt", name: "Bo", from: 1, dying: 2 }), "Bo takes damage while dying: dying 1 → 2.");
-  assert.equal(D.dyingWords({ kind: "recovery", name: "Bo", outcome: "success", from: 1, stable: true, wounded: 1, woundedFrom: 0 }), "Bo's recovery check: success. No longer dying, still unconscious at 0 HP. Wounded 1.");
-  assert.equal(D.dyingWords({ kind: "recovery", name: "Bo", outcome: "failure", from: 1, dying: 2 }), "Bo's recovery check: failure. Dying 1 → 2.");
-  assert.equal(D.dyingWords({ kind: "healed", name: "Bo", hp: 6, from: 2, wounded: 1, woundedFrom: 1, spared: "numb" }), "Bo is back up at 6 HP: no longer dying. Numb to Death: no wounded (once a day).");
-  assert.equal(D.dyingWords({ kind: "turn", name: "Bo", dying: 2, dc: 12 }), "Bo is dying 2: a recovery check (DC 12) at the start of the turn.");
+  assert.equal(
+    D.dyingWords({ kind: "recovery", name: "Bo", outcome: "success", from: 1, stable: true, wounded: 1, woundedFrom: 0 }),
+    "Bo's recovery check: success. No longer dying, still unconscious at 0 HP. Wounded 1."
+  );
+  assert.equal(
+    D.dyingWords({ kind: "recovery", name: "Bo", outcome: "failure", from: 1, dying: 2 }),
+    "Bo's recovery check: failure. Dying 1 → 2."
+  );
+  assert.equal(
+    D.dyingWords({ kind: "healed", name: "Bo", hp: 6, from: 2, wounded: 1, woundedFrom: 1, spared: "numb" }),
+    "Bo is back up at 6 HP: no longer dying. Numb to Death: no wounded (once a day)."
+  );
+  assert.equal(
+    D.dyingWords({ kind: "turn", name: "Bo", dying: 2, dc: 12 }),
+    "Bo is dying 2: a recovery check (DC 12) at the start of the turn."
+  );
 });
 t("dying: the Workbench settings taken over", () => {
   assert.ok(WORKBENCH_PARTS.dying.world.includes("autoGainDyingAtZeroHP") && WORKBENCH_PARTS.dying.world.includes("enableAutomaticMove"));
   assert.ok(!WORKBENCH_PARTS.dying.world.includes("autoGainDyingIgnoresTargeting"));
   assert.deepEqual(WORKBENCH_PARTS.dying.client, ["handleDyingRecoveryRoll"]);
-  assert.equal(offValue("addWoundedLevelForCharacters", "autoGainDyingAtZeroHP"), "no"); assert.equal(offValue("reaching0HPCharactersOnly", "enableAutomaticMove"), "noAutomation");
-  assert.equal(offValue("all", "handleDyingRecoveryRollAllow"), "none"); assert.equal(offValue(true, "giveWoundedWhenDyingRemoved"), false);
-  for (const [k, v] of [["enableAutomaticMove", "reaching0HPCharactersOnly"], ["handleDyingRecoveryRollAllow", "all"], ["autoRemoveDyingAtGreaterThanZeroHP", "removeForCharacters"]]) { assert.equal(isOn(v), true); assert.equal(isOn(offValue(v, k)), false); }
+  assert.equal(offValue("addWoundedLevelForCharacters", "autoGainDyingAtZeroHP"), "no");
+  assert.equal(offValue("reaching0HPCharactersOnly", "enableAutomaticMove"), "noAutomation");
+  assert.equal(offValue("all", "handleDyingRecoveryRollAllow"), "none");
+  assert.equal(offValue(true, "giveWoundedWhenDyingRemoved"), false);
+  for (const [k, v] of [
+    ["enableAutomaticMove", "reaching0HPCharactersOnly"],
+    ["handleDyingRecoveryRollAllow", "all"],
+    ["autoRemoveDyingAtGreaterThanZeroHP", "removeForCharacters"],
+  ]) {
+    assert.equal(isOn(v), true);
+    assert.equal(isOn(offValue(v, k)), false);
+  }
 });
 /* 0.10.0: basic actions and fascinated */
 t("maneuver: which action a card is", () => {
@@ -748,24 +1525,45 @@ t("maneuver: which action a card is", () => {
   assert.equal(M.maneuverKind(card("skill-check", ["action:escape", "action:escape:acrobatics"])), "escape");
   assert.equal(M.maneuverKind(card("skill-check", ["action:demoralize"])), null);
   assert.equal(M.maneuverKind(card("damage-roll", ["action:trip"])), null);
-  assert.equal(M.maneuverKind({ flags: {} }), null); assert.equal(M.maneuverKind(null), null);
+  assert.equal(M.maneuverKind({ flags: {} }), null);
+  assert.equal(M.maneuverKind(null), null);
 });
 t("maneuver: results by the rules", () => {
   const R = M.maneuverResult;
-  assert.deepEqual(R("grapple", 3), { grip: "restrained" }); assert.deepEqual(R("grapple", 2), { grip: "grabbed" });
-  assert.deepEqual(R("grapple", 1), {}); assert.deepEqual(R("grapple", 1, { held: true }), { release: true });
-  assert.deepEqual(R("grapple", 0), { release: false, gmChoice: true }); assert.deepEqual(R("grapple", 0, { held: true }), { release: true, gmChoice: true });
-  assert.deepEqual(R("trip", 3), { targetProne: true, damage: "1d6[bludgeoning]" }); assert.deepEqual(R("trip", 2), { targetProne: true });
-  assert.deepEqual(R("trip", 1), {}); assert.deepEqual(R("trip", 0), { selfProne: true });
-  assert.deepEqual(R("shove", 3), {}); assert.deepEqual(R("shove", 0), { selfProne: true });
-  assert.deepEqual(R("disarm", 3), { drop: true }); assert.deepEqual(R("disarm", 2), { weakened: true }); assert.deepEqual(R("disarm", 1), {}); assert.deepEqual(R("disarm", 0), { selfOffGuard: true });
-  assert.deepEqual(R("feint", 3), { feint: "crit" }); assert.deepEqual(R("feint", 2), { feint: "next" }); assert.deepEqual(R("feint", 1), {}); assert.deepEqual(R("feint", 0), { feint: "self" });
-  assert.deepEqual(R("escape", 3), { free: true }); assert.deepEqual(R("escape", 2), { free: true }); assert.deepEqual(R("escape", 1), {}); assert.deepEqual(R("escape", 0), { noEscape: true });
-  assert.deepEqual(R("grapple", null), {}); assert.deepEqual(R("nothing", 3), {});
+  assert.deepEqual(R("grapple", 3), { grip: "restrained" });
+  assert.deepEqual(R("grapple", 2), { grip: "grabbed" });
+  assert.deepEqual(R("grapple", 1), {});
+  assert.deepEqual(R("grapple", 1, { held: true }), { release: true });
+  assert.deepEqual(R("grapple", 0), { release: false, gmChoice: true });
+  assert.deepEqual(R("grapple", 0, { held: true }), { release: true, gmChoice: true });
+  assert.deepEqual(R("trip", 3), { targetProne: true, damage: "1d6[bludgeoning]" });
+  assert.deepEqual(R("trip", 2), { targetProne: true });
+  assert.deepEqual(R("trip", 1), {});
+  assert.deepEqual(R("trip", 0), { selfProne: true });
+  assert.deepEqual(R("shove", 3), {});
+  assert.deepEqual(R("shove", 0), { selfProne: true });
+  assert.deepEqual(R("disarm", 3), { drop: true });
+  assert.deepEqual(R("disarm", 2), { weakened: true });
+  assert.deepEqual(R("disarm", 1), {});
+  assert.deepEqual(R("disarm", 0), { selfOffGuard: true });
+  assert.deepEqual(R("feint", 3), { feint: "crit" });
+  assert.deepEqual(R("feint", 2), { feint: "next" });
+  assert.deepEqual(R("feint", 1), {});
+  assert.deepEqual(R("feint", 0), { feint: "self" });
+  assert.deepEqual(R("escape", 3), { free: true });
+  assert.deepEqual(R("escape", 2), { free: true });
+  assert.deepEqual(R("escape", 1), {});
+  assert.deepEqual(R("escape", 0), { noEscape: true });
+  assert.deepEqual(R("grapple", null), {});
+  assert.deepEqual(R("nothing", 3), {});
 });
 t("maneuver: which turn ends a held-over effect", () => {
-  assert.deepEqual(M.endsOn("A", "end", { now: "A" }), { by: "A", when: "end", skip: 1 });   /* the end of your NEXT turn, made on your turn */
-  assert.deepEqual(M.endsOn("A", "end", { now: "A", current: true }), { by: "A", when: "end", skip: 0 });   /* your current turn */
+  assert.deepEqual(M.endsOn("A", "end", { now: "A" }), {
+    by: "A",
+    when: "end",
+    skip: 1,
+  }); /* the end of your NEXT turn, made on your turn */
+  assert.deepEqual(M.endsOn("A", "end", { now: "A", current: true }), { by: "A", when: "end", skip: 0 }); /* your current turn */
   assert.deepEqual(M.endsOn("A", "end", { now: "B" }), { by: "A", when: "end", skip: 0 });
   assert.deepEqual(M.endsOn("A", "start", { now: "A" }), { by: "A", when: "start", skip: 0 });
   const e = { by: "A", when: "end", skip: 1, combat: "c" };
@@ -777,17 +1575,29 @@ t("maneuver: which turn ends a held-over effect", () => {
   assert.equal(M.turnEdgeEnds(null, { tokenId: "A", when: "end" }), null);
 });
 t("fascinated ends on a hostile action against you or an ally", () => {
-  const cs = [{ id: "p1", alliance: "party", fascinated: true }, { id: "p2", alliance: "party", fascinated: true }, { id: "m1", alliance: "opposition", fascinated: true }, { id: "n1", alliance: null, fascinated: true }, { id: "p3", alliance: "party", fascinated: false }];
+  const cs = [
+    { id: "p1", alliance: "party", fascinated: true },
+    { id: "p2", alliance: "party", fascinated: true },
+    { id: "m1", alliance: "opposition", fascinated: true },
+    { id: "n1", alliance: null, fascinated: true },
+    { id: "p3", alliance: "party", fascinated: false },
+  ];
   assert.deepEqual(M.fascinationEnds({ by: "m1", against: [{ id: "p3", alliance: "party" }] }, cs), ["p1", "p2"]);
   assert.deepEqual(M.fascinationEnds({ by: "p1", against: [{ id: "m1", alliance: "opposition" }] }, cs), ["m1"]);
-  assert.deepEqual(M.fascinationEnds({ by: "p1", against: [{ id: "n1", alliance: null }] }, cs), ["n1"]);   /* a neutral: only itself */
-  assert.deepEqual(M.fascinationEnds({ by: "p1", against: [{ id: "p1", alliance: "party" }] }, cs), []);   /* never its own doing */
+  assert.deepEqual(M.fascinationEnds({ by: "p1", against: [{ id: "n1", alliance: null }] }, cs), ["n1"]); /* a neutral: only itself */
+  assert.deepEqual(M.fascinationEnds({ by: "p1", against: [{ id: "p1", alliance: "party" }] }, cs), []); /* never its own doing */
   assert.deepEqual(M.fascinationEnds({ by: null, against: [] }, cs), []);
-  assert.equal(M.hostileCheck(["action:trip"]), true); assert.equal(M.hostileCheck(["action:demoralize"]), true);
-  assert.equal(M.hostileCheck(["action:treat-wounds"]), false); assert.equal(M.hostileCheck(["action:escape"]), false);
+  assert.equal(M.hostileCheck(["action:trip"]), true);
+  assert.equal(M.hostileCheck(["action:demoralize"]), true);
+  assert.equal(M.hostileCheck(["action:treat-wounds"]), false);
+  assert.equal(M.hostileCheck(["action:escape"]), false);
 });
 t("maneuver words", () => {
-  const w = M.maneuverWords([{ state: "grip", name: "Goblin", by: "Hero", what: "grabbed" }, { state: "prone", name: "Orc", hidden: true }, { state: "choice", name: "Goblin", by: "Hero" }]);
+  const w = M.maneuverWords([
+    { state: "grip", name: "Goblin", by: "Hero", what: "grabbed" },
+    { state: "prone", name: "Orc", hidden: true },
+    { state: "choice", name: "Goblin", by: "Hero" },
+  ]);
   assert.equal(w[0], "Goblin is grabbed by Hero until the end of Hero's next turn, unless Hero moves or Goblin Escapes.");
   assert.equal(w.length, 3);
   assert.equal(M.maneuverWords([{ state: "prone", name: "Orc", hidden: true }], { gm: false }).length, 0);
@@ -795,16 +1605,24 @@ t("maneuver words", () => {
   assert.match(M.maneuverWords([{ state: "feint-self", name: "Goblin", by: "Hero" }])[0], /^Hero is off-guard to Goblin's melee attacks/);
 });
 
-
 /* 0.12.0 (cm-8): abilities that fire when their creature takes damage, read from the compendium's own texts (tools/test/fixtures/
    damage-triggers.json: 18 abilities exactly as PF2e 8.7.2 holds them, sha256 5b9b5431... checked against the live compendium) */
 const TFX = JSON.parse(readFileSync(new URL("./fixtures/damage-triggers.json", import.meta.url), "utf8"));
-const ab = (actor, item) => { const f = TFX.find(x => x.actor === actor && x.item === item); return T.readAbility({ html: f.html, actionType: f.actionType, names: [actor] }); };
-t("trigger fixtures: the live texts, untouched", () => { assert.equal(TFX.length, 18); });
+const ab = (actor, item) => {
+  const f = TFX.find(x => x.actor === actor && x.item === item);
+  return T.readAbility({ html: f.html, actionType: f.actionType, names: [actor] });
+};
+t("trigger fixtures: the live texts, untouched", () => {
+  assert.equal(TFX.length, 18);
+});
 t("Diseased Pustules: piercing or slashing, a basic Reflex splash on adjacent creatures, nothing left to the GM", () => {
   const r = ab("Festrog", "Diseased Pustules");
-  assert.deepEqual(r.trigger.types, ["piercing", "slashing"]); assert.equal(r.trigger.crit, false); assert.equal(r.gm, false);
-  assert.deepEqual(r.auto, [{ kind: "splash", reach: 5, damage: [{ formula: "1d4", type: "poison" }], save: { stat: "reflex", dc: 14 }, options: [] }]);
+  assert.deepEqual(r.trigger.types, ["piercing", "slashing"]);
+  assert.equal(r.trigger.crit, false);
+  assert.equal(r.gm, false);
+  assert.deepEqual(r.auto, [
+    { kind: "splash", reach: 5, damage: [{ formula: "1d4", type: "poison" }], save: { stat: "reflex", dc: 14 }, options: [] },
+  ]);
   /* a renamed token still reads as itself; another creature's subject never does */
   assert.ok(T.readAbility({ html: TFX[0].html, actionType: "passive", names: ["Festrog 2"] }));
   assert.equal(T.readAbility({ html: TFX[0].html, actionType: "passive", names: ["Ghoul"] }), null);
@@ -812,28 +1630,58 @@ t("Diseased Pustules: piercing or slashing, a basic Reflex splash on adjacent cr
 });
 t("Spewing Bile: the splash runs and the lost abilities are the GM's", () => {
   const r = ab("Penanggalan", "Spewing Bile");
-  assert.deepEqual(r.trigger.types, ["slashing"]); assert.equal(r.auto[0].save.stat, "fortitude"); assert.equal(r.auto[0].save.dc, 19); assert.equal(r.gm, true);
+  assert.deepEqual(r.trigger.types, ["slashing"]);
+  assert.equal(r.auto[0].save.stat, "fortitude");
+  assert.equal(r.auto[0].save.dc, 19);
+  assert.equal(r.gm, true);
   assert.deepEqual(r.auto[0].damage, [{ formula: "2d10", type: "poison" }]);
 });
 t("on itself: a condition, a creature effect, persistent damage", () => {
   assert.deepEqual(ab("Shriezyx", "Pyrophobia").auto, [{ kind: "condition", slug: "frightened", value: 1, duration: null }]);
   assert.equal(ab("Shriezyx", "Pyrophobia").gm, false);
-  const k = ab("Krooth", "Pain Frenzy"); assert.equal(k.trigger.crit, true); assert.equal(k.trigger.types, null);
-  assert.deepEqual(k.auto, [{ kind: "effect", uuid: "Compendium.pf2e.bestiary-effects.Item.tJx9B2e3AET6PbJD", name: "Pain Frenzy" }]); assert.equal(k.gm, false);
-  const z = ab("Zyss Serpentfolk", "Thin of Blood"); assert.deepEqual(z.trigger.types, ["bludgeoning", "piercing", "slashing"]); assert.equal(z.trigger.crit, true);
-  assert.deepEqual(z.auto, [{ kind: "persistent", formula: "1d4", type: "bleed" }]); assert.equal(z.gm, true);   /* its -2 to flat checks is the GM's */
-  const c = ab("Coarti", "Blood Contract"); assert.equal(c.trigger.trait, "holy"); assert.deepEqual(c.auto.map(x => x.kind), ["persistent"]); assert.equal(c.gm, true);   /* dazzled "as long as" */
-  const w = ab("Combusted", "Water Vulnerability"); assert.equal(w.trigger.trait, "water"); assert.deepEqual(w.auto, [{ kind: "condition", slug: "stunned", value: 1, duration: null }]);
+  const k = ab("Krooth", "Pain Frenzy");
+  assert.equal(k.trigger.crit, true);
+  assert.equal(k.trigger.types, null);
+  assert.deepEqual(k.auto, [{ kind: "effect", uuid: "Compendium.pf2e.bestiary-effects.Item.tJx9B2e3AET6PbJD", name: "Pain Frenzy" }]);
+  assert.equal(k.gm, false);
+  const z = ab("Zyss Serpentfolk", "Thin of Blood");
+  assert.deepEqual(z.trigger.types, ["bludgeoning", "piercing", "slashing"]);
+  assert.equal(z.trigger.crit, true);
+  assert.deepEqual(z.auto, [{ kind: "persistent", formula: "1d4", type: "bleed" }]);
+  assert.equal(z.gm, true); /* its -2 to flat checks is the GM's */
+  const c = ab("Coarti", "Blood Contract");
+  assert.equal(c.trigger.trait, "holy");
+  assert.deepEqual(
+    c.auto.map(x => x.kind),
+    ["persistent"]
+  );
+  assert.equal(c.gm, true); /* dazzled "as long as" */
+  const w = ab("Combusted", "Water Vulnerability");
+  assert.equal(w.trigger.trait, "water");
+  assert.deepEqual(w.auto, [{ kind: "condition", slug: "stunned", value: 1, duration: null }]);
 });
 t("left to the GM: a split, an aimed cone, a save that isn't basic, a flat check first, an aura that grows, a cloud", () => {
-  for (const [a, i] of [["Carnivorous Blob", "Split"], ["Ouroboros", "Sanguine Spray"], ["Star Archon", "Blinding Soul"], ["Rocketeer", "Fuel Tank Vulnerability"], ["Remorhaz", "Heat"], ["Drakauthix", "Obscuring Spores"]]) {
-    const r = ab(a, i); assert.ok(r, `${a}'s ${i} is read`); assert.equal(r.auto.length, 0, `${a}: nothing automatic`); assert.equal(r.gm, true);
+  for (const [a, i] of [
+    ["Carnivorous Blob", "Split"],
+    ["Ouroboros", "Sanguine Spray"],
+    ["Star Archon", "Blinding Soul"],
+    ["Rocketeer", "Fuel Tank Vulnerability"],
+    ["Remorhaz", "Heat"],
+    ["Drakauthix", "Obscuring Spores"],
+  ]) {
+    const r = ab(a, i);
+    assert.ok(r, `${a}'s ${i} is read`);
+    assert.equal(r.auto.length, 0, `${a}: nothing automatic`);
+    assert.equal(r.gm, true);
   }
   assert.equal(ab("Drakauthix", "Obscuring Spores").trigger.min, 10);
   assert.equal(ab("Remorhaz", "Heat").trigger.enemy, true);
   assert.equal(ab("Carnivorous Blob", "Split").trigger.attack, true);
   assert.deepEqual(ab("Rocketeer", "Fuel Tank Vulnerability").trigger.types, ["piercing", "fire"]);
-  const s = ab("Shambler", "Electric Surge"); assert.equal(s.trigger.would, true); assert.equal(s.gm, true); assert.equal(s.auto[0].kind, "effect");
+  const s = ab("Shambler", "Electric Surge");
+  assert.equal(s.trigger.would, true);
+  assert.equal(s.gm, true);
+  assert.equal(s.auto[0].kind, "effect");
 });
 t("not a trigger on the creature itself: another creature takes it, an action, an affliction's victim", () => {
   assert.equal(ab("Carnivorous Blob", "Carnivorous Blob Acid"), null);
@@ -846,44 +1694,90 @@ t("a blow sets it off or not", () => {
   assert.equal(T.setsOff(pus, { types: ["slashing"], total: 7 }), true);
   assert.equal(T.setsOff(pus, { types: ["fire", "piercing"], total: 9 }), true);
   assert.equal(T.setsOff(pus, { types: ["fire"], total: 9 }), false);
-  assert.equal(T.setsOff(pus, { types: ["slashing"], total: 0, none: true }), false);   /* resisted to nothing */
+  assert.equal(T.setsOff(pus, { types: ["slashing"], total: 0, none: true }), false); /* resisted to nothing */
   const k = ab("Krooth", "Pain Frenzy").trigger;
-  assert.equal(T.setsOff(k, { types: ["slashing"], crit: false }), false); assert.equal(T.setsOff(k, { types: ["fire"], crit: true }), true);
+  assert.equal(T.setsOff(k, { types: ["slashing"], crit: false }), false);
+  assert.equal(T.setsOff(k, { types: ["fire"], crit: true }), true);
   const d = ab("Drakauthix", "Obscuring Spores").trigger;
   assert.equal(T.setsOff(d, { types: ["slashing", "fire"], perType: { slashing: 9, fire: 20 } }), false);
   assert.equal(T.setsOff(d, { types: ["slashing"], perType: { slashing: 10 } }), true);
   const sh = ab("Shambler", "Electric Surge").trigger;
-  assert.equal(T.setsOff(sh, { types: ["electricity"], none: true }), true);   /* "would take": even when its immunity stops it */
+  assert.equal(T.setsOff(sh, { types: ["electricity"], none: true }), true); /* "would take": even when its immunity stops it */
   const rem = ab("Remorhaz", "Heat").trigger;
-  assert.equal(T.setsOff(rem, { types: ["fire"], enemy: true }), true); assert.equal(T.setsOff(rem, { types: ["fire"], enemy: null }), false);
+  assert.equal(T.setsOff(rem, { types: ["fire"], enemy: true }), true);
+  assert.equal(T.setsOff(rem, { types: ["fire"], enemy: null }), false);
   const co = ab("Coarti", "Blood Contract").trigger;
-  assert.equal(T.setsOff(co, { types: ["slashing"], traits: ["holy"] }), true); assert.equal(T.setsOff(co, { types: ["slashing"], traits: [] }), false);
+  assert.equal(T.setsOff(co, { types: ["slashing"], traits: ["holy"] }), true);
+  assert.equal(T.setsOff(co, { types: ["slashing"], traits: [] }), false);
   assert.equal(T.setsOff(ab("Carnivorous Blob", "Split").trigger, { types: ["piercing"], attack: false }), false);
   /* live test 0.12.0: an attack that "would deal" slashing sets Split off even though the ooze is immune and took none */
   assert.equal(ab("Carnivorous Blob", "Split").trigger.would, true);
-  assert.equal(T.setsOff(ab("Carnivorous Blob", "Split").trigger, { types: [], rawTypes: ["slashing"], perType: { slashing: 6 }, total: 6, attack: true }), true);
+  assert.equal(
+    T.setsOff(ab("Carnivorous Blob", "Split").trigger, {
+      types: [],
+      rawTypes: ["slashing"],
+      perType: { slashing: 6 },
+      total: 6,
+      attack: true,
+    }),
+    true
+  );
   assert.equal(T.setsOff(null, { types: ["fire"] }), false);
 });
 t("the fallback reading from a card's roll options", () => {
   const d = T.dealtFromOptions(["item:damage:type:slashing", "check:outcome:critical-success", "item:trait:holy", "action:strike"]);
-  assert.deepEqual(d.types, ["slashing"]); assert.equal(d.crit, true); assert.deepEqual(d.traits, ["holy"]); assert.equal(d.attack, true);
+  assert.deepEqual(d.types, ["slashing"]);
+  assert.equal(d.crit, true);
+  assert.deepEqual(d.traits, ["holy"]);
+  assert.equal(d.attack, true);
   assert.deepEqual(T.dealtFromOptions([]).types, []);
 });
 t("links read with their brackets balanced", () => {
   assert.deepEqual(T.damageParts("(2d12+13)[slashing]"), [{ formula: "2d12+13", type: "slashing", persistent: false }]);
-  assert.deepEqual(T.damageParts("17[piercing],5[poison]"), [{ formula: "17", type: "piercing", persistent: false }, { formula: "5", type: "poison", persistent: false }]);
+  assert.deepEqual(T.damageParts("17[piercing],5[poison]"), [
+    { formula: "17", type: "piercing", persistent: false },
+    { formula: "5", type: "poison", persistent: false },
+  ]);
   assert.deepEqual(T.damageParts("1d4[persistent,bleed]"), [{ formula: "1d4", type: "bleed", persistent: true }]);
-  assert.deepEqual(T.checkOf("fortitude|dc:19|basic|options:area-effect"), { stat: "fortitude", dc: 19, basic: true, options: ["area-effect"] });
-  assert.equal(T.wordsOf(TFX[0].html), "Whenever the festrog takes piercing or slashing damage, creatures adjacent to the festrog take 1d4 poison damage (DC 14 basic Reflex save).");
-  assert.equal(T.reachOf("@Template[type:emanation|distance:20]", ""), 20); assert.equal(T.reachOf("@Template[cone|distance:15]", ""), "aimed"); assert.equal(T.reachOf("", "creatures within 30 feet"), 30);
+  assert.deepEqual(T.checkOf("fortitude|dc:19|basic|options:area-effect"), {
+    stat: "fortitude",
+    dc: 19,
+    basic: true,
+    options: ["area-effect"],
+  });
+  assert.equal(
+    T.wordsOf(TFX[0].html),
+    "Whenever the festrog takes piercing or slashing damage, creatures adjacent to the festrog take 1d4 poison damage (DC 14 basic Reflex save)."
+  );
+  assert.equal(T.reachOf("@Template[type:emanation|distance:20]", ""), 20);
+  assert.equal(T.reachOf("@Template[cone|distance:15]", ""), "aimed");
+  assert.equal(T.reachOf("", "creatures within 30 feet"), 30);
 });
 t("basic save shares and the card's words", () => {
   assert.deepEqual([0, 1, 2, 3].map(T.basicMultiplier), [2, 1, 0.5, 0]);
-  const c = { name: "Festrog", ability: "Diseased Pustules", took: "slashing", parts: [{ kind: "splash", reach: 5, damage: [{ formula: "1d4", type: "poison" }], total: 3, save: { stat: "reflex", dc: 14 } }],
-    rows: [{ name: "Hero", state: "waiting" }, { name: "Goblin", state: "saved", degree: 2, amount: 1, hidden: true }, { name: "Orc", state: "saved", degree: 3, amount: 0 }], done: [], gm: false };
-  assert.deepEqual(T.triggerWords(c), ["Festrog's Diseased Pustules: it took slashing damage.", "3 poison damage (1d4) to each creature adjacent, basic DC 14 Reflex save.", "Hero: to roll the save.", "Goblin: success, 1 damage.", "Orc: critical success, no damage."]);
+  const c = {
+    name: "Festrog",
+    ability: "Diseased Pustules",
+    took: "slashing",
+    parts: [{ kind: "splash", reach: 5, damage: [{ formula: "1d4", type: "poison" }], total: 3, save: { stat: "reflex", dc: 14 } }],
+    rows: [
+      { name: "Hero", state: "waiting" },
+      { name: "Goblin", state: "saved", degree: 2, amount: 1, hidden: true },
+      { name: "Orc", state: "saved", degree: 3, amount: 0 },
+    ],
+    done: [],
+    gm: false,
+  };
+  assert.deepEqual(T.triggerWords(c), [
+    "Festrog's Diseased Pustules: it took slashing damage.",
+    "3 poison damage (1d4) to each creature adjacent, basic DC 14 Reflex save.",
+    "Hero: to roll the save.",
+    "Goblin: success, 1 damage.",
+    "Orc: critical success, no damage.",
+  ]);
   const pl = T.triggerWords(c, { gm: false, showDC: false });
-  assert.equal(pl[1], "3 poison damage (1d4) to each creature adjacent, basic Reflex save."); assert.ok(!pl.some(w => w.startsWith("Goblin")));
+  assert.equal(pl[1], "3 poison damage (1d4) to each creature adjacent, basic Reflex save.");
+  assert.ok(!pl.some(w => w.startsWith("Goblin")));
   assert.match(T.triggerWords({ ...c, rows: [] }).join(" "), /Nobody else is in reach/);
   assert.match(T.triggerWords({ name: "Blob", ability: "Split", parts: [], rows: [], gm: true }).at(-1), /^For the GM to apply/);
   assert.equal(T.triggerWords({ name: "Blob", ability: "Split", parts: [], rows: [], gm: true }, { gm: false }).length, 1);
@@ -893,19 +1787,60 @@ t("basic save shares and the card's words", () => {
 t("review 0.12.0: guards against false triggers (constructed texts; the live run over the bestiaries is da-9)", () => {
   const P = h => T.readAbility({ html: h, actionType: "passive", names: ["Festrog"] });
   /* 1: a subject it can't judge runs nothing */
-  assert.deepEqual(P("<p>When a festrog that is submerged takes fire damage, creatures adjacent take @Damage[1d4[fire]] damage (@Check[reflex|dc:14|basic] save).</p>").auto, []);
+  assert.deepEqual(
+    P(
+      "<p>When a festrog that is submerged takes fire damage, creatures adjacent take @Damage[1d4[fire]] damage (@Check[reflex|dc:14|basic] save).</p>"
+    ).auto,
+    []
+  );
   /* 2: an aura's own damage and DC before the trigger aren't the ability's; a bare "it" in an aura isn't the creature */
-  const a = T.readAbility({ html: "<p>30 feet. A creature in the aura takes @Damage[2d6[fire]] damage (@Check[fortitude|dc:30|basic] save). Whenever the festrog takes slashing damage, creatures adjacent to it take @Damage[1d4[poison]] damage (@Check[reflex|dc:14|basic] save).</p>", actionType: "passive", names: ["Festrog"], traits: ["aura"] });
-  assert.deepEqual(a.auto[0].damage, [{ formula: "1d4", type: "poison" }]); assert.equal(a.auto[0].save.dc, 14); assert.equal(a.auto[0].reach, 5);
-  assert.equal(T.readAbility({ html: "<p>10 feet. If it takes damage, it is Frightened 1.</p>", actionType: "passive", names: ["Festrog"], traits: ["aura"] }), null);
+  const a = T.readAbility({
+    html: "<p>30 feet. A creature in the aura takes @Damage[2d6[fire]] damage (@Check[fortitude|dc:30|basic] save). Whenever the festrog takes slashing damage, creatures adjacent to it take @Damage[1d4[poison]] damage (@Check[reflex|dc:14|basic] save).</p>",
+    actionType: "passive",
+    names: ["Festrog"],
+    traits: ["aura"],
+  });
+  assert.deepEqual(a.auto[0].damage, [{ formula: "1d4", type: "poison" }]);
+  assert.equal(a.auto[0].save.dc, 14);
+  assert.equal(a.auto[0].reach, 5);
+  assert.equal(
+    T.readAbility({
+      html: "<p>10 feet. If it takes damage, it is Frightened 1.</p>",
+      actionType: "passive",
+      names: ["Festrog"],
+      traits: ["aura"],
+    }),
+    null
+  );
   /* 4: persistent damage in a splash is the GM's */
-  assert.equal(P("<p>Whenever the festrog takes slashing damage, creatures adjacent take @Damage[1d4[poison],1d4[persistent,bleed]] damage (@Check[reflex|dc:14|basic] save).</p>").gm, true);
+  assert.equal(
+    P(
+      "<p>Whenever the festrog takes slashing damage, creatures adjacent take @Damage[1d4[poison],1d4[persistent,bleed]] damage (@Check[reflex|dc:14|basic] save).</p>"
+    ).gm,
+    true
+  );
   /* 9: a negation, or a condition on someone else, isn't put on */
-  assert.deepEqual(P("<p>Whenever the festrog takes fire damage, it can't become @UUID[Compendium.pf2e.conditionitems.Item.x]{Fatigued}.</p>").auto, []);
-  assert.deepEqual(P("<p>Whenever the festrog takes fire damage, the attacking foe is @UUID[Compendium.pf2e.conditionitems.Item.x]{Dazzled}.</p>").auto, []);
-  assert.deepEqual(P("<p>Whenever the festrog takes fire damage, it becomes @UUID[Compendium.pf2e.conditionitems.Item.x]{Slowed 1} for 1 round.</p>").auto, [{ kind: "condition", slug: "slowed", value: 1, duration: { value: 1, unit: "rounds", expiry: "turn-start" } }]);
+  assert.deepEqual(
+    P("<p>Whenever the festrog takes fire damage, it can't become @UUID[Compendium.pf2e.conditionitems.Item.x]{Fatigued}.</p>").auto,
+    []
+  );
+  assert.deepEqual(
+    P("<p>Whenever the festrog takes fire damage, the attacking foe is @UUID[Compendium.pf2e.conditionitems.Item.x]{Dazzled}.</p>").auto,
+    []
+  );
+  assert.deepEqual(
+    P("<p>Whenever the festrog takes fire damage, it becomes @UUID[Compendium.pf2e.conditionitems.Item.x]{Slowed 1} for 1 round.</p>").auto,
+    [{ kind: "condition", slug: "slowed", value: 1, duration: { value: 1, unit: "rounds", expiry: "turn-start" } }]
+  );
   /* 10: a token renamed "Strange Creature" doesn't make another creature its own subject */
-  assert.equal(T.readAbility({ html: "<p>Whenever another creature within 30 feet takes damage, it is @UUID[Compendium.pf2e.conditionitems.Item.x]{Frightened 1}.</p>", actionType: "passive", names: ["Strange Creature"] }), null);
+  assert.equal(
+    T.readAbility({
+      html: "<p>Whenever another creature within 30 feet takes damage, it is @UUID[Compendium.pf2e.conditionitems.Item.x]{Frightened 1}.</p>",
+      actionType: "passive",
+      names: ["Strange Creature"],
+    }),
+    null
+  );
 });
 t("review 0.12.0: the types really taken, after immunities and resistances", () => {
   const d = { types: ["slashing", "fire"], perType: { slashing: 8, fire: 3 }, total: 11 };
@@ -914,7 +1849,11 @@ t("review 0.12.0: the types really taken, after immunities and resistances", () 
   assert.deepEqual(T.takenTypes(d, { resistances: [{ type: "all-damage", value: 3 }] }).types, ["slashing"]);
   assert.deepEqual(T.takenTypes(d, { resistances: [{ type: "physical", value: 10 }] }).types, ["fire"]);
   assert.deepEqual(T.takenTypes(d, {}).rawTypes, ["slashing", "fire"]);
-  const pyro = T.readAbility({ html: "<p>If the festrog takes fire damage, it becomes @UUID[Compendium.pf2e.conditionitems.Item.x]{Frightened 1}.</p>", actionType: "passive", names: ["Festrog"] }).trigger;
+  const pyro = T.readAbility({
+    html: "<p>If the festrog takes fire damage, it becomes @UUID[Compendium.pf2e.conditionitems.Item.x]{Frightened 1}.</p>",
+    actionType: "passive",
+    names: ["Festrog"],
+  }).trigger;
   assert.equal(T.setsOff(pyro, T.takenTypes(d, { resistances: [{ type: "fire", value: 5 }] })), false);
   assert.equal(T.setsOff({ ...pyro, would: true }, T.takenTypes(d, { immunities: ["fire"] })), true);
 });
@@ -923,14 +1862,18 @@ t("live test 0.12.0: two triggers in one text, and two conditions sharing a dura
   const C = (id, l) => `@UUID[Compendium.pf2e.conditionitems.Item.${id}]{${l}}`;
   const tallow = `<p>Whenever the tallow ooze takes fire damage, it becomes ${C("nlCjDvLMf2EkV2dl", "Quickened")} for 1 round (it can only Stride or Strike with the extra action). Whenever the tallow ooze is dealt cold damage (even if that damage is prevented by its resistance), it becomes ${C("xYTAsEpcJE1Ccni3", "Slowed 1")} for 1 round.</p>`;
   const t = T.readAbility({ html: tallow, actionType: "passive", names: ["Tallow Ooze"] });
-  assert.deepEqual(t.auto.map(a => a.slug), ["quickened"]);
+  assert.deepEqual(
+    t.auto.map(a => a.slug),
+    ["quickened"]
+  );
   assert.equal(t.gm, true);
   const drake = `<p>When a desert drake takes damage from a critical hit, it becomes ${C("TkIyaNPgTZFBCCuh", "Dazzled")} and ${C("nlCjDvLMf2EkV2dl", "Quickened")} for 1 round.</p>`;
   const d = T.readAbility({ html: drake, actionType: "passive", names: ["Mutant Desert Drake", "desert drake"] });
   assert.deepEqual(d.auto, []);
   assert.equal(d.gm, true);
   /* the sweep: an explosion only while it is Large and has 10 or more HP is the GM's */
-  const pyro = "<p>When a Large pyronite ooze is hit by an attack that would deal bludgeoning or fire damage and it has 10 or more HP, it explodes, dealing @Damage[6d6[fire]|options:area-damage] damage to creatures in a @Template[emanation|distance:10]{10-foot radius} (@Check[reflex|dc:29|basic|options:area-effect]).</p>";
+  const pyro =
+    "<p>When a Large pyronite ooze is hit by an attack that would deal bludgeoning or fire damage and it has 10 or more HP, it explodes, dealing @Damage[6d6[fire]|options:area-damage] damage to creatures in a @Template[emanation|distance:10]{10-foot radius} (@Check[reflex|dc:29|basic|options:area-effect]).</p>";
   const po = T.readAbility({ html: pyro, actionType: "passive", names: ["Pyronite Ooze"] });
   assert.equal(po.trigger.extra, true);
   assert.deepEqual(po.auto, []);
@@ -938,24 +1881,53 @@ t("live test 0.12.0: two triggers in one text, and two conditions sharing a dura
 
 /* 0.12.1: Bard Helper's gaps */
 t("bard gaps: who Bard Helper left out for language", () => {
-  const ro = ["origin:item:slug:rallying-anthem", "origin:item:trait:auditory", "origin:item:trait:linguistic", "origin:item:trait:composition", "linguistic"];
+  const ro = [
+    "origin:item:slug:rallying-anthem",
+    "origin:item:trait:auditory",
+    "origin:item:trait:linguistic",
+    "origin:item:trait:composition",
+    "linguistic",
+  ];
   assert.deepEqual(optionValues(ro, "origin:item:trait:"), ["auditory", "linguistic", "composition"]);
   assert.deepEqual(optionValues(ro, "origin:item:slug:"), ["rallying-anthem"]);
-  assert.equal(bhUnderstands(["common"], []), false); assert.equal(bhUnderstands([], ["common"]), false);
-  assert.equal(bhUnderstands(["common", "elven"], ["elven"]), true); assert.equal(bhUnderstands(undefined, ["common"]), false);
-  const spellTraits = ["bard", "composition", "emotion", "mental"], cardTraits = ["auditory", "linguistic", "composition"];
+  assert.equal(bhUnderstands(["common"], []), false);
+  assert.equal(bhUnderstands([], ["common"]), false);
+  assert.equal(bhUnderstands(["common", "elven"], ["elven"]), true);
+  assert.equal(bhUnderstands(undefined, ["common"]), false);
+  const spellTraits = ["bard", "composition", "emotion", "mental"],
+    cardTraits = ["auditory", "linguistic", "composition"];
   assert.equal(wronglyLeftOut({ spellTraits, cardTraits, understood: false }), true);
-  assert.equal(wronglyLeftOut({ spellTraits, cardTraits, understood: true }), false);   /* a shared language: Bard Helper didn't skip it for language */
-  assert.equal(wronglyLeftOut({ spellTraits, cardTraits: ["auditory", "manipulate"], understood: false }), false);   /* strings: nothing linguistic */
-  assert.equal(wronglyLeftOut({ spellTraits: [...spellTraits, "linguistic"], cardTraits, understood: false }), false);   /* really linguistic */
+  assert.equal(
+    wronglyLeftOut({ spellTraits, cardTraits, understood: true }),
+    false
+  ); /* a shared language: Bard Helper didn't skip it for language */
+  assert.equal(
+    wronglyLeftOut({ spellTraits, cardTraits: ["auditory", "manipulate"], understood: false }),
+    false
+  ); /* strings: nothing linguistic */
+  assert.equal(
+    wronglyLeftOut({ spellTraits: [...spellTraits, "linguistic"], cardTraits, understood: false }),
+    false
+  ); /* really linguistic */
 });
 t("bard gaps: reach, side and words", () => {
-  assert.equal(bhRange({ system: { area: { value: 60 } } }), 60); assert.equal(bhRange({ system: { range: { value: "30 feet" } } }), 30); assert.equal(bhRange({}), 60);
-  assert.equal(songSide("party", "party"), "party"); assert.equal(songSide("party", "opposition"), "opposition"); assert.equal(songSide("opposition", "opposition"), "party");
-  const rows = [{ name: "Wolf", state: "on" }, { name: "Shade", state: "immune", immune: "mental" }, { name: "Spy", state: "on", hidden: true }];
-  assert.deepEqual(gapWords("Spell Effect: Rallying Anthem", rows), ["Wolf also gets Rallying Anthem: Bard Helper left this ally out for sharing no language with the bard, but the song itself isn't linguistic."]);
+  assert.equal(bhRange({ system: { area: { value: 60 } } }), 60);
+  assert.equal(bhRange({ system: { range: { value: "30 feet" } } }), 30);
+  assert.equal(bhRange({}), 60);
+  assert.equal(songSide("party", "party"), "party");
+  assert.equal(songSide("party", "opposition"), "opposition");
+  assert.equal(songSide("opposition", "opposition"), "party");
+  const rows = [
+    { name: "Wolf", state: "on" },
+    { name: "Shade", state: "immune", immune: "mental" },
+    { name: "Spy", state: "on", hidden: true },
+  ];
+  assert.deepEqual(gapWords("Spell Effect: Rallying Anthem", rows), [
+    "Wolf also gets Rallying Anthem: Bard Helper left this ally out for sharing no language with the bard, but the song itself isn't linguistic.",
+  ]);
   const gm = gapWords("Spell Effect: Rallying Anthem", rows, { gm: true });
-  assert.match(gm[0], /^Wolf, Spy also get Rallying Anthem: Bard Helper left these allies out/); assert.equal(gm[1], "Shade: immune (mental).");
+  assert.match(gm[0], /^Wolf, Spy also get Rallying Anthem: Bard Helper left these allies out/);
+  assert.equal(gm[1], "Shade: immune (mental).");
   assert.deepEqual(gapWords("Spell Effect: Rallying Anthem", rows, { undone: true }), ["Undone: Wolf no longer gets Rallying Anthem."]);
   assert.deepEqual(gapWords("X", [{ name: "Shade", state: "immune", immune: "mental" }]), []);
   assert.match(gapWords("Effect: X", [{ name: "Far", state: "unchecked" }], { gm: true })[0], /^Far: not checked .* add X by hand/);
@@ -964,96 +1936,206 @@ t("bard gaps: reach, side and words", () => {
 
 /* 0.12.1: Restoration */
 t("restoration: the choices it offers", () => {
-  assert.deepEqual(restorationOptions({ rank: 2, conds: { enfeebled: 1 } }).map(o => o.key), ["two:enfeebled"]);   /* one thing to do: done at once */
-  assert.deepEqual(restorationOptions({ rank: 2, conds: { enfeebled: 2, clumsy: 1, frightened: 2 } }).map(o => o.key), ["two:clumsy", "two:enfeebled", "one:clumsy+enfeebled"]);
-  assert.deepEqual(restorationOptions({ rank: 2, conds: { drained: 2 }, doomed: 1 }), []);   /* drained and doomed only from rank 4 */
-  assert.deepEqual(restorationOptions({ rank: 4, conds: { drained: 2 }, doomed: 1 }).map(o => o.key), ["two:drained", "doomed"]);
-  const tox = restorationOptions({ rank: 2, toxins: [{ id: "a", name: "Giant Wasp Venom", stage: 2 }, { id: "b", name: "Arsenic", stage: 1 }, { id: "c", name: "Cytillesh", stage: 3, restored: true }] });
-  assert.deepEqual(tox.map(o => [o.key, o.toxin.by]), [["toxin:a", 1]]);   /* not below stage 1; once per exposure */
+  assert.deepEqual(
+    restorationOptions({ rank: 2, conds: { enfeebled: 1 } }).map(o => o.key),
+    ["two:enfeebled"]
+  ); /* one thing to do: done at once */
+  assert.deepEqual(
+    restorationOptions({ rank: 2, conds: { enfeebled: 2, clumsy: 1, frightened: 2 } }).map(o => o.key),
+    ["two:clumsy", "two:enfeebled", "one:clumsy+enfeebled"]
+  );
+  assert.deepEqual(restorationOptions({ rank: 2, conds: { drained: 2 }, doomed: 1 }), []); /* drained and doomed only from rank 4 */
+  assert.deepEqual(
+    restorationOptions({ rank: 4, conds: { drained: 2 }, doomed: 1 }).map(o => o.key),
+    ["two:drained", "doomed"]
+  );
+  const tox = restorationOptions({
+    rank: 2,
+    toxins: [
+      { id: "a", name: "Giant Wasp Venom", stage: 2 },
+      { id: "b", name: "Arsenic", stage: 1 },
+      { id: "c", name: "Cytillesh", stage: 3, restored: true },
+    ],
+  });
+  assert.deepEqual(
+    tox.map(o => [o.key, o.toxin.by]),
+    [["toxin:a", 1]]
+  ); /* not below stage 1; once per exposure */
   assert.equal(restorationOptions({ rank: 5, toxins: [{ id: "a", name: "X", stage: 3 }] })[0].toxin.by, 2);
   assert.deepEqual(restorationOptions({ rank: 2, conds: { stupefied: 0 } }), []);
 });
 t("restoration: once a day, and the card's words", () => {
-  assert.equal(restoredToday(null, 1000), false); assert.equal(restoredToday(undefined, 1000), false);
-  assert.equal(restoredToday(1000, 1000 + 86399), true); assert.equal(restoredToday(1000, 1000 + 86400), false);
-  assert.equal(restoredToday(5000, 1000), false);   /* the clock went back: not today */
-  assert.deepEqual(reliefWords({ name: "Ann", state: "done", changes: [{ what: "enfeebled", from: 1, to: 0 }] }), ["Restoration: Ann's enfeebled 1 removed."]);
-  assert.deepEqual(reliefWords({ name: "Ann", state: "done", changes: [{ what: "clumsy", from: 2, to: 1 }, { what: "Venom", toxin: "a", from: 3, to: 2 }] }), ["Restoration: Ann's clumsy 2 to 1 and Venom from stage 3 to 2."]);
+  assert.equal(restoredToday(null, 1000), false);
+  assert.equal(restoredToday(undefined, 1000), false);
+  assert.equal(restoredToday(1000, 1000 + 86399), true);
+  assert.equal(restoredToday(1000, 1000 + 86400), false);
+  assert.equal(restoredToday(5000, 1000), false); /* the clock went back: not today */
+  assert.deepEqual(reliefWords({ name: "Ann", state: "done", changes: [{ what: "enfeebled", from: 1, to: 0 }] }), [
+    "Restoration: Ann's enfeebled 1 removed.",
+  ]);
+  assert.deepEqual(
+    reliefWords({
+      name: "Ann",
+      state: "done",
+      changes: [
+        { what: "clumsy", from: 2, to: 1 },
+        { what: "Venom", toxin: "a", from: 3, to: 2 },
+      ],
+    }),
+    ["Restoration: Ann's clumsy 2 to 1 and Venom from stage 3 to 2."]
+  );
   assert.deepEqual(reliefWords({ name: "Ann", state: "gm", why: "no creature targeted" }), []);
-  assert.deepEqual(reliefWords({ name: "Ann", state: "gm", why: "no creature targeted" }, { gm: true }), ["Restoration left to the GM: no creature targeted."]);
+  assert.deepEqual(reliefWords({ name: "Ann", state: "gm", why: "no creature targeted" }, { gm: true }), [
+    "Restoration left to the GM: no creature targeted.",
+  ]);
   assert.deepEqual(reliefWords({ name: "Ann", state: "done", undone: true }), ["Undone: Ann's restoration was taken back."]);
 });
 
 t("relief: the other spells that lower or clear conditions", () => {
-  assert.deepEqual(Object.keys(RELIEF).sort(), ["cleanse-affliction", "halcyon-mists", "restoration", "restorative-moment", "soothing-mist", "stabilize", "veil-of-confidence"]);
-  assert.deepEqual(reliefOptions("restoration", { rank: 2, conds: { enfeebled: 1 } }).map(o => o.key), ["two:enfeebled"]);
-  const affs = [{ id: "a", name: "Rot", stage: 2 }, { id: "b", name: "Pox", stage: 1 }, { id: "c", name: "Hex", stage: 3, cleansed: true }];
-  assert.deepEqual(reliefOptions("cleanse-affliction", { afflictions: affs }).map(o => [o.key, o.toxin.by, o.toxin.mark]), [["aff:a", 1, "cleansed"]]);
-  assert.deepEqual(reliefOptions("restorative-moment", { conds: { doomed: 2, drained: 1, clumsy: 1 } })[0].reduce, [{ slug: "doomed", by: 1 }, { slug: "drained", by: 1 }]);
+  assert.deepEqual(Object.keys(RELIEF).sort(), [
+    "cleanse-affliction",
+    "halcyon-mists",
+    "restoration",
+    "restorative-moment",
+    "soothing-mist",
+    "stabilize",
+    "veil-of-confidence",
+  ]);
+  assert.deepEqual(
+    reliefOptions("restoration", { rank: 2, conds: { enfeebled: 1 } }).map(o => o.key),
+    ["two:enfeebled"]
+  );
+  const affs = [
+    { id: "a", name: "Rot", stage: 2 },
+    { id: "b", name: "Pox", stage: 1 },
+    { id: "c", name: "Hex", stage: 3, cleansed: true },
+  ];
+  assert.deepEqual(
+    reliefOptions("cleanse-affliction", { afflictions: affs }).map(o => [o.key, o.toxin.by, o.toxin.mark]),
+    [["aff:a", 1, "cleansed"]]
+  );
+  assert.deepEqual(reliefOptions("restorative-moment", { conds: { doomed: 2, drained: 1, clumsy: 1 } })[0].reduce, [
+    { slug: "doomed", by: 1 },
+    { slug: "drained", by: 1 },
+  ]);
   assert.deepEqual(reliefOptions("restorative-moment", { conds: { clumsy: 1 } }), []);
   assert.equal(reliefOptions("stabilize", { conds: { dying: 3 } })[0].stabilize, true);
   assert.deepEqual(reliefOptions("stabilize", { conds: {} }), []);
   assert.deepEqual(reliefOptions("veil-of-confidence", { conds: { frightened: 2 } })[0].reduce, [{ slug: "frightened", by: 1 }]);
-  const pd = [{ id: "x", type: "bleed", formula: "1d6" }, { id: "y", type: "cold" }, { id: "z", type: "fire" }];
-  assert.deepEqual(reliefOptions("halcyon-mists", { persistent: pd }).map(o => o.label), ["End 1d6 bleed", "End fire"]);
+  const pd = [
+    { id: "x", type: "bleed", formula: "1d6" },
+    { id: "y", type: "cold" },
+    { id: "z", type: "fire" },
+  ];
+  assert.deepEqual(
+    reliefOptions("halcyon-mists", { persistent: pd }).map(o => o.label),
+    ["End 1d6 bleed", "End fire"]
+  );
   assert.equal(RELIEF["halcyon-mists"].living, true);
-  assert.deepEqual(reliefOptions("halcyon-mists", { persistent: pd }).map(o => o.key), ["end:x", "end:z"]);   /* cold isn't on the list */
-  assert.deepEqual(reliefOptions("soothing-mist", { persistent: pd }).map(o => o.end.what), ["persistent bleed damage", "persistent fire damage"]);
+  assert.deepEqual(
+    reliefOptions("halcyon-mists", { persistent: pd }).map(o => o.key),
+    ["end:x", "end:z"]
+  ); /* cold isn't on the list */
+  assert.deepEqual(
+    reliefOptions("soothing-mist", { persistent: pd }).map(o => o.end.what),
+    ["persistent bleed damage", "persistent fire damage"]
+  );
   assert.deepEqual(reliefOptions("fireball", {}), []);
-  assert.deepEqual(reliefWords({ spell: "Stabilize", name: "Ann", state: "done", changes: [{ what: "dying", stabilized: true, from: 2, to: 0 }] }), ["Stabilize: Ann's dying ended (see the card below)."]);
-  assert.deepEqual(reliefWords({ spell: "Soothing Mist", name: "Ann", state: "done", changes: [{ what: "persistent fire damage", ended: true }] }), ["Soothing Mist: Ann's persistent fire damage ended."]);
-  assert.deepEqual(reliefWords({ spell: "Restorative Moment", name: "Ann", state: "nothing", note: "N." }, { gm: true }), ["Ann has nothing Restorative Moment can lower or end.", "N."]);
+  assert.deepEqual(
+    reliefWords({ spell: "Stabilize", name: "Ann", state: "done", changes: [{ what: "dying", stabilized: true, from: 2, to: 0 }] }),
+    ["Stabilize: Ann's dying ended (see the card below)."]
+  );
+  assert.deepEqual(
+    reliefWords({ spell: "Soothing Mist", name: "Ann", state: "done", changes: [{ what: "persistent fire damage", ended: true }] }),
+    ["Soothing Mist: Ann's persistent fire damage ended."]
+  );
+  assert.deepEqual(reliefWords({ spell: "Restorative Moment", name: "Ann", state: "nothing", note: "N." }, { gm: true }), [
+    "Ann has nothing Restorative Moment can lower or end.",
+    "N.",
+  ]);
 });
 
 /* 0.12.1: Smite */
 t("smite: the extension while the enemy stays hostile", () => {
-  assert.equal(nextTurnRound({ round: 2, enemyTurn: true }), 3); assert.equal(nextTurnRound({ round: 2, enemyActed: true }), 3); assert.equal(nextTurnRound({ round: 2 }), 2);
+  assert.equal(nextTurnRound({ round: 2, enemyTurn: true }), 3);
+  assert.equal(nextTurnRound({ round: 2, enemyActed: true }), 3);
+  assert.equal(nextTurnRound({ round: 2 }), 2);
   /* the enemy attacks on its own turn in round 2: Smite runs to the end of its turn in round 3 */
-  let r = onHostile(null, { round: 2, enemyTurn: true }); assert.equal(r.extended, true); assert.deepEqual(r.state, { through: 3, hostile: false });
-  r = onHostile(r.state, { round: 2, enemyTurn: true }); assert.equal(r.extended, false); assert.equal(r.state.hostile, true);   /* a second attack the same turn */
-  let e = onEnemyTurnEnd(r.state, 2); assert.equal(e.action, "keep"); assert.equal(e.state.hostile, false);   /* that turn's attacks don't count for the next */
-  assert.equal(onEnemyTurnEnd(e.state, 3).action, "end");   /* a peaceful round 3: it ends */
-  const h = onHostile(e.state, { round: 3, enemyTurn: true }).state; e = onEnemyTurnEnd(h, 3);
-  assert.equal(e.action, "extend"); assert.deepEqual(e.state, { through: 4, hostile: false });   /* hostile again in round 3: on to round 4 */
+  let r = onHostile(null, { round: 2, enemyTurn: true });
+  assert.equal(r.extended, true);
+  assert.deepEqual(r.state, { through: 3, hostile: false });
+  r = onHostile(r.state, { round: 2, enemyTurn: true });
+  assert.equal(r.extended, false);
+  assert.equal(r.state.hostile, true); /* a second attack the same turn */
+  let e = onEnemyTurnEnd(r.state, 2);
+  assert.equal(e.action, "keep");
+  assert.equal(e.state.hostile, false); /* that turn's attacks don't count for the next */
+  assert.equal(onEnemyTurnEnd(e.state, 3).action, "end"); /* a peaceful round 3: it ends */
+  const h = onHostile(e.state, { round: 3, enemyTurn: true }).state;
+  e = onEnemyTurnEnd(h, 3);
+  assert.equal(e.action, "extend");
+  assert.deepEqual(e.state, { through: 4, hostile: false }); /* hostile again in round 3: on to round 4 */
   /* a reaction before its turn in round 2: its next turn is this round's */
-  r = onHostile(null, { round: 2 }); assert.equal(r.state.through, 2); assert.equal(onEnemyTurnEnd(r.state, 2).action, "end");
-  assert.equal(onEnemyTurnEnd(null, 2).action, "keep");   /* not extended: PF2e's own clock */
+  r = onHostile(null, { round: 2 });
+  assert.equal(r.state.through, 2);
+  assert.equal(onEnemyTurnEnd(r.state, 2).action, "end");
+  assert.equal(onEnemyTurnEnd(null, 2).action, "keep"); /* not extended: PF2e's own clock */
 });
 t("smite: whose hostile action counts, and the words", () => {
   const smite = { enemy: "E", champion: { id: "C", alliance: "party" } };
   assert.equal(hostileToSmiter({ by: "E", against: [{ id: "C", alliance: "party" }] }, smite), true);
-  assert.equal(hostileToSmiter({ by: "E", against: [{ id: "A", alliance: "party" }] }, smite), true);   /* an ally */
+  assert.equal(hostileToSmiter({ by: "E", against: [{ id: "A", alliance: "party" }] }, smite), true); /* an ally */
   assert.equal(hostileToSmiter({ by: "E", against: [{ id: "X", alliance: "opposition" }] }, smite), false);
-  assert.equal(hostileToSmiter({ by: "Z", against: [{ id: "C", alliance: "party" }] }, smite), false);   /* another enemy */
+  assert.equal(hostileToSmiter({ by: "Z", against: [{ id: "C", alliance: "party" }] }, smite), false); /* another enemy */
   assert.equal(hostileToSmiter({ by: null, against: [{ id: "C", alliance: "party" }] }, smite), false);
   assert.match(SMITE_EFFECT, /^Compendium\.pf2e\.feat-effects\.Item\./);
-  assert.match(smiteWords({ kind: "extended", champion: "Ann", enemy: "Ogre" }), /^Ogre took a hostile action against Ann or an ally: Ann's Smite now lasts to the end of Ogre's next turn/);
-  assert.equal(smiteWords({ kind: "ended", champion: "Ann", enemy: "Ogre" }), "Ogre took no hostile action against Ann or an ally this turn: Ann's Smite ends.");
+  assert.match(
+    smiteWords({ kind: "extended", champion: "Ann", enemy: "Ogre" }),
+    /^Ogre took a hostile action against Ann or an ally: Ann's Smite now lasts to the end of Ogre's next turn/
+  );
+  assert.equal(
+    smiteWords({ kind: "ended", champion: "Ann", enemy: "Ogre" }),
+    "Ogre took no hostile action against Ann or an ally this turn: Ann's Smite ends."
+  );
   assert.equal(smiteWords({ kind: "ended", champion: "Ann", undone: true }), "Undone: Ann's Smite is as it was.");
   assert.deepEqual(Object.values(ENDS_ON_HOSTILE).sort(), ["against", "own"]);
   assert.equal(hostileEnds({ by: "B", against: [{ id: "X" }] }, { mode: "own", bearer: "B" }), true);
   assert.equal(hostileEnds({ by: "Z", against: [{ id: "B" }] }, { mode: "own", bearer: "B" }), false);
   const bound = { mode: "against", bearer: "U", origin: "C", originAlliance: "party" };
   assert.equal(hostileEnds({ by: "C", byAlliance: "party", against: [{ id: "U" }] }, bound), true);
-  assert.equal(hostileEnds({ by: "A", byAlliance: "party", against: [{ id: "U" }] }, bound), true);   /* the caster's ally */
-  assert.equal(hostileEnds({ by: "F", byAlliance: "opposition", against: [{ id: "U" }] }, bound), false);   /* a foe of the caster */
+  assert.equal(hostileEnds({ by: "A", byAlliance: "party", against: [{ id: "U" }] }, bound), true); /* the caster's ally */
+  assert.equal(hostileEnds({ by: "F", byAlliance: "opposition", against: [{ id: "U" }] }, bound), false); /* a foe of the caster */
   assert.equal(hostileEnds({ by: "C", byAlliance: "party", against: [{ id: "Other" }] }, bound), false);
-  assert.equal(smiteWords({ kind: "hostile-own", champion: "Pup", effect: "Juvenile Companion" }), "Pup used a hostile action: Juvenile Companion ends.");
+  assert.equal(
+    smiteWords({ kind: "hostile-own", champion: "Pup", effect: "Juvenile Companion" }),
+    "Pup used a hostile action: Juvenile Companion ends."
+  );
 });
 
 /* 0.13.0 (cm-9): the source record's readers and the one lowering plan, and the lowering readers (PF2e 8.7.2 texts) */
 t("sources: holds read from text", () => {
-  const dirge = plainText("<p>Enemies within the area are @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 1}. They can't reduce their frightened value below 1 while they remain in the area.</p>");
-  assert.deepEqual(SRC.readHolds(dirge).map(h => [h.slug, h.kind, h.min, h.ties.map(x => x.k).join()]), [["frightened", "floor", 1, "area"]]);
+  const dirge = plainText(
+    "<p>Enemies within the area are @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 1}. They can't reduce their frightened value below 1 while they remain in the area.</p>"
+  );
+  assert.deepEqual(
+    SRC.readHolds(dirge).map(h => [h.slug, h.kind, h.min, h.ties.map(x => x.k).join()]),
+    [["frightened", "floor", 1, "area"]]
+  );
   const rot = SRC.readHolds("You can't reduce your sickened condition below 1 for 1 hour.");
   assert.deepEqual(rot[0].ties, [{ k: "time", seconds: 3600 }]);
   const arsenic = SRC.readHolds("You can't reduce your sickened condition while affected.");
-  assert.equal(arsenic[0].kind, "lock"); assert.equal(arsenic[0].ties[0].k, "affliction");
+  assert.equal(arsenic[0].kind, "lock");
+  assert.equal(arsenic[0].ties[0].k, "affliction");
   const magic = SRC.readHolds("The drained condition can't be removed except by magic.");
-  assert.equal(magic[0].except, "magic"); assert.equal(magic[0].ties[0].k, "gm");   /* nothing says when it ends: the GM's */
+  assert.equal(magic[0].except, "magic");
+  assert.equal(magic[0].ties[0].k, "gm"); /* nothing says when it ends: the GM's */
   const steady = SRC.readHolds("Your frightened condition doesn't decrease at the end of your turn until the end of its next turn.");
-  assert.equal(steady[0].kind, "steady"); assert.deepEqual(steady[0].ties[0], { k: "turn", edge: "end", whose: "self" });
-  assert.deepEqual(SRC.tiesOf("It lasts until the end of its next turn.").map(x => x.k), ["turn"]);
+  assert.equal(steady[0].kind, "steady");
+  assert.deepEqual(steady[0].ties[0], { k: "turn", edge: "end", whose: "self" });
+  assert.deepEqual(
+    SRC.tiesOf("It lasts until the end of its next turn.").map(x => x.k),
+    ["turn"]
+  );
 });
 t("sources: what stands, and the lowering plan", () => {
   assert.equal(SRC.tieStands({ k: "time", seconds: 60 }, { now: 100, at: 50 }), true);
@@ -1068,47 +2150,99 @@ t("sources: what stands, and the lowering plan", () => {
   assert.equal(SRC.tieStands({ k: "time", seconds: 6 }, { now: 106, at: 100 }), false);
   /* a 1-round spell cast in round 1 by the creature at index 2: going until its caster's turn starts in round 2 */
   const dirge = { round: 1, rounds: 1, casterIdx: 2 };
-  assert.equal(SRC.roundsAlive(dirge, { round: 1, idx: 3 }), true);    /* the last turn of round 1 ends */
-  assert.equal(SRC.roundsAlive(dirge, { round: 2, idx: 0 }), true);    /* an earlier creature's turn in round 2 */
-  assert.equal(SRC.roundsAlive(dirge, { round: 2, idx: 2 }), false);   /* the caster's own turn starts: over */
+  assert.equal(SRC.roundsAlive(dirge, { round: 1, idx: 3 }), true); /* the last turn of round 1 ends */
+  assert.equal(SRC.roundsAlive(dirge, { round: 2, idx: 0 }), true); /* an earlier creature's turn in round 2 */
+  assert.equal(SRC.roundsAlive(dirge, { round: 2, idx: 2 }), false); /* the caster's own turn starts: over */
   assert.equal(SRC.roundsAlive(dirge, { round: 3, idx: 0 }), false);
   assert.equal(SRC.roundsAlive({ round: 1, rounds: 10, casterIdx: 0 }, { round: 10, idx: 1 }), true);
   assert.equal(SRC.roundsAlive(dirge, {}), false);
   assert.equal(SRC.tieStands({ k: "turn" }, { turnPassed: true }), false);
-  const h = SRC.holdOn([{ kind: "floor", min: 1, standing: true }, { kind: "lock", except: "magic", standing: true }], { magic: true });
-  assert.equal(h.floor, 1); assert.equal(h.lock, false);   /* magic opens "except by magic" */
+  const h = SRC.holdOn(
+    [
+      { kind: "floor", min: 1, standing: true },
+      { kind: "lock", except: "magic", standing: true },
+    ],
+    { magic: true }
+  );
+  assert.equal(h.floor, 1);
+  assert.equal(h.lock, false); /* magic opens "except by magic" */
   assert.equal(SRC.holdOn([{ kind: "lock", except: "magic", standing: true }], {}).lock, true);
   assert.equal(SRC.holdOn([{ kind: "floor", min: 1, standing: false }], {}).floor, 0);
   /* Rules 2456: lowering lowers every copy, down to the floor */
-  assert.deepEqual(SRC.lowerPlan([{ id: "a", value: 3 }, { id: "b", value: 2 }], 1, { floor: 2 }).rows, [{ id: "a", from: 3, to: 2 }]);
-  assert.deepEqual(SRC.lowerPlan([{ id: "a", value: 3 }, { id: "b", value: 1 }], Infinity, { floor: 0 }).rows.map(r => r.to), [0, 0]);
+  assert.deepEqual(
+    SRC.lowerPlan(
+      [
+        { id: "a", value: 3 },
+        { id: "b", value: 2 },
+      ],
+      1,
+      { floor: 2 }
+    ).rows,
+    [{ id: "a", from: 3, to: 2 }]
+  );
+  assert.deepEqual(
+    SRC.lowerPlan(
+      [
+        { id: "a", value: 3 },
+        { id: "b", value: 1 },
+      ],
+      Infinity,
+      { floor: 0 }
+    ).rows.map(r => r.to),
+    [0, 0]
+  );
   assert.equal(SRC.lowerPlan([{ id: "a", value: 1 }], 1, { floor: 1 }).blocked, "floor");
   assert.equal(SRC.lowerPlan([{ id: "a", value: 2 }], 1, { lock: true }).blocked, "lock");
-  assert.equal(SRC.holdWords({ slug: "frightened", kind: "floor", min: 1, ties: [{ k: "area" }], source: "Dirge of Doom" }), "Frightened can't go below 1 (Dirge of Doom, while in the area)");
+  assert.equal(
+    SRC.holdWords({ slug: "frightened", kind: "floor", min: 1, ties: [{ k: "area" }], source: "Dirge of Doom" }),
+    "Frightened can't go below 1 (Dirge of Doom, while in the area)"
+  );
 });
 t("spell saves: a hold in a result is the source record's", () => {
-  const caul = "<p><strong>Critical Success</strong> The creature is unaffected.</p><p><strong>Critical Failure</strong> The creature is stupefied 1 for 1 minute and @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 2}. It can't reduce the value of its frightened condition below 1 as long as it remains stupefied by this spell.</p>";
+  const caul =
+    "<p><strong>Critical Success</strong> The creature is unaffected.</p><p><strong>Critical Failure</strong> The creature is stupefied 1 for 1 minute and @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 2}. It can't reduce the value of its frightened condition below 1 as long as it remains stupefied by this spell.</p>";
   const r = readResults(caul, { durationText: "varies" })[0];
-  assert.equal(r.gm, false); assert.equal(r.holds, true); assert.deepEqual(r.conds.map(c => c.slug), ["stupefied", "frightened"]);
-  const ann = "<p><strong>Success</strong> The creature is @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 1}. If it understood the invitation, its frightened status doesn't decrease at the end of any turn in which it damaged a creature that agreed to the invitation.</p>";
-  assert.equal(readResults(ann, { durationText: "10 minutes" })[2].gm, true);   /* a hold with an "if" stays the GM's */
+  assert.equal(r.gm, false);
+  assert.equal(r.holds, true);
+  assert.deepEqual(
+    r.conds.map(c => c.slug),
+    ["stupefied", "frightened"]
+  );
+  const ann =
+    "<p><strong>Success</strong> The creature is @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 1}. If it understood the invitation, its frightened status doesn't decrease at the end of any turn in which it damaged a creature that agreed to the invitation.</p>";
+  assert.equal(readResults(ann, { durationText: "10 minutes" })[2].gm, true); /* a hold with an "if" stays the GM's */
 });
 t("lowering: readers", () => {
-  const aoc = "<p>You stand strong in the face of danger and inspire your allies to do the same. Whenever you become frightened, reduce the condition value by 1 (to a minimum of 0). At the end of your turn, each ally in your champion's aura reduces its frightened value by 1.</p>";
+  const aoc =
+    "<p>You stand strong in the face of danger and inspire your allies to do the same. Whenever you become frightened, reduce the condition value by 1 (to a minimum of 0). At the end of your turn, each ally in your champion's aura reduces its frightened value by 1.</p>";
   assert.deepEqual(LOW.readOnGain(plainText(aoc)), [{ slug: "frightened", by: 1, min: 0, avoid: true }]);
   assert.deepEqual(LOW.readTurnAura(aoc).lower, [{ slug: "frightened", by: 1, who: "allies", when: "own-turn-end", feet: 15 }]);
-  const bravery = "<p>In addition, anytime you gain the @UUID[Compendium.pf2e.conditionitems.Item.Frightened] condition, reduce its value by 1.</p>";
+  const bravery =
+    "<p>In addition, anytime you gain the @UUID[Compendium.pf2e.conditionitems.Item.Frightened] condition, reduce its value by 1.</p>";
   assert.equal(LOW.readOnGain(plainText(bravery))[0].slug, "frightened");
-  const despair = "<p>In addition, an enemy that ends its turn in your champion's aura can't reduce the value of its frightened condition below 1.</p>";
+  const despair =
+    "<p>In addition, an enemy that ends its turn in your champion's aura can't reduce the value of its frightened condition below 1.</p>";
   assert.deepEqual(LOW.readTurnAura(despair).floor, [{ slug: "frightened", min: 1, who: "enemies", feet: 15 }]);
-  const evade = "<p>When you would gain the @UUID[Compendium.pf2e.conditionitems.Item.Doomed] condition, you can attempt a @Check[flat|dc:17] check. On a success, you don't gain the doomed condition.</p>";
+  const evade =
+    "<p>When you would gain the @UUID[Compendium.pf2e.conditionitems.Item.Doomed] condition, you can attempt a @Check[flat|dc:17] check. On a success, you don't gain the doomed condition.</p>";
   assert.deepEqual(LOW.readWouldGain(plainText(evade)), [{ slugs: ["doomed"], dc: 17, success: "avoid", notIfHas: false }]);
-  const coin = "<p><strong>Activate</strong> <span class=\"action-glyph\">1</span> Interact</p>\n<p><strong>Effect</strong> You rub your thumb along the grooved side. You reduce your @UUID[Compendium.pf2e.conditionitems.Item.Frightened] condition by 1.</p>";
+  const coin =
+    '<p><strong>Activate</strong> <span class="action-glyph">1</span> Interact</p>\n<p><strong>Effect</strong> You rub your thumb along the grooved side. You reduce your @UUID[Compendium.pf2e.conditionitems.Item.Frightened] condition by 1.</p>';
   assert.deepEqual(LOW.readUse(coin).rows, [{ who: "self", feet: null, slugs: ["frightened"], by: 1, pick: false }]);
   const pick = LOW.readUse("<p>Choose one: remove the dazzled condition, or remove the deafened condition.</p>").rows[0];
-  assert.equal(pick.pick, true); assert.deepEqual(pick.options.map(o => o.slug), ["dazzled", "deafened"]);
-  assert.equal(LOW.readUse("<p><strong>Success</strong> You reduce your frightened condition by 1.</p>").rows.length, 0);   /* a degree: the GM's */
-  assert.deepEqual(LOW.lowerWords("Coin of Comfort", [{ name: "Ann", slug: "frightened", from: 2, to: 1 }]), ["Coin of Comfort:", "Ann: Frightened 2 → 1"]);
+  assert.equal(pick.pick, true);
+  assert.deepEqual(
+    pick.options.map(o => o.slug),
+    ["dazzled", "deafened"]
+  );
+  assert.equal(
+    LOW.readUse("<p><strong>Success</strong> You reduce your frightened condition by 1.</p>").rows.length,
+    0
+  ); /* a degree: the GM's */
+  assert.deepEqual(LOW.lowerWords("Coin of Comfort", [{ name: "Ann", slug: "frightened", from: 2, to: 1 }]), [
+    "Coin of Comfort:",
+    "Ann: Frightened 2 → 1",
+  ]);
 });
 
 /* 0.13.1: counteract, first aid, Interact to end */
@@ -1125,53 +2259,93 @@ const symphony = `<p>Your symphony lifts listeners from their worldly concerns. 
 const annul = `<p>You attempt to counteract a curse, a spell that alters how someone behaves, or the ${C("Confused")}, ${C("Controlled")} or ${C("Fascinated")} conditions. You use your choice of your Legal Lore or Religion modifier as your counteract modifier, and your counteract rank is equal to half your level rounded up.</p>`;
 const ecto = `<p>You immediately attempt to counteract a single effect on the target with the emotion or possession trait, or an effect giving the target the ${C("Controlled")} or ${C("Fascinated")} condition.</p>`;
 t("counteract: the rules' degree table, suppress, ranks", () => {
-  assert.equal(CT.degreeFrom(25, 10, 15), 3); assert.equal(CT.degreeFrom(15, 10, 15), 2); assert.equal(CT.degreeFrom(14, 10, 15), 1); assert.equal(CT.degreeFrom(5, 3, 15), 0);
-  assert.equal(CT.degreeFrom(14, 20, 15), 2); assert.equal(CT.degreeFrom(16, 1, 15), 1);   /* a natural 20 up, a natural 1 down */
-  assert.equal(CT.counteracted(3, 2, 5), true); assert.equal(CT.counteracted(3, 2, 6), false);
-  assert.equal(CT.counteracted(2, 2, 3), true); assert.equal(CT.counteracted(2, 2, 4), false);
-  assert.equal(CT.counteracted(1, 3, 2), true); assert.equal(CT.counteracted(1, 3, 3), false); assert.equal(CT.counteracted(0, 9, 1), false);
-  assert.equal(CT.suppressInstead(2, 2, 5), true); assert.equal(CT.suppressInstead(2, 2, 6), false); assert.equal(CT.suppressInstead(2, 2, 3), false);
-  assert.equal(CT.halfUp(5), 3); assert.equal(CT.theirRank({ spell: true, rank: 4 }), 4); assert.equal(CT.theirRank({ level: 7 }), 4); assert.equal(CT.theirRank({}), null);
+  assert.equal(CT.degreeFrom(25, 10, 15), 3);
+  assert.equal(CT.degreeFrom(15, 10, 15), 2);
+  assert.equal(CT.degreeFrom(14, 10, 15), 1);
+  assert.equal(CT.degreeFrom(5, 3, 15), 0);
+  assert.equal(CT.degreeFrom(14, 20, 15), 2);
+  assert.equal(CT.degreeFrom(16, 1, 15), 1); /* a natural 20 up, a natural 1 down */
+  assert.equal(CT.counteracted(3, 2, 5), true);
+  assert.equal(CT.counteracted(3, 2, 6), false);
+  assert.equal(CT.counteracted(2, 2, 3), true);
+  assert.equal(CT.counteracted(2, 2, 4), false);
+  assert.equal(CT.counteracted(1, 3, 2), true);
+  assert.equal(CT.counteracted(1, 3, 3), false);
+  assert.equal(CT.counteracted(0, 9, 1), false);
+  assert.equal(CT.suppressInstead(2, 2, 5), true);
+  assert.equal(CT.suppressInstead(2, 2, 6), false);
+  assert.equal(CT.suppressInstead(2, 2, 3), false);
+  assert.equal(CT.halfUp(5), 3);
+  assert.equal(CT.theirRank({ spell: true, rank: 4 }), 4);
+  assert.equal(CT.theirRank({ level: 7 }), 4);
+  assert.equal(CT.theirRank({}), null);
 });
 t("counteract: what spells read (heightened lists, suppress, curses)", () => {
-  const r2 = CT.readCounteract(soundBody, { rank: 2, slug: "sound-body" }), r6 = CT.readCounteract(soundBody, { rank: 6, slug: "sound-body" });
+  const r2 = CT.readCounteract(soundBody, { rank: 2, slug: "sound-body" }),
+    r6 = CT.readCounteract(soundBody, { rank: 6, slug: "sound-body" });
   assert.deepEqual(r2.slugs, ["blinded", "dazzled", "deafened", "enfeebled", "sickened"]);
   assert.deepEqual(r6.slugs.slice(5), ["drained", "slowed", "petrified"]);
-  assert.equal(r2.suppress, true); assert.equal(r2.choose, "one"); assert.equal(r2.mode, "end"); assert.deepEqual(r2.notFrom, ["curse", "disease"]); assert.equal(r2.who, "target");
-  assert.deepEqual(r2.rank, { spell: true }); assert.deepEqual(r2.mod, { spell: true });
+  assert.equal(r2.suppress, true);
+  assert.equal(r2.choose, "one");
+  assert.equal(r2.mode, "end");
+  assert.deepEqual(r2.notFrom, ["curse", "disease"]);
+  assert.equal(r2.who, "target");
+  assert.deepEqual(r2.rank, { spell: true });
+  assert.deepEqual(r2.mod, { spell: true });
   const cf = CT.readCounteract(cleansing, { rank: 5 });
-  assert.deepEqual(cf.slugs, ["clumsy", "frightened", "stupefied"]);   /* drained is its price, not its target */
-  assert.deepEqual(cf.afflictions, ["poison"]); assert.deepEqual(cf.notFrom, ["curse"]);
+  assert.deepEqual(cf.slugs, ["clumsy", "frightened", "stupefied"]); /* drained is its price, not its target */
+  assert.deepEqual(cf.afflictions, ["poison"]);
+  assert.deepEqual(cf.notFrom, ["curse"]);
   assert.deepEqual(CT.readCounteract(symphony, { rank: 5 }).mod, { skills: ["performance"] });
   assert.deepEqual(CT.readCounteract(ecto, { rank: 5 }).traits, ["emotion", "possession"]);
   const dm = CT.readCounteract("<p>Attempt a counteract check against the target.</p>", { slug: "dispel-magic" });
-  assert.equal(dm.any, "spell"); assert.equal(CT.readCounteract("<p>You heal 10 Hit Points.</p>"), null);
+  assert.equal(dm.any, "spell");
+  assert.equal(CT.readCounteract("<p>You heal 10 Hit Points.</p>"), null);
 });
 t("counteract: what feats and items read", () => {
   const tc = CT.readCounteract(treatCondition, { kind: "feat" });
-  assert.deepEqual(tc.slugs, ["clumsy", "enfeebled", "sickened"]); assert.equal(tc.mode, "reduce"); assert.deepEqual(tc.reduce, { 3: 2, 2: 1 }); assert.equal(tc.critRaise, true);
-  assert.deepEqual(tc.mod, { skills: ["medicine"] }); assert.deepEqual(tc.rank, { half: true }); assert.equal(tc.who, "target");
+  assert.deepEqual(tc.slugs, ["clumsy", "enfeebled", "sickened"]);
+  assert.equal(tc.mode, "reduce");
+  assert.deepEqual(tc.reduce, { 3: 2, 2: 1 });
+  assert.equal(tc.critRaise, true);
+  assert.deepEqual(tc.mod, { skills: ["medicine"] });
+  assert.deepEqual(tc.rank, { half: true });
+  assert.equal(tc.who, "target");
   const sr = CT.readCounteract(serum, { kind: "consumable" });
-  assert.equal(sr.choose, "each"); assert.deepEqual(sr.rank, { fixed: 2 }); assert.deepEqual(sr.mod, { fixed: 8 }); assert.equal(sr.who, "self");
+  assert.equal(sr.choose, "each");
+  assert.deepEqual(sr.rank, { fixed: 2 });
+  assert.deepEqual(sr.mod, { fixed: 8 });
+  assert.equal(sr.who, "self");
   const pa = CT.readCounteract(panacea, { kind: "consumable" });
-  assert.deepEqual(pa.slugs, ["blinded", "deafened"]); assert.equal(pa.onlyFrom, "spell"); assert.deepEqual(pa.afflictions, ["curse", "disease"]); assert.deepEqual(pa.rank, { fixed: 7 }); assert.deepEqual(pa.mod, { fixed: 20 });
+  assert.deepEqual(pa.slugs, ["blinded", "deafened"]);
+  assert.equal(pa.onlyFrom, "spell");
+  assert.deepEqual(pa.afflictions, ["curse", "disease"]);
+  assert.deepEqual(pa.rank, { fixed: 7 });
+  assert.deepEqual(pa.mod, { fixed: 20 });
   const fw = CT.readCounteract(fuWater, { kind: "consumable" });
-  assert.deepEqual(fw.slugs, ["confused", "fascinated", "frightened", "stupefied"]); assert.deepEqual(fw.rank, { fixed: 3 }); assert.equal(fw.choose, "one");
+  assert.deepEqual(fw.slugs, ["confused", "fascinated", "frightened", "stupefied"]);
+  assert.deepEqual(fw.rank, { fixed: 3 });
+  assert.equal(fw.choose, "one");
   const an = CT.readCounteract(annul, { kind: "feat" });
-  assert.deepEqual(an.mod, { skills: ["legal-lore", "religion"] }); assert.deepEqual(an.rank, { half: true });
-  assert.equal(CT.myRank(tc, { level: 7 }), 4); assert.equal(CT.myRank(sr, {}), 2); assert.equal(CT.myRank(CT.readCounteract(soundBody, { rank: 4 }), { castRank: 4 }), 4);
+  assert.deepEqual(an.mod, { skills: ["legal-lore", "religion"] });
+  assert.deepEqual(an.rank, { half: true });
+  assert.equal(CT.myRank(tc, { level: 7 }), 4);
+  assert.equal(CT.myRank(sr, {}), 2);
+  assert.equal(CT.myRank(CT.readCounteract(soundBody, { rank: 4 }), { castRank: 4 }), 4);
 });
 t("counteract: what reaches what, and each outcome", () => {
   const r = CT.readCounteract(soundBody, { rank: 2 });
   assert.equal(CT.reaches(r, { slugs: ["sickened"], traits: [] }), true);
-  assert.equal(CT.reaches(r, { slugs: ["sickened"], kind: "affliction", afflictionTraits: ["disease"] }), false);   /* not a disease's */
+  assert.equal(CT.reaches(r, { slugs: ["sickened"], kind: "affliction", afflictionTraits: ["disease"] }), false); /* not a disease's */
   assert.equal(CT.reaches(r, { slugs: ["frightened"] }), false);
   const pa = CT.readCounteract(panacea, { kind: "consumable" });
-  assert.equal(CT.reaches(pa, { slugs: ["blinded"], spell: false }), false); assert.equal(CT.reaches(pa, { slugs: ["blinded"], spell: true }), true);
+  assert.equal(CT.reaches(pa, { slugs: ["blinded"], spell: false }), false);
+  assert.equal(CT.reaches(pa, { slugs: ["blinded"], spell: true }), true);
   assert.equal(CT.reaches(pa, { slugs: [], kind: "affliction", afflictionTraits: ["disease"] }), true);
   assert.equal(CT.reaches(CT.readCounteract(ecto, { rank: 5 }), { slugs: ["frightened"], traits: ["emotion", "fear"] }), true);
   const dm = CT.readCounteract("", { slug: "dispel-magic" });
-  assert.equal(CT.reaches(dm, { slugs: [], spell: true }), true); assert.equal(CT.reaches(dm, { slugs: ["slowed"], spell: false }), false);
+  assert.equal(CT.reaches(dm, { slugs: [], spell: true }), true);
+  assert.equal(CT.reaches(dm, { slugs: ["slowed"], spell: false }), false);
   const opt = { known: true, dc: 20, rank: 3 };
   assert.deepEqual(CT.outcomeFor(opt, { total: 22, die: 12 }, r, 2), { state: "counteracted", degree: 2 });
   assert.deepEqual(CT.outcomeFor({ ...opt, rank: 5 }, { total: 22, die: 12 }, r, 2), { state: "suppressed", degree: 2 });
@@ -1182,42 +2356,100 @@ t("counteract: what reaches what, and each outcome", () => {
   assert.deepEqual(CT.outcomeFor(opt, { total: 5, die: 3 }, tc, 3), { state: "raised", degree: 0, by: 1 });
 });
 t("counteract: card words, players never see a DC", () => {
-  const rec = { source: "Sound Body", targetName: "Ann", state: "done", roll: { total: 22 }, mine: 2, rows: [{ state: "counteracted", name: "Ann", label: "Sickened 2", dc: 20, rank: 1, degree: 2 },
-    { state: "gm", name: "Ann", label: "Dazzled", dc: null }, { state: "suppressed", name: "Ann", label: "Blinded", until: "Bo", dc: 25, rank: 4, degree: 2 }] };
-  const gm = CT.counterWords(rec, { gm: true }).join(" "), pl = CT.counterWords(rec).join(" ");
-  assert.match(gm, /DC 20, rank 1, success/); assert.doesNotMatch(pl, /DC/); assert.match(pl, /Sickened 2 on Ann: counteracted/); assert.match(pl, /suppressed until the start of Bo's next turn/);
-  assert.match(gm, /its DC isn't known/); assert.match(pl, /Dazzled on Ann: the GM's call/);
+  const rec = {
+    source: "Sound Body",
+    targetName: "Ann",
+    state: "done",
+    roll: { total: 22 },
+    mine: 2,
+    rows: [
+      { state: "counteracted", name: "Ann", label: "Sickened 2", dc: 20, rank: 1, degree: 2 },
+      { state: "gm", name: "Ann", label: "Dazzled", dc: null },
+      { state: "suppressed", name: "Ann", label: "Blinded", until: "Bo", dc: 25, rank: 4, degree: 2 },
+    ],
+  };
+  const gm = CT.counterWords(rec, { gm: true }).join(" "),
+    pl = CT.counterWords(rec).join(" ");
+  assert.match(gm, /DC 20, rank 1, success/);
+  assert.doesNotMatch(pl, /DC/);
+  assert.match(pl, /Sickened 2 on Ann: counteracted/);
+  assert.match(pl, /suppressed until the start of Bo's next turn/);
+  assert.match(gm, /its DC isn't known/);
+  assert.match(pl, /Dazzled on Ann: the GM's call/);
 });
 t("Interact to end and assisted recovery", () => {
   const flash = `<p>The creature is ${C("Blinded")} for 1 round and Dazzled for 1 minute. The creature can spend an Interact action rubbing its eyes to end the Blinded condition.</p>`;
   assert.deepEqual(HP.readInteract(flash), [{ slug: "blinded", n: 1, to: 0, by: null, endsSpell: false }]);
   const briny = "The creature can spend an Interact action to rub its eyes and end the blinded condition, but not the dazzled condition.";
-  assert.deepEqual(HP.readInteract(briny).map(x => x.slug), ["blinded"]);
-  assert.deepEqual(HP.readInteract("If the creature moves to outside area, they can spend 1 action to rub their eyes, removing the dazzled condition."), []);
-  assert.equal(HP.readInteract("The target can Interact to scrape the coral growths from its body, decreasing the clumsy condition to 0 and ending the spell.")[0].endsSpell, true);
-  assert.equal(HP.interactLabel({ slug: "blinded", n: 1 }), "Interact: end blinded"); assert.equal(HP.interactLabel({ slug: "blinded", n: 3 }, 1), "Interact (2 of 3): end blinded");
-  assert.equal(HP.assistDC(true), 10); assert.equal(HP.assistDC(false), 15); assert.equal(HP.flatPassed(10, 10), true); assert.equal(HP.flatPassed(9, 10), false);
-  assert.equal(HP.firstAidKind(["action:administer-first-aid", "action:administer-first-aid:stop-bleeding"]), "stop-bleeding"); assert.equal(HP.firstAidKind(["action:treat-wounds"]), null);
+  assert.deepEqual(
+    HP.readInteract(briny).map(x => x.slug),
+    ["blinded"]
+  );
+  assert.deepEqual(
+    HP.readInteract("If the creature moves to outside area, they can spend 1 action to rub their eyes, removing the dazzled condition."),
+    []
+  );
+  assert.equal(
+    HP.readInteract(
+      "The target can Interact to scrape the coral growths from its body, decreasing the clumsy condition to 0 and ending the spell."
+    )[0].endsSpell,
+    true
+  );
+  assert.equal(HP.interactLabel({ slug: "blinded", n: 1 }), "Interact: end blinded");
+  assert.equal(HP.interactLabel({ slug: "blinded", n: 3 }, 1), "Interact (2 of 3): end blinded");
+  assert.equal(HP.assistDC(true), 10);
+  assert.equal(HP.assistDC(false), 15);
+  assert.equal(HP.flatPassed(10, 10), true);
+  assert.equal(HP.flatPassed(9, 10), false);
+  assert.equal(HP.firstAidKind(["action:administer-first-aid", "action:administer-first-aid:stop-bleeding"]), "stop-bleeding");
+  assert.equal(HP.firstAidKind(["action:treat-wounds"]), null);
   assert.match(HP.helpWords({ rows: [{ state: "stopped", name: "Ann", what: "Bleed", die: 12, dc: 10 }] }).join(" "), /Bleed stops/);
   assert.deepEqual(HP.helpWords({ rows: [{ state: "gm", name: "Ann", why: "x", hidden: true }] }), []);
 });
 
 t("review fixes: averages, public names, GM-only totals, no suppression out of a fight", () => {
-  assert.equal(HP.formulaAverage("2d6"), 7); assert.equal(HP.formulaAverage("1d4+2"), 4.5); assert.equal(HP.formulaAverage("3"), 3);
+  assert.equal(HP.formulaAverage("2d6"), 7);
+  assert.equal(HP.formulaAverage("1d4+2"), 4.5);
+  assert.equal(HP.formulaAverage("3"), 3);
   assert.ok(HP.formulaAverage("1d10") > HP.formulaAverage("1d6+1"));
   assert.match(HP.helpWords({ rows: [{ state: "stabilized", name: "Ann", card: "x" }] }, { gm: true }).join(" "), /dying card/);
   assert.doesNotMatch(HP.helpWords({ rows: [{ state: "stabilized", name: "Ann", card: "x" }] }).join(" "), /dying card/);
-  const rec = { source: "Clear Mind", targetName: "Ogre Boss", publicName: "the target", roll: { total: 19, gmOnly: true }, mine: 3,
-    rows: [{ state: "counteracted", name: "Ogre Boss", pub: "the target", label: "Frightened 2", dc: 18, rank: 2, degree: 2 }, { state: "nosuppress", name: "Ogre Boss", pub: "the target", label: "Slowed 1" }] };
-  const gm = CT.counterWords(rec, { gm: true }).join(" "), pl = CT.counterWords(rec).join(" ");
-  assert.match(gm, /Ogre Boss/); assert.match(gm, /counteract 19/); assert.doesNotMatch(pl, /Ogre/); assert.doesNotMatch(pl, /19/);
+  const rec = {
+    source: "Clear Mind",
+    targetName: "Ogre Boss",
+    publicName: "the target",
+    roll: { total: 19, gmOnly: true },
+    mine: 3,
+    rows: [
+      { state: "counteracted", name: "Ogre Boss", pub: "the target", label: "Frightened 2", dc: 18, rank: 2, degree: 2 },
+      { state: "nosuppress", name: "Ogre Boss", pub: "the target", label: "Slowed 1" },
+    ],
+  };
+  const gm = CT.counterWords(rec, { gm: true }).join(" "),
+    pl = CT.counterWords(rec).join(" ");
+  assert.match(gm, /Ogre Boss/);
+  assert.match(gm, /counteract 19/);
+  assert.doesNotMatch(pl, /Ogre/);
+  assert.doesNotMatch(pl, /19/);
   assert.match(pl, /Slowed 1 on the target: not counteracted, but it would be suppressed/);
-  assert.doesNotMatch(CT.readCounteract("<p>You can't counteract a curse with this. You attempt to counteract the sickened condition.</p>", { kind: "feat" }).slugs.join(), /curse/);
+  assert.doesNotMatch(
+    CT.readCounteract("<p>You can't counteract a curse with this. You attempt to counteract the sickened condition.</p>", {
+      kind: "feat",
+    }).slugs.join(),
+    /curse/
+  );
 });
 
 t("test build 1: an Interact sentence leaves the result readable; a spell's plain condition", () => {
-  const r = readResult("The creature is Blinded for 1 round and Dazzled for 1 minute. The creature can spend an Interact action rubbing its eyes to end the Blinded condition.");
-  assert.equal(r.gm, false); assert.deepEqual(r.conds.map(c => c.slug), ["blinded", "dazzled"]); assert.equal(r.interact, true);
+  const r = readResult(
+    "The creature is Blinded for 1 round and Dazzled for 1 minute. The creature can spend an Interact action rubbing its eyes to end the Blinded condition."
+  );
+  assert.equal(r.gm, false);
+  assert.deepEqual(
+    r.conds.map(c => c.slug),
+    ["blinded", "dazzled"]
+  );
+  assert.equal(r.interact, true);
 });
 
 import * as SE from "../../scripts/spellendlogic.mjs";
@@ -1226,9 +2458,13 @@ t("0.13.2: Sustain and Dismiss cards are known by item, source or title", () => 
   assert.equal(SE.actionCardKind({ origin: "Compendium.pf2e.actionspf2e.Item.AjLSHZSWQ90exdLo" }), "dismiss");
   assert.equal(SE.actionCardKind({ source: "Compendium.pf2e.actionspf2e.Item.3f5DMFu8fPiqHpRg" }), "sustain");
   assert.equal(SE.actionCardKind({ flavor: '<h4 class="action"><strong>Sustain</strong></h4>' }), "sustain");
-  assert.equal(SE.actionCardKind({ flavor: '<h4 class="action"><strong>Dismiss</strong> <span class="action-glyph">1</span></h4>' }), "dismiss");
+  assert.equal(
+    SE.actionCardKind({ flavor: '<h4 class="action"><strong>Dismiss</strong> <span class="action-glyph">1</span></h4>' }),
+    "dismiss"
+  );
   assert.equal(SE.actionCardKind({ flavor: '<h4 class="action"><strong>Sustain an Effect</strong></h4>' }), null);
-  assert.equal(SE.actionCardKind({ slug: "stride" }), null); assert.equal(SE.actionCardKind(), null);
+  assert.equal(SE.actionCardKind({ slug: "stride" }), null);
+  assert.equal(SE.actionCardKind(), null);
 });
 t("0.13.2: the ended turn's round, and judging a sustained spell", () => {
   assert.equal(SE.endedRound({ round: 3, previous: { round: 2, combatantId: "a" } }, "a"), 2);
@@ -1237,9 +2473,15 @@ t("0.13.2: the ended turn's round, and judging a sustained spell", () => {
   assert.equal(SE.judgeSustain({ sustained: false }, turn), "skip");
   assert.equal(SE.judgeSustain({ sustained: true, cast: { combat: "c", round: 2, who: "w" } }, turn), "cast");
   assert.equal(SE.judgeSustain({ sustained: true, cast: { combat: "c", round: 1, who: "w" } }, turn), "ends");
-  assert.equal(SE.judgeSustain({ sustained: true, cast: { combat: "c", round: 1, who: "w" }, kept: { combat: "c", round: 2 } }, turn), "kept");
-  assert.equal(SE.judgeSustain({ sustained: true, cast: null, kept: { combat: "x", round: 2 } }, turn), "ends");   /* another fight's Sustain */
-  assert.equal(SE.judgeSustain({ sustained: true, cast: null }, turn), "ends");   /* cast before the fight: Sustain on the first turn */
+  assert.equal(
+    SE.judgeSustain({ sustained: true, cast: { combat: "c", round: 1, who: "w" }, kept: { combat: "c", round: 2 } }, turn),
+    "kept"
+  );
+  assert.equal(
+    SE.judgeSustain({ sustained: true, cast: null, kept: { combat: "x", round: 2 } }, turn),
+    "ends"
+  ); /* another fight's Sustain */
+  assert.equal(SE.judgeSustain({ sustained: true, cast: null }, turn), "ends"); /* cast before the fight: Sustain on the first turn */
   assert.equal(SE.offerSustain({ sustained: true, cast: { combat: "c", round: 2, who: "w" } }, turn), false);
   assert.equal(SE.offerSustain({ sustained: true, cast: { combat: "c", round: 1, who: "w" } }, turn), true);
   assert.equal(SE.offerSustain({ sustained: true, kept: { combat: "c", round: 2 } }, turn), false);
@@ -1250,31 +2492,65 @@ t("0.13.2: the ended turn's round, and judging a sustained spell", () => {
   assert.equal(SE.judgeSustain({ sustained: true, cast: { combat: "c", round: 2, who: "w", own: true } }, turn), "cast");
 });
 t("0.13.2: which spell a Sustain or Dismiss means, and the words", () => {
-  const a = { key: "a", name: "Slow", sustained: false }, b = { key: "b", name: "Puppet Strings", sustained: true }, c = { key: "c", name: "Hypnotize", sustained: true };
+  const a = { key: "a", name: "Slow", sustained: false },
+    b = { key: "b", name: "Puppet Strings", sustained: true },
+    c = { key: "c", name: "Hypnotize", sustained: true };
   assert.deepEqual(SE.meant("sustain", [a, b]), { pick: "b", choices: [] });
-  assert.deepEqual(SE.meant("dismiss", [a, b]).choices.map(x => x.key), ["a", "b"]);
+  assert.deepEqual(
+    SE.meant("dismiss", [a, b]).choices.map(x => x.key),
+    ["a", "b"]
+  );
   assert.deepEqual(SE.meant("sustain", [a]), { pick: null, choices: [] });
   assert.equal(SE.meant("sustain", [b, c]).pick, null);
-  const rec = { spell: "Puppet Strings", why: "not-sustained", ended: [{ label: "Clumsy 1", name: "Ogre Boss" }, { label: "Slowed 1", name: "Ogre Boss" }], holds: 1 };
-  const gm = SE.endWords(rec, { gm: true }).join(" "), pl = SE.endWords(rec).join(" ");
-  assert.match(gm, /Puppet Strings wasn't Sustained this turn, so it ends: Clumsy 1 on Ogre Boss, Slowed 1 on Ogre Boss end with it\./); assert.match(gm, /A hold tied to it no longer counts/);
-  assert.doesNotMatch(pl, /Ogre/); assert.doesNotMatch(pl, /hold/);
+  const rec = {
+    spell: "Puppet Strings",
+    why: "not-sustained",
+    ended: [
+      { label: "Clumsy 1", name: "Ogre Boss" },
+      { label: "Slowed 1", name: "Ogre Boss" },
+    ],
+    holds: 1,
+  };
+  const gm = SE.endWords(rec, { gm: true }).join(" "),
+    pl = SE.endWords(rec).join(" ");
+  assert.match(gm, /Puppet Strings wasn't Sustained this turn, so it ends: Clumsy 1 on Ogre Boss, Slowed 1 on Ogre Boss end with it\./);
+  assert.match(gm, /A hold tied to it no longer counts/);
+  assert.doesNotMatch(pl, /Ogre/);
+  assert.doesNotMatch(pl, /hold/);
   assert.match(SE.endWords({ ...rec, why: "dismissed", undone: true }).join(" "), /was Dismissed.*\(Undone by the GM\.\)/);
-  assert.match(SE.sustainWords([{ key: "b", name: "Puppet Strings", state: "ask", tied: [{ label: "Slowed 1", name: "Ogre Boss" }] }], { caster: "Ann" }).join(" "), /^Ann: Sustain Puppet Strings this turn, or it ends at the end of the turn \(Slowed 1 hangs on it\)\.$/);
+  assert.match(
+    SE.sustainWords([{ key: "b", name: "Puppet Strings", state: "ask", tied: [{ label: "Slowed 1", name: "Ogre Boss" }] }], {
+      caster: "Ann",
+    }).join(" "),
+    /^Ann: Sustain Puppet Strings this turn, or it ends at the end of the turn \(Slowed 1 hangs on it\)\.$/
+  );
   assert.match(SE.sustainWords([{ key: "b", name: "Puppet Strings", state: "kept" }]).join(" "), /is Sustained this turn/);
   assert.match(SE.pickWords("dismiss", [{ name: "Slow" }, { name: "Fear" }]).join(" "), /Which spell is Dismissed\? Slow, Fear\./);
-  assert.equal(SE.sustainingSlug("puppet-strings"), "sustaining-effect-puppet-strings"); assert.equal(SE.sustainingSlug(null), null);
+  assert.equal(SE.sustainingSlug("puppet-strings"), "sustaining-effect-puppet-strings");
+  assert.equal(SE.sustainingSlug(null), null);
 });
 t("0.13.2: a sustained spell's results take its longest duration, marked sustained", () => {
   const puppet = `<p>The target must attempt a Reflex save.</p><p><strong>Critical Success</strong> The target is unaffected.</p><p><strong>Success</strong> The target is @UUID[Compendium.pf2e.conditionitems.Item.Clumsy]{Clumsy 1} until the end of its next turn.</p><p><strong>Failure</strong> The target is clumsy 1 and @UUID[Compendium.pf2e.conditionitems.Item.Slowed]{Slowed 1}.</p>`;
   const r = readResults(puppet, { durationText: "1 minute", sustained: true });
-  assert.deepEqual(r[1].conds.map(c => [c.slug, c.duration?.value, c.duration?.unit, !!c.duration?.sustained]), [["clumsy", 1, "minutes", true], ["slowed", 1, "minutes", true]]);
-  assert.equal(r[2].conds[0].duration.sustained ?? false, false);   /* its own phrase: not the spell's */
-  assert.match(spellSaveWords([{ state: "on", name: "Ogre", cond: "slowed", value: 1, duration: r[1].conds[1].duration }]).join(" "), /Slowed 1 while the spell is Sustained \(up to 1 minute\)\./);
+  assert.deepEqual(
+    r[1].conds.map(c => [c.slug, c.duration?.value, c.duration?.unit, !!c.duration?.sustained]),
+    [
+      ["clumsy", 1, "minutes", true],
+      ["slowed", 1, "minutes", true],
+    ]
+  );
+  assert.equal(r[2].conds[0].duration.sustained ?? false, false); /* its own phrase: not the spell's */
+  assert.match(
+    spellSaveWords([{ state: "on", name: "Ogre", cond: "slowed", value: 1, duration: r[1].conds[1].duration }]).join(" "),
+    /Slowed 1 while the spell is Sustained \(up to 1 minute\)\./
+  );
   const up = readResults(puppet, { durationText: "up to 1 minute", sustained: true });
   assert.equal(up[1].conds[0].duration.value, 1);
   assert.equal(readResults(puppet, { durationText: "", sustained: true })[1].gm, true);
-  assert.equal(readResults(puppet, { durationText: "1 minute", sustained: true, sustainEnds: false })[1].gm, true);   /* live test: the setting off keeps them the GM's */   /* no duration to read: the GM's, as before */
+  assert.equal(
+    readResults(puppet, { durationText: "1 minute", sustained: true, sustainEnds: false })[1].gm,
+    true
+  ); /* live test: the setting off keeps them the GM's */ /* no duration to read: the GM's, as before */
 });
 
 import * as MI from "../../scripts/mirrorlogic.mjs";
@@ -1286,52 +2562,85 @@ t("0.13.7: Phantasmal Killer's results read (damage words, nested inline rolls),
   assert.equal(tx[1], "The target takes 8d6 mental damage and is Frightened 2.");
   assert.equal(tx[2], "The target takes 4d6 mental damage and is Frightened 1.");
   const r = readResults(pk, { durationText: "" });
-  assert.deepEqual(r[2].conds, [{ slug: "frightened", value: 1, duration: null }]); assert.equal(r[2].gm, false); assert.equal(r[2].damage, true);
-  assert.deepEqual(r[1].conds, [{ slug: "frightened", value: 2, duration: null }]); assert.equal(r[1].gm, false);
-  assert.equal(r[0].gm, true); assert.equal(r[3].unaffected, true);
-  const h = SSL.degreeHtml(pk); assert.match(h[2], /@Damage\[4d6\[mental\]\]/); assert.equal(Object.keys(h).length, 4);
+  assert.deepEqual(r[2].conds, [{ slug: "frightened", value: 1, duration: null }]);
+  assert.equal(r[2].gm, false);
+  assert.equal(r[2].damage, true);
+  assert.deepEqual(r[1].conds, [{ slug: "frightened", value: 2, duration: null }]);
+  assert.equal(r[1].gm, false);
+  assert.equal(r[0].gm, true);
+  assert.equal(r[3].unaffected, true);
+  const h = SSL.degreeHtml(pk);
+  assert.match(h[2], /@Damage\[4d6\[mental\]\]/);
+  assert.equal(Object.keys(h).length, 4);
   assert.deepEqual(SSL.degreeDamageOf(tx[2], ["{4d6[mental]}"]), { formulas: ["{4d6[mental]}"] });
-  assert.equal(SSL.degreeDamageOf(tx[0], ["{12d6[mental]}"]), null);   /* another save first: the GM's */
+  assert.equal(SSL.degreeDamageOf(tx[0], ["{12d6[mental]}"]), null); /* another save first: the GM's */
   assert.equal(SSL.degreeDamageOf("The target takes half damage.", ["{4d6}"]), null);
   assert.equal(SSL.degreeDamageOf(tx[2], []), null);
   assert.equal(SSL.saveHead("Test Hero", { value: 19, dc: 27, degree: 1 }), "Test Hero: 19 vs DC 27, failure.");
-  assert.deepEqual(spellSaveWords([{ state: "damage", name: "Test Hero", total: 31, formula: "8d6[mental]", types: ["mental"] }, { state: "on", name: "Test Hero", cond: "frightened", value: 2 }], { head: "Test Hero: 19 vs DC 27, failure." }),
-    ["Test Hero: 19 vs DC 27, failure.", "Test Hero takes 31 mental damage (8d6[mental]).", "Test Hero: Frightened 2."]);
+  assert.equal(SSL.saveHead("Test Hero", { value: 13, dc: null, degree: 1 }), "Test Hero: 13, failure.");
+  assert.equal(SSL.saveHead("Test Hero", { value: null, dc: 27, degree: 2 }), "Test Hero: DC 27, success.");
+  assert.equal(SSL.saveHead("Test Hero", { degree: 3 }), "Test Hero: critical success.");
+  assert.deepEqual(
+    spellSaveWords(
+      [
+        { state: "damage", name: "Test Hero", total: 31, formula: "8d6[mental]", types: ["mental"] },
+        { state: "on", name: "Test Hero", cond: "frightened", value: 2 },
+      ],
+      { head: "Test Hero: 19 vs DC 27, failure." }
+    ),
+    ["Test Hero: 19 vs DC 27, failure.", "Test Hero takes 31 mental damage (8d6[mental]).", "Test Hero: Frightened 2."]
+  );
   assert.deepEqual(spellSaveWords([], { head: "Test Hero: 30 vs DC 27, success." }), []);
   /* the inline rule: labels win, brackets inside, two parts */
   assert.equal(DCL.inlineDamageWords("takes @Damage[2d6[fire]]{2d6 fire damage} now"), "takes 2d6 fire damage now");
   assert.equal(DCL.formulaWords("2d6[fire],1d6[persistent,fire]"), "2d6 fire, 1d6 persistent fire");
   assert.equal(DCL.formulaWords("(@item.rank)d6[cold]"), "Xd6 cold");
   assert.equal(plainText("takes @Damage[(max(8,@item.rank*2))d6[mental]] damage"), "takes 8d6 mental damage");
-  assert.equal(SSL.DAMAGE_PHRASE.test("takes 2d6 persistent fire damage"), true); SSL.DAMAGE_PHRASE.lastIndex = 0;
+  assert.equal(SSL.DAMAGE_PHRASE.test("takes 2d6 persistent fire damage"), true);
+  SSL.DAMAGE_PHRASE.lastIndex = 0;
 });
 t("0.13.7: Mirror Image's chance, outcomes, words and damage marks", () => {
-  assert.deepEqual(MI.mirrorDie(3), { formula: "1d4", you: 1 }); assert.deepEqual(MI.mirrorDie(2), { formula: "1d6", you: 2 }); assert.deepEqual(MI.mirrorDie(1), { formula: "1d6", you: 3 }); assert.equal(MI.mirrorDie(0), null);
+  assert.deepEqual(MI.mirrorDie(3), { formula: "1d4", you: 1 });
+  assert.deepEqual(MI.mirrorDie(2), { formula: "1d6", you: 2 });
+  assert.deepEqual(MI.mirrorDie(1), { formula: "1d6", you: 3 });
+  assert.equal(MI.mirrorDie(0), null);
   assert.equal(MI.mirrorOutcome(0, 3).why, "none");
   assert.deepEqual(MI.mirrorOutcome(1, 3), { you: false, degree: 1, destroy: true, why: "miss" });
   assert.deepEqual(MI.mirrorOutcome(2, 3, 1), { you: true, degree: 2, destroy: false, why: "you" });
   assert.deepEqual(MI.mirrorOutcome(2, 3, 2), { you: false, degree: 1, destroy: true, why: "image" });
   assert.deepEqual(MI.mirrorOutcome(2, 2, 2), { you: true, degree: 2, destroy: false, why: "you" });
   assert.deepEqual(MI.mirrorOutcome(2, 2, 3).why, "image");
-  assert.deepEqual(MI.mirrorOutcome(2, 1, 3).why, "you"); assert.deepEqual(MI.mirrorOutcome(2, 1, 4).why, "image");
+  assert.deepEqual(MI.mirrorOutcome(2, 1, 3).why, "you");
+  assert.deepEqual(MI.mirrorOutcome(2, 1, 4).why, "image");
   assert.deepEqual(MI.mirrorOutcome(3, 3, 4), { you: true, degree: 2, destroy: true, why: "crit" });
   assert.deepEqual(MI.mirrorOutcome(3, 3, 1), { you: true, degree: 3, destroy: false, why: "you" });
   assert.equal(MI.mirrorOutcome(2, 0, 1).why, "none");
-  assert.match(MI.mirrorWords("Ogre Boss", MI.mirrorOutcome(2, 3, 3), { die: { formula: "1d4", result: 3 }, left: 2 }), /^Mirror Image \(1d4: 3\): the attack hits an image instead of Ogre Boss.*2 images left\.$/);
+  assert.match(
+    MI.mirrorWords("Ogre Boss", MI.mirrorOutcome(2, 3, 3), { die: { formula: "1d4", result: 3 }, left: 2 }),
+    /^Mirror Image \(1d4: 3\): the attack hits an image instead of Ogre Boss.*2 images left\.$/
+  );
   assert.match(MI.mirrorWords("Ogre Boss", MI.mirrorOutcome(1, 1), { left: 0 }), /no images left: Mirror Image ends\.$/);
-  assert.match(MI.mirrorWords("Ogre Boss", MI.mirrorOutcome(3, 2, 6), { die: { formula: "1d6", result: 6 }, left: 1 }), /roll damage as a hit, not a critical\). 1 image left\./);
+  assert.match(
+    MI.mirrorWords("Ogre Boss", MI.mirrorOutcome(3, 2, 6), { die: { formula: "1d6", result: 6 }, left: 1 }),
+    /roll damage as a hit, not a critical\). 1 image left\./
+  );
   const mark = { why: "image", item: "Actor.a.Item.w", at: 1000 };
   assert.equal(MI.mirrorDamage(mark, { item: "Actor.a.Item.w", at: 5000 }), "block");
-  assert.equal(MI.mirrorDamage(mark, { item: "Actor.a.Item.x", at: 5000 }), null);   /* another weapon or spell: lands */
-  assert.equal(MI.mirrorDamage(mark, { item: "Actor.a.Item.w", at: 200000 }), null);   /* too late */
+  assert.equal(MI.mirrorDamage(mark, { item: "Actor.a.Item.x", at: 5000 }), null); /* another weapon or spell: lands */
+  assert.equal(MI.mirrorDamage(mark, { item: "Actor.a.Item.w", at: 200000 }), null); /* too late */
   assert.equal(MI.mirrorDamage({ ...mark, undone: true }, { item: "Actor.a.Item.w", at: 5000 }), null);
-  assert.equal(MI.mirrorDamage({ ...mark, spent: true }, { item: "Actor.a.Item.w", at: 5000 }), null);   /* review 1: a later attack ended it */
+  assert.equal(
+    MI.mirrorDamage({ ...mark, spent: true }, { item: "Actor.a.Item.w", at: 5000 }),
+    null
+  ); /* review 1: a later attack ended it */
   assert.equal(MI.mirrorDamage({ ...mark, why: "crit" }, { item: "Actor.a.Item.w", at: 5000 }, { crit: true }), "halve");
   assert.equal(MI.mirrorDamage({ ...mark, why: "crit" }, { item: "Actor.a.Item.w", at: 5000 }), null);
   assert.equal(MI.mirrorDamage({ ...mark, why: "you" }, { item: "Actor.a.Item.w", at: 5000 }), null);
   assert.ok(ACTOR_KEYS.includes("lastMirror"));
 });
 
-n += await (await import("./fakes.mjs")).fakeTests();   /* code review CM-16 (0.13.6): the Undo order and the clock, with a thin Foundry fake */
+n += await (
+  await import("./fakes.mjs")
+).fakeTests(); /* code review CM-16 (0.13.6): the Undo order and the clock, with a thin Foundry fake */
 
 console.log(`unit: ${n} groups passed`);

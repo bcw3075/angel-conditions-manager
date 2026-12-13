@@ -276,7 +276,9 @@ export function readResults(html, { durationText = "", sustained = false, sustai
 /** The save's own words for a handed-over row (0.13.7: the table couldn't tell what a monster's spell save came to): "Test Hero: 19 vs DC 27, failure." */
 export function saveHead(name, save) {
   const deg = ["critical failure", "failure", "success", "critical success"][save?.degree] ?? "rolled";
-  return `${name}: ${save?.value != null ? `${save.value} vs ` : ""}${save?.dc ? `DC ${save.dc}, ` : ""}${deg}.`;
+  /* live test 2026-12-13: with no DC shown it read "13 vs failure" */
+  const roll = save?.value != null ? (save?.dc ? `${save.value} vs DC ${save.dc}` : `${save.value}`) : save?.dc ? `DC ${save.dc}` : "";
+  return `${name}: ${roll ? `${roll}, ` : ""}${deg}.`;
 }
 
 export function spellSaveWords(rows, { undone = false, gm = true, head = null } = {}) {

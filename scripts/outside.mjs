@@ -25,13 +25,25 @@ async function checkOne(e) {
     if (e.kind === "api") return typeof at(e.id) === "function";
     if (e.kind === "source") {
       const fn = at(e.path);
-      return typeof fn === "function" && String(fn).includes(e.id);
+      const text = SOURCES.get(e.path) ?? (typeof fn === "function" ? String(fn) : null);
+      return !!text && text.includes(e.id);
     }
   } catch (err) {
     console.warn(`${ID} | outside check ${e.id}`, err);
     return false;
   }
   return false;
+}
+
+/* 0.13.7 live test: the source of a function read before this module wraps it (Mirror Image wraps applyDamage, and libWrapper's
+   wrapper doesn't hold PF2e's text), so the check reads PF2e's own code */
+const SOURCES = new Map();
+export function snapshotSources() {
+  for (const e of OUTSIDE)
+    if (e.kind === "source" && !SOURCES.has(e.path)) {
+      const fn = at(e.path);
+      if (typeof fn === "function") SOURCES.set(e.path, String(fn));
+    }
 }
 
 /** Look up every outside name; answers { checked, missing: [entries] } and warns for the missing ones. */
