@@ -30,7 +30,7 @@ export function championWords(rec, { gm = true } = {}) {
     if (rec.back)
       return `${rec.name}: Champion's Resistance (${n} against all damage) on ${rec.allyName} against the blow that already landed: ${rec.back.amount} HP given back.${u}`;
     if (rec.late)
-      return `${rec.name}: Champion's Resistance (${n} against all damage) on ${rec.allyName}: the blow already landed and the HP have changed since (or it dropped them to 0), so the GM gives back what resistance ${n} would have stopped.${u}`;
+      return `${rec.name}: Champion's Resistance (${n} against all damage) on ${rec.allyName}: the blow already landed and the ally was hurt or healed again since (or it dropped them to 0), so the GM gives back what resistance ${n} would have stopped.${u}`;
     return `${rec.name}: ${rec.allyName} gets Champion's Resistance (${n} against all damage) against the enemy's blow; it comes off once that damage is applied.${u}`;
   }
   if (rec.state === "already") return `${rec.name}: ${rec.allyName} already has Champion's Resistance from this champion.`;

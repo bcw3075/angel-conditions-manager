@@ -115,31 +115,34 @@ export async function handleChampion(message, slug) {
   if (blow.type === "damage-taken") {
     const taken = game.messages.get(blow.id);
     const lost = Number(/takes\s+(\d+)\s+damage/i.exec((taken?.content ?? "").replace(/<[^>]+>/g, " "))?.[1]) || 0;
+    /* PF2e's updates hold what came off HP and temporary HP (for its own revert), not what was left (live test, 0.13.9) */
     const ups = taken?.flags?.pf2e?.appliedDamage?.updates ?? [];
-    const after = {
-      hp: ups.find(u => u.path === "system.attributes.hp.value")?.value,
-      temp: ups.find(u => u.path === "system.attributes.hp.temp")?.value ?? null,
+    const off = {
+      hp: Number(ups.find(u => u.path === "system.attributes.hp.value")?.value) || 0,
+      temp: Number(ups.find(u => u.path === "system.attributes.hp.temp")?.value) || 0,
     };
     const hp = ally.system?.attributes?.hp;
-    /* given back only while the ally is as that blow left it, and not at 0 HP (dying's rules went with it: the GM's) */
-    if (
-      !lost ||
-      after.hp == null ||
-      !hp ||
-      hp.value !== after.hp ||
-      (after.temp != null && (hp.temp ?? 0) !== after.temp) ||
-      after.hp <= 0
-    ) {
+    const uuid = taken?.flags?.pf2e?.appliedDamage?.uuid;
+    const all = game.messages.contents;
+    const since = all.slice(all.indexOf(taken) + 1).some(m => {
+      const t = m.flags?.pf2e?.context?.type;
+      return (t === "damage-taken" || t === "healing-received") && m.flags.pf2e.appliedDamage?.uuid === uuid;
+    });
+    /* given back only while nothing else has hurt or healed the ally since, and not at 0 HP (dying's rules went with it: the GM's) */
+    if (!lost || !(off.hp + off.temp) || !hp || since || !(hp.value > 0)) {
       rec.state = "on";
       rec.late = true;
       rec.resist = resist;
       return message.update({ [`flags.${ID}.champion`]: rec });
     }
-    const back = Math.min(resist, lost);
-    const hpBack = Math.min(back, Math.max(0, (hp.max ?? hp.value + back) - hp.value));
-    await ally.update({ "system.attributes.hp.value": hp.value + hpBack });
+    const back = Math.min(resist, lost, off.hp + off.temp);
+    const hpBack = Math.min(back, off.hp, Math.max(0, (hp.max ?? hp.value + back) - hp.value));
+    const tempBack = Math.min(back - hpBack, off.temp);
+    const upd = { "system.attributes.hp.value": hp.value + hpBack };
+    if (tempBack) upd["system.attributes.hp.temp"] = (hp.temp ?? 0) + tempBack;
+    await ally.update(upd);
     rec.state = "on";
-    rec.back = { amount: hpBack, from: hp.value, to: hp.value + hpBack, card: taken.id };
+    rec.back = { amount: hpBack + tempBack, from: hp.value, to: hp.value + hpBack, temp: tempBack, card: taken.id };
     return message.update({ [`flags.${ID}.champion`]: rec });
   }
   const put = await applyEffect(ally, RESIST_EFFECT, { caster: champ, token: champTok?.document ?? champTok });
@@ -179,7 +182,9 @@ export async function undoChampion(message) {
         ui.notifications?.warn("The ally's HP changed since, so the HP given back weren't taken again: set them by hand.");
         return false;
       }
-      await ally.update({ "system.attributes.hp.value": rec.back.from });
+      const upd = { "system.attributes.hp.value": rec.back.from };
+      if (rec.back.temp) upd["system.attributes.hp.temp"] = Math.max(0, (ally.system.attributes.hp.temp ?? 0) - rec.back.temp);
+      await ally.update(upd);
     }
     return { [`flags.${ID}.champion.pending`]: null };
   });
