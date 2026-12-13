@@ -169,17 +169,18 @@ export async function onCondition(item, { raised = false, from = null } = {}) {
           { quiet: true }
         )
       : old;
+  const origin = giver?.system?.context?.origin?.item ?? null;
+  const p = pickSave(actor.flags?.[ID]?.saves, item.slug, { now: Date.now(), within: WITHIN, origin });
   if (!old && timed?.dc)
     return remember(item, {
       dc: timed.dc,
       stat: timed.stat,
       source: timed.source ?? giver.name,
       set: "tool",
-      how: null,
+      /* 0.13.9: a spell's result timed by this module (Paralyze's 4 rounds) keeps its text's new-save rule from the save that gave it */
+      how: timed.how ?? (p && p.dc === timed.dc ? (p.how ?? null) : null),
       hidden: !!timed.hidden,
     });
-  const origin = giver?.system?.context?.origin?.item ?? null;
-  const p = pickSave(actor.flags?.[ID]?.saves, item.slug, { now: Date.now(), within: WITHIN, origin });
   if (!p) {
     if (!raised && item.slug === RETCH.slug) await postCard("nodc", item);
     return null;
