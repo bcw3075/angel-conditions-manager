@@ -82,10 +82,6 @@ export async function resolveMirror({ target, degree, attacker = null, item = nu
   if (out.why === "none") return null;
   const left = out.destroy ? images - 1 : images;
   const before = eff.toObject();
-  if (out.destroy) {
-    if (left > 0) await eff.update({ "system.badge.value": left });
-    else await actor.deleteEmbeddedDocuments("Item", [eff.id]);
-  }
   const name = tok?.name ?? actor.name;
   const hidden = !!tok?.hidden || nameHidden(tok);
   const rec = {
@@ -101,9 +97,14 @@ export async function resolveMirror({ target, degree, attacker = null, item = nu
     actor: actor.uuid,
     undone: false,
   };
+  /* the record before the images change (EB 0.64.0 review 4): while a card's answer is on its way, either the effect is there or the record names the card */
   await actor
     .update({ [`flags.${ID}.lastMirror`]: new foundry.data.operators.ForcedReplacement(rec) })
     .catch(e => console.warn(`${ID} | lastMirror`, e));
+  if (out.destroy) {
+    if (left > 0) await eff.update({ "system.badge.value": left });
+    else await actor.deleteEmbeddedDocuments("Item", [eff.id]);
+  }
   const words = mirrorWords(name, out, { die: rolled, left });
   if (card)
     await card
@@ -170,6 +171,25 @@ export function renderMirror(message, html) {
   const content = html.querySelector(".message-content");
   if (content) content.after(box);
   else html.append(box);
+}
+
+/** The Mirror Image answer for an attack card ({ why, ... }), waited for while one may still come (the creature still has images), or null
+    when there is none (EB 0.64.0 review 4: a Strike's poison must not land when an image took the hit). Up to `wait` ms. */
+export async function mirrorSettled(message, actor, { wait = 6000 } = {}) {
+  const seen = () => {
+    const m = game.messages.get(message?.id)?.flags?.[ID]?.mirror;
+    if (m) return m;
+    const last = actor?.flags?.[ID]?.lastMirror;
+    return last && last.card === message?.id && !last.undone ? last : null;
+  };
+  if (seen()) return seen();
+  if (!mirrorOn() || !mirrorOf(actor)) return null;
+  const end = Date.now() + wait;
+  while (Date.now() < end) {
+    await new Promise(r => setTimeout(r, 150));
+    if (seen()) return seen();
+  }
+  return null;
 }
 
 export function mirrorHooks() {

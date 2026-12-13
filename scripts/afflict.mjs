@@ -4,6 +4,7 @@
    active GM's page. A Strike that hits with a poison (its attack effects) asks for the first save the same way. All automatic work
    on the active GM's page. (PF2e 8.7.0's own affliction item throws in a release build.) */
 import { ID, restoreCopies, handedOver } from "./effect.mjs";
+import { mirrorSettled } from "./mirror.mjs";
 import {
   button as cardButton,
   actorsAround,
@@ -599,6 +600,9 @@ export async function onStrikeHit(message) {
   const tdoc = ctx.target?.token ? await fromUuid(ctx.target.token).catch(() => null) : null,
     target = tdoc?.actor ?? (ctx.target?.actor ? await fromUuid(ctx.target.actor).catch(() => null) : null);
   if (!target) return;
+  /* 0.13.7 (EB 0.64.0 review 4): a hit that struck a mirror image exposes nobody */
+  const mi = await mirrorSettled(message, target).catch(() => null);
+  if (mi?.why === "image") return;
   for (const { item, save } of list) {
     const card = await postCard(
       target,

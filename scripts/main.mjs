@@ -489,7 +489,7 @@ Hooks.once("ready", () => {
       const c = (actor?.itemTypes?.condition ?? []).find(x => x.slug === slug);
       return c ? rollReduce(actor, c, recordOf(c)?.how, null, { skipDialog }) : null;
     },
-    /** The jobs a card stamped `handled` may hand over now (0.11.0, cm-7), by this world's settings: "retch" (dcs), "escape" (maneuvers), "poison" (afflictions). */
+    /** The jobs a card stamped `handled` may hand over now (0.11.0, cm-7), by this world's settings: "retch" (dcs), "escape" (maneuvers), "poison" (afflictions), "spellSaves" (a save spell's result, 0.13.7), "mirrorImage" (asked through api.mirrorImage, 0.13.7). */
     handOvers: () =>
       [
         game.settings.get(ID, "dcs") && "retch",
