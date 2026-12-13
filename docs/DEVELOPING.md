@@ -28,9 +28,10 @@ Since 0.13.6 a GitHub Action runs the unit tests (and doccheck) on every push to
 | afflictions | `docs/features/afflictions.md` | scripts/afflict.mjs, scripts/afflictlogic.mjs | 12 |
 | after-effects | `docs/features/after-effects.md` | scripts/after.mjs, scripts/afterlogic.mjs | 11 |
 | buffs | `docs/features/buffs.md` | scripts/buffs.mjs, scripts/logic.mjs, scripts/bardgaps.mjs, scripts/bardgaplogic.mjs | 18 |
+| champion | `docs/features/champion.md` | scripts/champion.mjs, scripts/championlogic.mjs | 3 |
 | counteract | `docs/features/counteract.md` | scripts/counteract.mjs, scripts/counteractlogic.mjs | 9 |
 | damage-abilities | `docs/features/damage-abilities.md` | scripts/triggers.mjs, scripts/triggerlogic.mjs, tools/test/fixtures/damage-triggers.json | 9 |
-| dcs | `docs/features/dcs.md` | scripts/dcs.mjs, scripts/dclogic.mjs | 12 |
+| dcs | `docs/features/dcs.md` | scripts/dcs.mjs, scripts/dclogic.mjs | 13 |
 | dying | `docs/features/dying.md` | scripts/dying.mjs, scripts/dyinglogic.mjs | 15 |
 | effects | `docs/features/effects.md` | scripts/effect.mjs | 10 |
 | flat-checks | `docs/features/flat-checks.md` | scripts/flat.mjs, scripts/flatlogic.mjs | 12 |
@@ -44,7 +45,7 @@ Since 0.13.6 a GitHub Action runs the unit tests (and doccheck) on every push to
 | smite | `docs/features/smite.md` | scripts/smite.mjs, scripts/smitelogic.mjs | 5 |
 | sources | `docs/features/sources.md` | scripts/sources.mjs, scripts/sourcelogic.mjs | 7 |
 | spell-ending | `docs/features/spell-ending.md` | scripts/spellend.mjs, scripts/spellendlogic.mjs | 6 |
-| spell-saves | `docs/features/spell-saves.md` | scripts/spellsaves.mjs, scripts/spellsavelogic.mjs | 13 |
+| spell-saves | `docs/features/spell-saves.md` | scripts/spellsaves.mjs, scripts/spellsavelogic.mjs | 15 |
 | timers | `docs/features/timers.md` | scripts/timers.mjs, scripts/timerlogic.mjs | 11 |
 | turns | `docs/features/turns.md` | scripts/turns.mjs, scripts/turnlogic.mjs, scripts/takeover.mjs | 11 |
 <!-- feature-index:end -->

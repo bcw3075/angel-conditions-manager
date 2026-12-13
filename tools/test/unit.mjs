@@ -901,6 +901,16 @@ t("dcs: the cards' words", () => {
   );
   assert.equal(dcCardWords("retry", s), "End of Bo's turn: a new DC 19 Will save against slowed 1 (from Slow), to end it.");
   assert.equal(dcCardWords("x", s), "");
+  /* 0.13.9: Paralyze's timed condition */
+  const pz = { name: "Brenna", slug: "paralyzed", value: null, dc: 26, stat: "will", source: "Paralyze", how: "duration", left: 3 };
+  assert.equal(
+    dcCardWords("retry", pz),
+    "End of Brenna's turn: paralyzed (from Paralyze) has 3 rounds left and counts down by itself. A new DC 26 Will save takes 1 more round off on a success and ends it on a critical success."
+  );
+  assert.equal(
+    dcCardWords("retry", { ...pz, left: null }),
+    "End of Brenna's turn: a new DC 26 Will save against paralyzed (from Paralyze), to shorten it by a round (a critical success ends it)."
+  );
 });
 t("dcs: the result line", () => {
   assert.equal(resultWords({ name: "Ana", slug: "sickened", from: 2, to: 1 }), "Ana is now sickened 1 (was 2).");
@@ -912,6 +922,15 @@ t("dcs: the result line", () => {
     "Passed, but slowed comes from an effect: the GM ends it by hand."
   );
   assert.equal(resultWords({ undone: true }), "Undone by the GM.");
+  assert.equal(
+    resultWords({ name: "Brenna", slug: "paralyzed", shorter: true, left: 2 }),
+    "Passed: Brenna's paralyzed lasts 1 round less (2 rounds left)."
+  );
+  assert.equal(
+    resultWords({ name: "Brenna", slug: "paralyzed", shorter: true }),
+    "Passed: Brenna's paralyzed lasts 1 round less (the GM shortens it)."
+  );
+  assert.equal(resultWords({ name: "Brenna", slug: "paralyzed", failed: true, left: 1 }), "Brenna stays paralyzed (1 round left).");
   assert.equal(
     resultWords({ name: "Bo", slug: "paralyzed", shorter: true }),
     "Passed: Bo's paralyzed lasts 1 round less (the GM shortens it)."
@@ -2555,6 +2574,7 @@ t("0.13.2: a sustained spell's results take its longest duration, marked sustain
 
 import * as MI from "../../scripts/mirrorlogic.mjs";
 import * as SSL from "../../scripts/spellsavelogic.mjs";
+import * as CHL from "../../scripts/championlogic.mjs";
 import * as DCL from "../../scripts/dclogic.mjs";
 t("0.13.7: Phantasmal Killer's results read (damage words, nested inline rolls), its damage by degree", () => {
   const pk = `<p>You create a phantasmal image.</p><hr /><p><strong>Critical Success</strong> The target is unaffected.</p><p><strong>Success</strong> The target takes @Damage[4d6[mental]] damage and is @UUID[Compendium.pf2e.conditionitems.Item.TBSHQspnbcqxsmjL]{Frightened 1}.</p><p><strong>Failure</strong> The target takes @Damage[(max(8,@item.rank*2))d6[mental]] damage and is @UUID[Compendium.pf2e.conditionitems.Item.TBSHQspnbcqxsmjL]{Frightened 2}.</p><p><strong>Critical Failure</strong> The target is so afraid it might die. It must attempt a @Check[fortitude|against:spell|options:damaging-effect,inflicts:fleeing,inflicts:frightened|traits:incapacitation] save; if the target fails, it dies. On a successful Fortitude save, the target takes @Damage[(max(12,@item.rank*3))d6[mental]] damage, is @UUID[Compendium.pf2e.conditionitems.Item.sDPxOjQ9kx2RZE8D]{Fleeing} until the end of its next turn, and is @UUID[Compendium.pf2e.conditionitems.Item.TBSHQspnbcqxsmjL]{Frightened 4}.</p><hr /><p><strong>Heightened (+1)</strong> The damage increases by 2d6 on a failure.</p>`;
@@ -2582,6 +2602,33 @@ t("0.13.7: Phantasmal Killer's results read (damage words, nested inline rolls),
   assert.equal(SSL.hasOwnDamage({ system: { damage: {} } }), false); /* 0.13.8: Phantasmal Killer: damage only in its degree text */
   assert.equal(SSL.hasOwnDamage({ system: { damage: { a: { formula: "2d6" } } } }), true);
   assert.equal(SSL.hasOwnDamage(null), false);
+  /* 0.13.9: the save behind an area's damage line */
+  const tbs = SSL.toolbeltSave({ dc: 26, basic: true, statistic: "reflex" }, { success: "success", value: 33, statistic: "reflex" });
+  assert.deepEqual(tbs, { statistic: "reflex", value: 33, dc: 26, degree: 2, basic: true, private: false });
+  assert.equal(SSL.areaSaveLine(tbs), "Reflex 33 vs DC 26: success, half damage.");
+  assert.equal(SSL.areaSaveLine({ ...tbs, degree: 0 }), "Reflex 33 vs DC 26: critical failure, double damage.");
+  assert.equal(SSL.areaSaveLine({ ...tbs, dc: null }), "Reflex 33: success, half damage.");
+  assert.equal(SSL.areaSaveLine({ ...tbs, value: null, basic: false }), "Reflex against DC 26: success.");
+  assert.equal(SSL.toolbeltSave({}, { success: "nope" }), null);
+  /* 0.13.9: a champion's reaction picks the blow */
+  const bl = (o = {}) => ({ type: "damage-taken", actor: "A.mira", name: "Mira", ally: true, enemy: true, runner: false, feet: 10, ...o });
+  assert.equal(CHL.championAlly([bl()]).state, "on");
+  assert.equal(CHL.championAlly([bl({ feet: 20 })]).state, "gm");
+  assert.equal(CHL.championAlly([bl({ enemy: false })]).state, "gm");
+  assert.equal(CHL.championAlly([bl({ runner: true })]).state, "runner");
+  assert.equal(CHL.championAlly([bl({ actor: "A.tobin", name: "Tobin" }), bl()], { targeted: ["A.mira"] }).blow.name, "Mira");
+  assert.equal(CHL.championAlly([bl({ actor: "A.tobin", name: "Tobin" })], { targeted: ["A.mira"] }).state, "gm");
+  assert.equal(CHL.championAlly([bl({ type: "damage-roll", name: "Tobin", actor: "A.tobin" }), bl()]).blow.name, "Tobin");
+  assert.equal(
+    CHL.championWords({ state: "on", name: "Retributive Strike", level: 6, allyName: "Mira", back: { amount: 4 } }),
+    "Retributive Strike: Champion's Resistance (8 against all damage) on Mira against the blow that already landed: 4 HP given back."
+  );
+  assert.equal(CHL.championWords({ state: "gm", name: "Retributive Strike", why: "x" }, { gm: false }), "");
+  assert.equal(
+    CHL.championWords({ state: "on", name: "Retributive Strike", level: 6, allyName: "Mira" }),
+    "Retributive Strike: Mira gets Champion's Resistance (8 against all damage) against the enemy's blow; it comes off once that damage is applied."
+  );
+  assert.ok(CHL.CHAMPION_REACTIONS.has("retributive-strike"));
   assert.equal(SSL.saveHead("Test Hero", { degree: 3 }), "Test Hero: critical success.");
   assert.deepEqual(
     spellSaveWords(

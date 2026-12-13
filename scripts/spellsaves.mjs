@@ -16,6 +16,8 @@ import {
   spellSaveWords,
   saveHead,
   hasOwnDamage,
+  toolbeltSave,
+  areaSaveLine,
 } from "./spellsavelogic.mjs";
 import { readHolds } from "./sourcelogic.mjs";
 import { addHolds, dropHolds, runningOf } from "./sources.mjs";
@@ -38,6 +40,13 @@ const runnerPlays = token => {
     return (token?.document ?? token)?.getFlag?.(EB, "run") === true;
   } catch {
     return false;
+  }
+};
+const showResults = () => {
+  try {
+    return !!game.settings.get("pf2e", "metagame_showResults");
+  } catch {
+    return true;
   }
 };
 const showDCs = () => {
@@ -443,4 +452,75 @@ export function renderSpellSaves(message, html) {
   const content = html.querySelector(".message-content");
   if (content) content.after(box);
   else html.append(box);
+}
+
+/* ---------- 0.13.9 (game review item 3): the save behind a damage line ---------- */
+/** The Toolbelt save row behind a damage-taken card: the spell's cast card (same origin, before it) with a row for the damaged token. */
+const BEHIND = new Map(); /* review 0.13.9, 7: worked out once per card (the chat log draws every card when it loads) */
+export function saveBehind(message) {
+  if (message?.id && BEHIND.has(message.id)) return BEHIND.get(message.id);
+  const found = findSaveBehind(message);
+  if (message?.id) BEHIND.set(message.id, found);
+  return found;
+}
+function findSaveBehind(message) {
+  const pf2e = message?.flags?.pf2e;
+  if (pf2e?.context?.type !== "damage-taken") return null;
+  const origin = pf2e.origin?.uuid;
+  if (!origin) return null;
+  const tokenId = message.speaker?.token ?? null,
+    actorUuid = pf2e.appliedDamage?.uuid ?? null;
+  const all = game.messages.contents;
+  const at = all.lastIndexOf(message);
+  const from = at >= 0 ? at - 1 : all.length - 1;
+  for (let i = from; i >= 0 && i > from - 300; i--) {
+    const m = all[i];
+    /* review 0.13.9, 8: the cast this blow came from is minutes old at most (a later persistent tick or another cast isn't it) */
+    if (message.timestamp - m.timestamp > 120000) return null;
+    if (m.flags?.pf2e?.origin?.uuid !== origin) continue;
+    const variants = m.flags?.["pf2e-toolbelt"]?.targetHelper?.saveVariants;
+    if (!variants) continue;
+    for (const v of Object.values(variants)) {
+      for (const [tok, row] of Object.entries(v?.saves ?? {})) {
+        let hit = tokenId && tok === tokenId;
+        if (!hit && actorUuid) {
+          const t = m.scene?.tokens?.get?.(tok) ?? canvas?.scene?.tokens?.get?.(tok);
+          hit = !!t && t.actor?.uuid === actorUuid;
+        }
+        if (hit) return { save: toolbeltSave(v, row), token: tok, card: m };
+      }
+    }
+    return null; /* the nearest cast of that spell has no row for this creature */
+  }
+  return null;
+}
+/** A damage-taken card from a save spell gets one line: the save and what it did ("Reflex 33 vs DC 26: success, half damage."). */
+export function renderAreaSave(message, html) {
+  if (!spellSavesOn() || !html?.querySelector) return;
+  html.querySelector(".acm-areasave")?.remove();
+  let found = null;
+  try {
+    found = saveBehind(message);
+  } catch (e) {
+    console.warn(`${ID} | save behind`, e);
+  }
+  if (!found?.save) return;
+  const gm = game.user.isGM;
+  if (!gm && message.isContentVisible === false) return;
+  const tok = found.card.scene?.tokens?.get?.(found.token) ?? canvas?.scene?.tokens?.get?.(found.token) ?? null;
+  if (!gm && (tok?.hidden || nameHidden(tok))) return; /* a creature players can't see or can't name */
+  if (!gm && found.save.private) return; /* review 0.13.9, 9: a private save stays the GM's */
+  if (!gm && !tok?.actor?.hasPlayerOwner && !showResults()) return; /* PF2e's rule on showing an NPC's check results to players */
+  const save = gm
+    ? found.save
+    : { ...found.save, value: found.save.private ? null : found.save.value, dc: showDCs() ? found.save.dc : null };
+  const line = areaSaveLine(save);
+  if (!line) return;
+  const p = document.createElement("p");
+  p.className = "acm-areasave";
+  p.style.cssText = "margin:4px 0 0;font-size:var(--font-size-12, 12px);";
+  p.textContent = line;
+  const content = html.querySelector(".message-content");
+  if (content) content.append(p);
+  else html.append(p);
 }

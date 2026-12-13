@@ -28,11 +28,12 @@ import {
 import { maneuverKind } from "./maneuverlogic.mjs";
 import { maneuverHooks, maneuverCardKind, handleManeuver, renderManeuver, grip, turnEdge, holdersOf } from "./maneuvers.mjs";
 import { dcHooks, renderDcs, dcsOf, setDC, rollReduce, handleReduce, recordOf } from "./dcs.mjs";
-import { renderSpellSaves } from "./spellsaves.mjs";
+import { renderSpellSaves, renderAreaSave } from "./spellsaves.mjs";
 import { mirrorHooks, renderMirror, resolveMirror, mirrorOf, wrapMirrorDamage } from "./mirror.mjs";
 import { oneStrikeKind, handleOneStrike, renderOneStrike } from "./onestrike.mjs";
 import { bardCardKind, onBardCard, bardGapHooks, renderBardGap } from "./bardgaps.mjs";
 import { reliefCardKind, handleRelief, reliefHooks, renderRelief, pick as reliefPick } from "./relief.mjs";
+import { championCardKind, handleChampion, renderChampion, championAfterDamage, championOn } from "./champion.mjs";
 import { smiteHooks, renderSmite } from "./smite.mjs";
 import {
   sourceHooks,
@@ -218,6 +219,14 @@ Hooks.once("init", () => {
     type: Boolean,
     default: true,
   });
+  game.settings.register(ID, "championReactions", {
+    name: "Champion's reactions give the right ally their resistance",
+    hint: "A champion's Retributive Strike or Liberating Step puts Champion's Resistance (2 + the champion's level, against all damage) on the ally an enemy just damaged in the champion's aura (or the one ally the champion targeted). If the damage had already been applied, the ally gets back the HP the resistance would have stopped; otherwise the effect covers the next damage that ally takes, then comes off. Damage the Encounter Runner applied is left to it. The card has the GM's Undo.",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true,
+  });
   game.settings.register(ID, "damageAbilities", {
     name: "Run abilities that fire when a creature takes damage",
     hint: "A creature's passive ability that fires when it takes damage (a festrog's Diseased Pustules, a penanggalan's Spewing Bile, a krooth's Pain Frenzy, a shriezyx's Pyrophobia): a splash on every creature in reach (one damage roll, then a basic save each: a Save button for a creature a player owns, rolled at once for any other, and the damage by degree), or the effect, condition or persistent damage it gives itself. An ability it can't run (a split, an aimed cone, a save that isn't basic) goes to the GMs as a reminder with its text. Every card has the GM's Undo. For every creature, the Encounter Runner's included.",
@@ -321,6 +330,15 @@ Hooks.on("createChatMessage", message => {
   } catch (e) {
     console.error(`${ID} | restoration`, e);
   } /* 0.12.1: Restoration; review 9: a throw here stops nothing else */
+  let champion = null;
+  try {
+    champion = championCardKind(message);
+  } catch (e) {
+    console.error(`${ID} | champion`, e);
+  } /* 0.13.9: Retributive Strike, Liberating Step */
+  if (champion) later(() => handleChampion(message, champion), "champion");
+  else if (championOn() && message.flags?.pf2e?.context?.type === "damage-taken")
+    later(() => championAfterDamage(message), "champion after damage");
   if (!flats && !buffs && !after && !move && !strike && !relief) return;
   const at = move
     ? (game.combats?.find(c => c.started && c.combatants.some(x => x.tokenId === message.speaker?.token))?.combatant?.tokenId ?? null)
@@ -362,6 +380,8 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
   renderTrigger(message, html);
   renderOneStrike(message, html);
   renderSpellSaves(message, html);
+  renderAreaSave(message, html); /* 0.13.9: a damage line says the save behind it */
+  renderChampion(message, html);
   renderMirror(message, html);
   renderBardGap(message, html);
   renderRelief(message, html);

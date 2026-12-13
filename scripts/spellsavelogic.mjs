@@ -315,3 +315,34 @@ export function spellSaveWords(rows, { undone = false, gm = true, head = null } 
 
 /** 0.13.8 (cm-16): whether a spell carries damage of its own (its card's Damage roll), apart from inline rolls in its degree text. */
 export const hasOwnDamage = spell => Object.keys(spell?.system?.damage ?? {}).length > 0;
+
+const DEGREE_WORDS = ["critical failure", "failure", "success", "critical success"];
+const BASIC_WORDS = ["double damage", "full damage", "half damage", "no damage"];
+const TB_DEGREE = { criticalFailure: 0, failure: 1, success: 2, criticalSuccess: 3 };
+/** 0.13.9 (game review item 3): a Toolbelt save row as { statistic, value, dc, degree, basic, private }, or null. */
+export function toolbeltSave(variant, row) {
+  const degree = TB_DEGREE[row?.success];
+  if (degree == null) return null;
+  return {
+    statistic: row.statistic ?? variant?.statistic ?? null,
+    value: Number.isFinite(Number(row.value)) ? Number(row.value) : null,
+    dc: Number.isFinite(Number(variant?.dc)) ? Number(variant.dc) : null,
+    degree,
+    basic: !!variant?.basic,
+    private: !!row.private,
+  };
+}
+/** 0.13.9: the line a damage card gets for the save behind it: "Reflex 33 vs DC 26: success, half damage." (value and DC left out when null). */
+export function areaSaveLine(save) {
+  if (!save || save.degree == null) return "";
+  const stat = save.statistic ? save.statistic[0].toUpperCase() + save.statistic.slice(1) : "Save";
+  const roll =
+    save.value != null
+      ? save.dc != null
+        ? ` ${save.value} vs DC ${save.dc}`
+        : ` ${save.value}`
+      : save.dc != null
+        ? ` against DC ${save.dc}`
+        : "";
+  return `${stat}${roll}: ${DEGREE_WORDS[save.degree]}${save.basic ? `, ${BASIC_WORDS[save.degree]}` : ""}.`;
+}

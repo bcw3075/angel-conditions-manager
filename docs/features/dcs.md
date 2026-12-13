@@ -26,6 +26,8 @@ Remembered DCs and the save buttons: a condition put on after a save keeps that 
 
 - **Inline damage with brackets inside** (0.13.7, Phantasmal Killer): `plainText` reads `@Damage[(max(8,@item.rank*2))d6[mental]]` whole as "8d6 mental" (`inlineDamageWords`, `formulaWords`: a plain max or a number is worked out, any other count reads "X"); the generic inline rule had cut it at the first `]`, leaving "rank*2))d6[mental]".
 
+- **A shortening save does it by itself, and the card says what is left** (0.13.9; found in play, 2026-12-12: with Paralyze the table wasn't sure whether its 4 rounds count down by themselves). For a condition this module timed (its timed giver counts in rounds), the turn-end card says how many rounds are left and that it counts down by itself; a success takes 1 round off that timer (it was left to the GM before), or ends it with 1 round left; a critical success ends it; a failure says the rounds left. The GM's Undo puts the round back. A condition with no timer of this module keeps the old words.
+
 ## How it works
 - `recordSave` keeps a save on its bearer as the module's actor flag `saves` (`[{ key, dc, stat, degree, origin, source, by, names, how, at, card }]`, the newest 6 of the last 10 minutes): `names` are the conditions the source's text names (`conditionsNamed(plainText(...))`, PF2e's `@Localize` turned into words first), `how` whether it allows a new save (`newSaveRule`).
 - Hooks (active GM only, through the module's queue): `createChatMessage` for PF2e's save cards (`onSaveCard`: a save with `flags.pf2e.origin`, or this module's own roll, which carries the roll option `acm:reduce:<slug>:<item id>:<retch|end|reduce>`); `updateChatMessage` for Toolbelt's save rows (Toolbelt's `targetHelper` flag: `saveVariants` with each row's result, the DC on the variant); `createItem` and `updateItem` (value raised) of a condition (`onCondition`, `pickSave`); `pf2e.startTurn` / `pf2e.endTurn` (`onTurn`).
@@ -48,6 +50,7 @@ Remembered DCs and the save buttons: a condition put on after a save keeps that 
 - (dc-8) {live} With the setting off nothing is remembered and no card posts; a monster turn run by the Runner doubles nothing.
 - (dc-10) {live} At the end of a GM-played monster's turn, and of a Runner-played monster's turn, with a remembered turn-end save (Paralyze): the GM-only card says it is rolled, the save is rolled privately at once and its result changes the condition; a player's creature still gets the Save button.
 - (dc-11) {live} A Runner monster's Retch step: the stamped roll card ("retch") lowers its sickened by the result, with the GM's Undo; any other stamped save card changes nothing.
+- (dc-13) {live} {player} 0.13.9: Paralyze failed by Test Hero (paralyzed 4 rounds, timed by this module): at the end of Test Hero's turn the card says the rounds left and that it counts down; a success takes 1 round off the timer and the line says the rounds left; the GM's Undo puts it back; a critical success ends it.
 - (dc-9) {unit} The pure logic: plain words, condition names, the new-save rule, save facts, which save a condition takes, the cards' words.
 - (dc-12) {live} Sickened 2 with "Can't be lowered" from the timed-condition tool: a Retch success changes nothing and the card says it is held; without it, a Retch lowers a base copy and a timed copy together.
 

@@ -203,6 +203,8 @@ export function keepSaves(list, add, { now, within = 600000, max = 6 } = {}) {
   return all.sort((a, b) => a.at - b.at).slice(-max);
 }
 
+/** "1 round", "3 rounds". */
+export const rounds = n => `${n} round${n === 1 ? "" : "s"}`;
 const saveName = stat => (stat ? `${cap(stat)} save` : "save");
 /** "Sickened 2", "Off-guard". */
 export const conditionName = (slug, value) => `${cap(slug)}${value ? ` ${value}` : ""}`;
@@ -224,6 +226,9 @@ export function dcCardWords(kind, r, { showDC = true } = {}) {
     case "remind":
       return `${r.name} is ${what.toLowerCase()}: Retch (1 action) is a ${dc}${from}.`;
     case "retry":
+      /* 0.13.9 (game review item 10, Paralyze): a timed condition says how long is left and that it counts down by itself */
+      if (r.how === "duration" && r.left != null)
+        return `End of ${r.name}'s turn: ${what.toLowerCase()}${from} has ${rounds(r.left)} left and counts down by itself. A new ${dc} takes 1 more round off on a success and ends it on a critical success.`;
       return `End of ${r.name}'s turn: a new ${dc} against ${what.toLowerCase()}${from}, to ${r.how === "reduce" ? "reduce it" : r.how === "duration" ? "shorten it by a round (a critical success ends it)" : "end it"}.`;
     default:
       return "";
@@ -235,9 +240,13 @@ export function resultWords(res, { gm = true } = {}) {
   /* 0.13.0 review B5: a hold's source is the GM's */
   if (res.undone) return "Undone by the GM.";
   const what = conditionName(res.slug).toLowerCase();
-  if (res.failed) return `${res.name} stays ${what} ${res.from}.`;
+  if (res.failed)
+    return res.left != null ? `${res.name} stays ${what} (${rounds(res.left)} left).` : `${res.name} stays ${what} ${res.from}.`;
   if (res.gone) return `${res.name}'s ${what} had already ended.`;
-  if (res.shorter) return `Passed: ${res.name}'s ${what} lasts 1 round less (the GM shortens it).`;
+  if (res.shorter)
+    return res.left != null
+      ? `Passed: ${res.name}'s ${what} lasts 1 round less (${rounds(res.left)} left).`
+      : `Passed: ${res.name}'s ${what} lasts 1 round less (the GM shortens it).`;
   if (res.granted) return `Passed, but ${what} comes from an effect: the GM ends it by hand.`;
   if (res.held === "lock")
     return `Passed, but ${res.name}'s ${what} can't be lowered${gm && res.why ? ` (${res.why})` : ""}.`; /* 0.13.0: the source record's holds */

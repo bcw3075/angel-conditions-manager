@@ -211,6 +211,7 @@ export async function postCard(kind, item, { auto = false } = {}) {
     stat: rec.stat,
     source: rec.source,
     how: rec.how,
+    left: rec.how === "duration" ? roundsLeft(item) : null,
   };
   return ChatMessage.implementation.create({
     speaker: ChatMessage.implementation.getSpeaker({ token: token?.document ?? token, actor }),
@@ -264,6 +265,13 @@ function retryOpen(cardId, item, { reroll = false } = {}) {
 /** Put a creature's condition back as a reduce card found it: the value it had, or the condition itself (with its DC). Only when
     nothing changed it since (review 6, 7). Answers true when put back. */
 async function putBack(actor, res) {
+  if (actor && res?.shortened) {
+    /* 0.13.9: a round taken off the module's timer goes back on */
+    const e = actor.items.get(res.shortened.effect);
+    if (!e || Number(e.system?.duration?.value) !== Number(res.shortened.to)) return false;
+    await e.update({ "system.duration.value": res.shortened.from });
+    return true;
+  }
   if (actor && res?.changes) {
     /* 0.13.0: a lowering through the source record */
     const n = await asRaw(actor, () => restoreLowered(actor, res.changes));
@@ -307,6 +315,18 @@ function timedGiver(item) {
   if (!id) return null;
   const g = item.actor?.items?.get(id);
   return g?.flags?.[ID]?.timed ? g : null;
+}
+
+/** 0.13.9 (game review item 10): the whole rounds left on a condition's timed giver counted in rounds, or null. */
+function roundsLeft(item) {
+  const g = timedGiver(item);
+  if (g?.system?.duration?.unit !== "rounds") return null;
+  try {
+    const rem = g.remainingDuration?.remaining;
+    return Number.isFinite(rem) ? Math.max(0, Math.ceil(rem / 6)) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The creature's latest Retch or new save, written whole: a flag update merges objects, so keys of an older roll (failed,
@@ -357,7 +377,7 @@ export async function handleReduce(message, facts = saveFacts(message?.flags?.pf
           )
           .at(-1) ?? null);
     const r0 = lastOk ? last : (first?.flags[ID].reduce ?? null);
-    if (r0 && !r0.undone && (!(r0.kept || r0.changes?.length) || (await putBack(actor, r0)))) {
+    if (r0 && !r0.undone && (!(r0.kept || r0.changes?.length || r0.shortened) || (await putBack(actor, r0)))) {
       if (first) await first.update({ [`flags.${ID}.reduce.undone`]: true, [`flags.${ID}.reduce.rerolled`]: true }).catch(() => null);
       if (lastOk) await setLast(actor, { ...last, undone: true });
     }
@@ -371,9 +391,22 @@ export async function handleReduce(message, facts = saveFacts(message?.flags?.pf
   else {
     const change =
       how === "retch" ? (retchDrop(facts.degree) ? { drop: retchDrop(facts.degree) } : null) : newSaveResult(facts.degree, how);
-    if (!change) res.failed = true;
-    else if (change.shorter) res.shorter = true;
+    const giver = how === "duration" ? timedGiver(item) : null;
+    const left = how === "duration" ? roundsLeft(item) : null;
+    if (!change) {
+      res.failed = true;
+      if (left != null) res.left = left;
+    } else if (change.shorter && giver && left != null && left > 1) {
+      /* 0.13.9 (game review item 10): the module's own timer takes the round off (it used to be left to the GM) */
+      const from = Number(giver.system.duration.value) || 0;
+      await giver.update({ "system.duration.value": Math.max(0, from - 1) });
+      res.shorter = true;
+      res.left = left - 1;
+      res.shortened = { effect: giver.id, from, to: Math.max(0, from - 1) };
+    } else if (change.shorter && !(giver && left != null)) res.shorter = true;
     else {
+      /* a critical success, or a success with 1 round left: it ends (through the source record, as before) */
+      if (change.shorter) change.remove = true;
       /* 0.13.0 (cm-9): through the source record: every copy of the condition (Rules 2456), the module's own timed ones included,
          and its floors and locks (a Goblin Pox's sickened can't go below 1; Arsenic's can't be reduced at all) */
       /* a new save that ends it ends this source's copy (its DC); a value lowered (Retch, "reduce by 1") lowers every copy */
@@ -403,7 +436,7 @@ export async function handleReduce(message, facts = saveFacts(message?.flags?.pf
 export async function undoReduce(message) {
   /* code review CM-2 (0.13.5): the one Undo, in the active GM's queue (review 6's one-at-a-time now comes from askUndo) */
   const res = message?.flags?.[ID]?.reduce;
-  if (!res || !(res.kept || res.changes?.length)) return false;
+  if (!res || !(res.kept || res.changes?.length || res.shortened)) return false;
   const done = await undoOnce(message, "reduce", async r => {
     if (
       await putBack(message.actor, r).catch(e => {
@@ -655,7 +688,7 @@ export function renderDcs(message, html) {
   p.textContent = `${res.how === "retch" ? "Retch" : "New save"}: ${resultWords(res, { gm: game.user.isGM })}`;
   box.append(p);
   if (res.rerolled) p.textContent += " (replaced by a reroll)";
-  if (game.user.isGM && !res.undone && (res.kept || res.changes?.length))
+  if (game.user.isGM && !res.undone && (res.kept || res.changes?.length || res.shortened))
     box.append(button("Undo", null, () => askUndo(message, "reduce")));
   const content = html.querySelector(".message-content");
   if (content) content.after(box);
