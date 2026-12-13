@@ -224,7 +224,15 @@ export async function postCard(kind, item, { auto = false } = {}) {
     flags: {
       [ID]: {
         handled: true,
-        dcCard: { kind, actor: actor.uuid, item: item.id, slug: item.slug, at: Date.now(), ...(auto ? { auto: true } : {}) },
+        dcCard: {
+          kind,
+          actor: actor.uuid,
+          item: item.id,
+          slug: item.slug,
+          at: Date.now(),
+          ...(auto ? { auto: true } : {}),
+          ...(r.left != null ? { left: r.left } : {}) /* 0.13.9: the rounds left when the card was posted, for its redraw */,
+        },
       },
     },
   });
@@ -649,6 +657,7 @@ export function renderDcs(message, html) {
       stat: rec.stat,
       source: rec.source,
       how: rec.how,
+      left: card.left ?? null /* 0.13.9 (live test): the redraw had dropped the rounds left the posted words carried */,
     };
     content.replaceChildren();
     const p = document.createElement("p");
