@@ -44,7 +44,7 @@ Since 0.13.6 a GitHub Action runs the unit tests (and doccheck) on every push to
 | smite | `docs/features/smite.md` | scripts/smite.mjs, scripts/smitelogic.mjs | 5 |
 | sources | `docs/features/sources.md` | scripts/sources.mjs, scripts/sourcelogic.mjs | 7 |
 | spell-ending | `docs/features/spell-ending.md` | scripts/spellend.mjs, scripts/spellendlogic.mjs | 6 |
-| spell-saves | `docs/features/spell-saves.md` | scripts/spellsaves.mjs, scripts/spellsavelogic.mjs | 11 |
+| spell-saves | `docs/features/spell-saves.md` | scripts/spellsaves.mjs, scripts/spellsavelogic.mjs | 13 |
 | timers | `docs/features/timers.md` | scripts/timers.mjs, scripts/timerlogic.mjs | 11 |
 | turns | `docs/features/turns.md` | scripts/turns.mjs, scripts/turnlogic.mjs, scripts/takeover.mjs | 11 |
 <!-- feature-index:end -->

@@ -312,3 +312,6 @@ export function spellSaveWords(rows, { undone = false, gm = true, head = null } 
   if (said.length && undone) said.push("(Undone by the GM.)");
   return said;
 }
+
+/** 0.13.8 (cm-16): whether a spell carries damage of its own (its card's Damage roll), apart from inline rolls in its degree text. */
+export const hasOwnDamage = spell => Object.keys(spell?.system?.damage ?? {}).length > 0;

@@ -7,7 +7,16 @@ import { ID, immuneTo, notUnderstood, nameHidden, handedOver, escHTML } from "./
 import { askUndo, button, tokenOf, undoFor, undoOnce } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { putTimed } from "./timers.mjs";
-import { readResults, readResult, degreeTexts, degreeHtml, degreeDamageOf, spellSaveWords, saveHead } from "./spellsavelogic.mjs";
+import {
+  readResults,
+  readResult,
+  degreeTexts,
+  degreeHtml,
+  degreeDamageOf,
+  spellSaveWords,
+  saveHead,
+  hasOwnDamage,
+} from "./spellsavelogic.mjs";
 import { readHolds } from "./sourcelogic.mjs";
 import { addHolds, dropHolds, runningOf } from "./sources.mjs";
 import { spellEndsOn } from "./spellend.mjs";
@@ -162,9 +171,15 @@ export async function onSpellSave(saver, save, message, slot) {
         } /* test build 2: the label names it */
       /* 0.13.7: a handed-over save that isn't basic: the degree's own damage, rolled and applied to this creature (never the GM's target) */
       /* review 9: basic from the row, else from the spell itself, so a basic save's damage is never rolled here as well as by the Runner */
-      if (handed && !(save.basic ?? false) && !spell.system?.defense?.save?.basic && !traitImm) {
+      /* 0.13.8 (cm-16, Rhea: "Yes, every caster"): a player's or the GM's cast too, unless the spell has damage of its own on its card
+         (that damage is the card's and Toolbelt's, so it is never rolled twice); only the degree text's damage is rolled here */
+      const ownDamage = !handed && hasOwnDamage(spell);
+      /* 0.13.8 review 4: damage in the degree text on top of the card's own: said to the GM, not dropped without a word */
+      if (ownDamage && !(save.basic ?? false) && !traitImm && /@Damage\[/i.test(degreeHtml(html)[save.degree] ?? ""))
+        rows.push({ state: "gm", name, text: `its damage in the text, besides the card's own: left to you (${text})`, hidden: true });
+      if (!ownDamage && !(save.basic ?? false) && !spell.system?.defense?.save?.basic && !traitImm) {
         try {
-          const d = await degreeDamage(actor, token, spell, html, save, { caster, casterToken, name, hidden });
+          const d = await degreeDamage(actor, token, spell, html, save, { caster, casterToken, name, hidden, message });
           if (d) rows.unshift(d);
         } catch (e) {
           console.error(`${ID} | degree damage`, e);
@@ -278,9 +293,19 @@ async function putOn(actor, token, c, { caster, casterToken, spell, save, name, 
 /** A degree's own damage (0.13.7): its inline rolls, enriched with the spell's roll data at its cast rank, rolled as one PF2e damage roll
     under the caster's name and applied to the creature that saved with its resistances. Null when the degree has none, or its damage hangs
     on something else (another save, "if"): then a GM-only row says so. */
-async function degreeDamage(actor, token, spell, html, save, { caster, casterToken, name, hidden }) {
+/** 0.13.8 review 6: an area's damage is rolled once for every creature it catches (the rules), so one roll per cast card and formula */
+const ROLLS = new Map();
+async function degreeDamage(actor, token, base, html, save, { caster, casterToken, name, hidden, message }) {
   const para = degreeHtml(html)[save.degree];
   if (!para || !/@Damage\[/i.test(para)) return null;
+  /* 0.13.8 review 3: the cast rank's version of the spell (a PF2e save card's origin is the base spell) */
+  const rank = castRank(base, save);
+  let spell = base;
+  try {
+    if (rank && Number(rank) !== Number(base.rank)) spell = base.loadVariant?.({ castRank: Number(rank) }) ?? base;
+  } catch {
+    spell = base;
+  }
   const words = degreeTexts(html)[save.degree] ?? "";
   const enriched = await foundry.applications.ux.TextEditor.implementation.enrichHTML(para, { rollData: spell.getRollData?.() ?? {} });
   const box = document.createElement("div");
@@ -290,14 +315,24 @@ async function degreeDamage(actor, token, spell, html, save, { caster, casterTok
   if (!plan) return { state: "gm", name, text: `its damage (${words})`, hidden: true };
   const DamageRoll = CONFIG.Dice.rolls.find(r => r.name === "DamageRoll");
   const formula = plan.formulas.length === 1 ? plan.formulas[0] : `{${plan.formulas.map(f => f.replace(/^\{|\}$/g, "")).join(",")}}`;
-  const roll = await new DamageRoll(formula, spell.getRollData?.() ?? {}).evaluate();
+  /* a Toolbelt row sits on the cast card itself (one card for every target); PF2e's own save cards are one per target, so those share
+     the spell's origin for a few minutes (a recast of the same spell that soon is the one case this would join) */
+  const onCast = message?.item?.type === "spell";
+  const key = onCast ? `card:${message.id}|${formula}` : `origin:${save.origin ?? base.uuid}|${formula}`;
+  const ttl = k => (k.startsWith("card:") ? 10 : 3) * 60 * 1000;
+  for (const [k, v] of ROLLS) if (Date.now() - v.at > ttl(k)) ROLLS.delete(k);
+  const kept = ROLLS.get(key)?.roll;
+  const roll = kept ?? (await new DamageRoll(formula, spell.getRollData?.() ?? {}).evaluate());
+  if (!kept) ROLLS.set(key, { roll, at: Date.now() });
   const speaker = ChatMessage.implementation.getSpeaker({ actor: caster, token: casterToken ?? undefined });
   const gms = game.users.filter(u => u.isGM).map(u => u.id);
+  /* 0.13.8 review 5: a hidden caster, or a cast card kept from players (whispered or blind), keeps its damage card the GMs' too */
+  const secret = hidden || !!casterToken?.hidden || nameHidden(casterToken) || !!message?.blind || (message?.whisper?.length ?? 0) > 0;
   await ChatMessage.implementation.create({
     speaker,
     rolls: [roll],
-    flavor: `<strong>${escHTML(spell.name)}</strong>: ${escHTML(name)}, ${["critical failure", "failure", "success", "critical success"][save.degree]} (already applied by Conditions Manager)`,
-    ...(hidden ? { whisper: gms } : {}),
+    flavor: `<strong>${escHTML(spell.name)}</strong>: ${escHTML(name)}, ${["critical failure", "failure", "success", "critical success"][save.degree]}${kept ? " (the same roll as the others it caught)" : ""} (already applied by Conditions Manager)`,
+    ...(secret ? { whisper: gms } : {}),
     flags: { [ID]: { degreeDamage: { card: save.card ?? null, actor: actor.uuid } } },
   });
   const since = Date.now();

@@ -2579,6 +2579,9 @@ t("0.13.7: Phantasmal Killer's results read (damage words, nested inline rolls),
   assert.equal(SSL.saveHead("Test Hero", { value: 19, dc: 27, degree: 1 }), "Test Hero: 19 vs DC 27, failure.");
   assert.equal(SSL.saveHead("Test Hero", { value: 13, dc: null, degree: 1 }), "Test Hero: 13, failure.");
   assert.equal(SSL.saveHead("Test Hero", { value: null, dc: 27, degree: 2 }), "Test Hero: DC 27, success.");
+  assert.equal(SSL.hasOwnDamage({ system: { damage: {} } }), false); /* 0.13.8: Phantasmal Killer: damage only in its degree text */
+  assert.equal(SSL.hasOwnDamage({ system: { damage: { a: { formula: "2d6" } } } }), true);
+  assert.equal(SSL.hasOwnDamage(null), false);
   assert.equal(SSL.saveHead("Test Hero", { degree: 3 }), "Test Hero: critical success.");
   assert.deepEqual(
     spellSaveWords(
