@@ -277,3 +277,52 @@ Rhea asked for a review of the night's releases, and added: "Make sure Fable isn
 - PF2e's own code was not read (what a damage-taken card's origin holds in every case).
 - Saturday's cards in the live world were not read again.
 - The 0.13.11 build in progress (one damage system) was left alone.
+
+## Second pass on 0.13.10 (2026-12-15, early morning Eastern)
+
+An earlier review of the same release was stopped before it could check its own leads. Each lead was checked here against the code at `8f31f50`. Its one security lead is recorded in the private security review, not here.
+
+| Id | Severity | What |
+|---|---|---|
+| CM-23 | Medium | A monster's or NPC's own Battle Medicine, rolled by hand, is recorded as Treat Wounds |
+| CM-24 | Low | A hidden healer's name reaches players in the Battle Medicine line and the effect's name |
+| CM-25 | Low | A hit boon's temporary HP can be given twice if the flag write fails |
+| CM-26 | Note | While a boon feat is on the scene, every damage card goes through the queue |
+
+### CM-23 (Medium): an NPC's own Battle Medicine counts as Treat Wounds
+
+- **Status:** open.
+- **Where:** `slugsOf` and `isBattleMedicine` in `scripts/after.mjs` (both read only `itemTypes.feat`, and the card looked for must have origin type `feat`), then `handleAfter` and `battleMedicineFor`.
+- **What is wrong:** an NPC has no feats: its Battle Medicine is an `action` item (the Encounter Builder reads it that way, and `battleMedicineFor` itself accepts an `action` card). So when the GM rolls an NPC's Battle Medicine by hand, `isBattleMedicine` says no. `battleMedicineFor` then finds the NPC's own card and returns nothing, because the healer is the roller. The check is recorded as Treat Wounds: the patient gets Treat Wounds immunity (an hour) and not that healer's Battle Medicine immunity (a day), and a success can take wounded off.
+- **Why it matters:** Battle Medicine "does not make them immune to, or otherwise count as, Treat Wounds" (Archives of Nethys, Feats 5125). The Runner's own note sends the GM down this path when a monster has no Medicine to roll ("use Battle Medicine from their sheet"). The Runner's own Battle Medicine checks are stamped and are not affected.
+- **Suggested fix:** let `isBattleMedicine` and `slugsOf` read `action` items too, and accept origin type `action` for the card.
+- **Checked:** by reading. Not run in Foundry; that PF2e keeps an NPC's Battle Medicine as an `action` item was not looked up in PF2e's code.
+
+### CM-24 (Low): a hidden healer's name reaches players
+
+- **Status:** open.
+- **Where:** `medicine` in `scripts/after.mjs` (`by` is the healer token's name, with no hidden test) and `afterWhat` in `scripts/afterlogic.mjs`.
+- **What is wrong:** the patient's row reads "is now immune to <healer>'s Battle Medicine" for every reader, and the effect on the patient is named "Battle Medicine by <healer>". The 0.13.10 review fix hid the healer only in the new "rolled by" row.
+- **Why it matters:** the module's rule is that players see only who got an effect; a hidden or unnamed healer is the GM's to reveal. It needs a hidden creature to heal someone the players can see, so it is rare.
+- **Suggested fix:** use the same hidden and name-hidden test for `by` in the players' line; the effect's name has to stay as PF2e Workbench expects it, so say in the feature doc that it shows.
+
+### CM-25 (Low): temporary HP can be given twice
+
+- **Status:** open.
+- **Where:** `handleHitBoon` and `setPending` in `scripts/hitboons.mjs`.
+- **What is wrong:** the boon is given first and the waiting flag is cleared after, and `setPending` swallows its own error. If that write fails, the flag stays at "hit" and the next damage card on the kept target gives the boon again.
+- **Why it matters:** it needs a failed actor update, so it is unlikely; noted because the gift can't be told from a real one.
+- **Suggested fix:** clear or advance the flag before giving, or stop when the write fails.
+
+### CM-26 (Note): every damage card is queued while a boon feat is on the scene
+
+- `boonsHere` in `scripts/hitboons.mjs` is true whenever any token on the scene has one of the two feats, so `hitBoonKind` answers "damage" for every damage card and each one takes a turn in the queue before it is dropped. No wrong result; a small cost on a busy fight. Not measured.
+
+### What the second pass did not confirm
+
+- "Rallying Charge can come from the wrong damage" and "doesn't check melee or enemy": the same ground as CM-19 and CM-20, already fixed in 0.13.11; not checked again.
+
+### What was checked and not (second pass)
+
+- Checked: each lead against `scripts/after.mjs`, `afterlogic.mjs` and `hitboons.mjs` at `8f31f50`, by reading.
+- Not checked: nothing was run in Foundry; the 0.13.11 build in progress was not read.
