@@ -26,7 +26,7 @@ A feat whose own Strike, when it hits, gives its user or the user's allies an ef
 - (hb-4) {unit} `boonOfOrigin`, `boonStep` (hit, miss, damage, someone else's damage, reroll, a later Strike), `boonInTime`, `boonWords`.
 
 ## Traps
-- PF2e's Rallying Charge feat has no rule elements: its effect is only a link in the text, and the effect's TempHP reads `@item.origin`, so an effect made without the user as its origin gives no HP.
+- PF2e's Rallying Charge feat has no rule elements: its effect is only a link in the text, and the effect's TempHP reads the origin creature's numbers, so an effect made without the user as its origin gives no HP.
 
 ## Open items
 - A Runner-run creature's Rallying Charge (its cards are the Runner's) is the Encounter Builder's to do.
