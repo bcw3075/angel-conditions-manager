@@ -156,7 +156,8 @@ async function remember(item, p, { quiet = false } = {}) {
 export async function onCondition(item, { raised = false, from = null } = {}) {
   if (item?.type !== "condition" || !tracked(item.slug)) return null;
   const actor = item.actor;
-  if (!actor) return null;
+  /* 0.14.2 test build: a creature's own rule (lowering.mjs insteadArrive, queued first) may have swapped it away already */
+  if (!actor || !actor.items.has(item.id)) return null;
   const old = recordOf(item);
   if (old && !raised) return old;
   if (raised && !(Number(item.value) > Number(from ?? old?.value ?? 0))) return old; /* lowered (a Retch, an Undo, the GM): keep the DC */
