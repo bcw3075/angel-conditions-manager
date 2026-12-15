@@ -186,6 +186,10 @@ export async function onCondition(item, { raised = false, from = null } = {}) {
       how: timed.how ?? (p && p.dc === timed.dc ? (p.how ?? null) : null),
       hidden: !!timed.hidden,
       escape: timed.escape ?? null /* 0.14.1 (part 1) */,
+      /* 0.14.1 test build 1: the source, so an Escape ends this source's other escapable copies (W6), and the rank for incapacitation */
+      origin: timed.item ?? null,
+      by: timed.by ?? null,
+      rank: timed.rank ?? null,
       dcDrop: timed.dcDrop ?? 0 /* 0.14.1 (part 5) */,
     });
   if (!p) {
@@ -327,9 +331,15 @@ async function putBack(actor, res) {
   if (actor && res?.changes) {
     /* 0.13.0: a lowering through the source record */
     const n = await asRaw(actor, () => restoreLowered(actor, res.changes));
-    const c = actor.getCondition?.(res.slug);
-    if (n && c && recordOf(c)?.how && !actor.items.has(res.item))
-      await postCard("remembered", c); /* a timed copy came back with a new id */
+    /* a timed copy comes back with a new id, granted by its effect in a raw write: its record is taken again from the effect (0.14.1
+       test build 1: an Undone Escape left the condition with no DC and no Escape button), and its card posted again */
+    if (n)
+      for (const slug of new Set(res.changes.map(x => x.slug ?? res.slug))) {
+        const c = actor.getCondition?.(slug);
+        if (!c || actor.items.has(res.item) && c.id === res.item) continue;
+        if (!recordOf(c)) await onCondition(c);
+        else if (recordOf(c)?.how || recordOf(c)?.escape) await postCard("remembered", c);
+      }
     return n > 0;
   }
   if (!actor || !res?.kept) return false;
