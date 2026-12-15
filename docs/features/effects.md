@@ -15,6 +15,7 @@ Putting a spell effect on a creature once: rank as level, the caster as origin, 
 
 - **A kept copy comes back with its own clock** (found in the 0.6.1 mixed-fight test): PF2e writes a new effect's `system.start` when it is made, even with `keepId`, so an Undone recast put the older Courageous Anthem back starting that round, a round longer than it had. `restoreCopies(actor, docs)` makes the copies and writes each one's start back; every Undo and reroll that puts an effect back uses it (buffs, after-effects, afflictions).
 - **One name test and one escape** (0.13.4, code review CM-1 and CMS-4): `nameHidden(token)` is the one test for "players can't see this name": PF2e's `playersCanSeeName` counts only when PF2e's "tokens determine NPC name visibility" rule is on (with it off, players see every name). `escHTML` is the one escape for card text, with no fallback to raw text. Every feature uses them.
+- **A degree's choice answered** (0.14.1, spell-saves.md's linked effects): `applyEffect` takes `selections` ({ rule index: value }) and sets those ChoiceSets' `selection` before the effect is made, so PF2e asks nothing.
 - **"Within the last 10 seconds" by the server's clock** (0.13.6, code review CM-13): an effect's age is the server's time as this page knows it (`clock.mjs`) less its server-stamped creation time, so a GM computer whose clock is off doesn't change the answer.
 
 ## How it works

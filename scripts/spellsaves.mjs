@@ -411,15 +411,13 @@ async function degreeEffects(actor, token, spell, html, save, { caster, casterTo
     granted = new Set();
   for (const link of effectLinks(html)) {
     let selections = null;
-    if (link.degrees) {
-      if (!link.degrees.includes(save.degree)) continue;
-    } else {
-      const src = await fromUuid(link.uuid).catch(() => null);
-      if (!src) continue;
-      const pick = degreeChoiceOf(src.system?.rules ?? [], save.degree);
-      if (pick === false || pick === null) continue; /* not by degree (the prose says who gets it), or not this degree's */
-      selections = pick;
-    }
+    if (link.degrees && !link.degrees.includes(save.degree)) continue;
+    const src = await fromUuid(link.uuid).catch(() => null);
+    if (!src) continue;
+    const pick = degreeChoiceOf(src.system?.rules ?? [], save.degree);
+    /* no degree in its name or paragraph: only an effect whose choice is the degree; one in a degree's paragraph may still ask it */
+    if (!link.degrees && (pick === false || pick === null)) continue; /* not by degree (the prose says who gets it), or not this degree's */
+    if (pick) selections = pick;
     const cast = save.card ?? message?.id ?? null;
     const res = await applyEffect(actor, link.uuid, {
       caster,
