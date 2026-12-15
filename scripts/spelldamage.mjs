@@ -487,7 +487,13 @@ export function renderSpellDamage(message, html) {
   const rec = message?.flags?.[ID]?.spellDamage;
   if (!rec || !html?.querySelector) return;
   standDown(message, html);
-  setTimeout(() => standDown(message, html), 0);
+  // Toolbelt fills its rows in after its own async work (on a page load they come later than this hook),
+  // so watch the card for a few seconds and stand down again whenever rows are added.
+  if (typeof MutationObserver === "function") {
+    const watch = new MutationObserver(() => standDown(message, html));
+    watch.observe(html, { childList: true, subtree: true });
+    setTimeout(() => watch.disconnect(), 10000);
+  }
   html.querySelector(".acm-spelldamage")?.remove();
   const gm = !!game.user.isGM;
   if (!gm && message.isContentVisible === false) return;
