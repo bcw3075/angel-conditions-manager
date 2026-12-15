@@ -255,7 +255,7 @@ export function walkSteps(w = {}) {
   return `${up}; ${down}`;
 }
 const walkWords = r =>
-  `A ${r.walk?.stat ? cap(r.walk.stat) : "new"} save at the end of each of ${r.name}'s turns walks it: ${walkSteps(r.walk)}${r.walk?.end === "petrified" ? "; with no actions left, it is petrified" : ""}.`;
+  `A ${r.walk?.stat ? cap(r.walk.stat) : "new"} save at the end of each of ${r.name}'s turns raises or lowers it: ${walkSteps(r.walk)}${r.walk?.end === "petrified" ? "; with no actions left, it is petrified" : ""}.`;
 /** 0.14.1 (part 1): "Escape (Athletics or Acrobatics, DC 26) ends it." */
 export const escapeWords = (r, showDC = true) =>
   `Escape (Athletics or Acrobatics${showDC && r.escape?.dc ? `, DC ${r.escape.dc}` : ""}) ends it.`;
@@ -266,13 +266,11 @@ export function resultWords(res, { gm = true } = {}) {
   if (res.undone) return "Undone by the GM.";
   const what = conditionName(res.slug).toLowerCase();
   /* 0.14.1: an Escape's critical failure, a walking value raised (and petrified at no actions left), a DC that drops after a try */
-  const tail = `${res.petrified ? ` ${res.name} can no longer act: petrified.` : ""}${res.endGM ? ` ${res.name} can no longer act: the rest is left to the GM.` : ""}${res.dcDropped ? ` The DC is now ${res.dcDropped.to}.` : ""}`;
+  const tail = `${res.incap ? " (Incapacitation: one degree better.)" : ""}${res.also?.length ? ` ${res.name} is no longer ${res.also.join(" or ")} either.` : ""}${res.petrified ? ` ${res.name} can no longer act: petrified.` : ""}${res.endGM ? ` ${res.name} can no longer act: the rest is left to the GM.` : ""}${res.dcDropped ? ` The DC is now ${res.dcDropped.to}.` : ""}`;
   if (res.noEscape) return `${res.name} stays ${what} and can't try to Escape again until its next turn.`;
   if (res.raised) return `${res.name} is now ${what} ${res.raised.to} (was ${res.raised.from}).${tail}`;
-  if (res.failed && res.dcDropped)
-    return `${res.left != null ? `${res.name} stays ${what} (${rounds(res.left)} left).` : `${res.name} stays ${what}${res.from ? ` ${res.from}` : ""}.`}${tail}`;
   if (res.failed)
-    return res.left != null ? `${res.name} stays ${what} (${rounds(res.left)} left).` : `${res.name} stays ${what}${res.from ? ` ${res.from}` : ""}.`;
+    return `${res.left != null ? `${res.name} stays ${what} (${rounds(res.left)} left).` : `${res.name} stays ${what}${res.from ? ` ${res.from}` : ""}.`}${tail}`;
   if (res.gone) return `${res.name}'s ${what} had already ended.`;
   if (res.shorter)
     return res.left != null
@@ -282,6 +280,6 @@ export function resultWords(res, { gm = true } = {}) {
   if (res.held === "lock")
     return `Passed, but ${res.name}'s ${what} can't be lowered${gm && res.why ? ` (${res.why})` : ""}.`; /* 0.13.0: the source record's holds */
   if (res.held === "floor") return `Passed, but ${res.name}'s ${what} is held at ${res.from}${gm && res.why ? ` (${res.why})` : ""}.`;
-  if (res.removed || !res.to) return `${res.name} is no longer ${what}.`;
-  return `${res.name} is now ${what} ${res.to} (was ${res.from}).`;
+  if (res.removed || !res.to) return `${res.name} is no longer ${what}.${tail}`;
+  return `${res.name} is now ${what} ${res.to} (was ${res.from}).${tail}`;
 }

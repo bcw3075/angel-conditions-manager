@@ -3,7 +3,7 @@
    module's timed-condition effect, ending on the caster's or the creature's turn as the text says), on the active GM's page. What
    the text says in a way this can't read is left to the GM on a GM-only line. The card says what went on, with the GM's Undo. A hero
    point's reroll of the save takes back what the first result put on. */
-import { ID, immuneTo, notUnderstood, nameHidden, handedOver, escHTML, applyEffect, restoreCopies } from "./effect.mjs";
+import { ID, immuneTo, notUnderstood, nameHidden, handedOver, escHTML, applyEffect, restoreCopies, effectsFrom } from "./effect.mjs";
 import { askUndo, button, tokenOf, undoFor, undoOnce } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { putTimed } from "./timers.mjs";
@@ -151,9 +151,9 @@ export async function onSpellSave(saver, save, message, slot) {
   if (!still && isSpell) {
     try {
       const fx = await degreeEffects(actor, token, spell, html, save, { caster, casterToken, name, hidden, message });
-      rows.push(...fx.rows);
+      rows.push(...fx.rows.filter(x => x.state !== "already")); /* an effect already on needs no line */
       granted = fx.granted;
-      effected = fx.rows.some(x => x.state === "effect");
+      effected = fx.rows.some(x => x.state === "effect" || x.state === "already");
     } catch (e) {
       console.error(`${ID} | degree effect`, e);
       rows.push({ state: "gm", name, text: `its spell effect: an error, see the console`, hidden: true });
@@ -395,6 +395,7 @@ async function putOn(actor, token, c, { caster, casterToken, spell, save, name, 
           at: Date.now(),
           ...(escape?.dc ? { escape } : {}),
           ...(c.dcDrop ? { dcDrop: c.dcDrop } : {}),
+          ...(hidden ? { hidden: true } : {}) /* review W7 (0.14.1): a hidden creature's card goes to the GMs only */,
           ...(c.walk ? { walk: { ...c.walk, stat: c.walk.stat ?? save.stat ?? "fortitude" } } : {}),
         },
       })
@@ -438,7 +439,13 @@ async function degreeEffects(actor, token, spell, html, save, { caster, casterTo
         actor: actor.uuid,
         hidden,
       });
-    } else if (res.state === "already") continue;
+    } else if (res.state === "already") {
+      /* review W8 (0.14.1): the cast card's own Apply (or this module) already put it on: its grants still aren't put on again */
+      for (const e of effectsFrom(actor, link.uuid, caster))
+        for (const c of actor.items.filter(i => i.type === "condition" && i.flags?.pf2e?.grantedBy?.id === e.id)) granted.add(c.slug);
+      rows.push({ state: "already", name, hidden: true });
+      continue;
+    }
     else if (res.state === "immune") rows.push({ state: "immune", name, cond: link.name, why: res.immune, hidden: true });
     else rows.push({ state: "gm", name, text: `${link.name.replace(/^Spell Effect:\s*/i, "")}: ${res.state === "choice" ? "it asks a choice" : "it could not be put on"}`, hidden: true });
   }

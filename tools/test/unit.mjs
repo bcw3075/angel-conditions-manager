@@ -2956,6 +2956,7 @@ t("0.14.0: saves that aren't spells (A2), the better reader (A1, B2), temporary 
   /* 0.14.1 (part 3): with one save in the text, whenever it is rolled it is this one, so the head no longer sends it to the GM; with two
      saves a head naming another moment still does (0.14.0 review F4) */
   assert.equal(readResults(`<p>If the creature moves, it must succeed at a @Check[reflex|dc:20] save or fall ${C("j")}{Prone}.</p>`, {})[1].gm, false);
+  assert.equal(readResults(`<p>When the wight hits a creature, the creature must succeed at a @Check[reflex|dc:20] save or fall ${C("j")}{Prone}.</p>`, {})[1].gm, false);
   assert.equal(
     readResults(`<p>Make a @Check[will|dc:18] save. If the creature moves, it must succeed at a @Check[reflex|dc:20] save or fall ${C("j")}{Prone}.</p>`, {})[1].gm,
     true
@@ -3121,6 +3122,18 @@ t("0.14.1: Escape, linked effects by degree, a critical-failure bracket, build-u
     DCL.resultWords({ name: "Test Hero", slug: "paralyzed", failed: true, from: null, dcDropped: { from: 25, to: 24 } }),
     "Test Hero stays paralyzed. The DC is now 24."
   );
+  /* the independent review's cases (L1 to L8) */
+  const sk = SSL.readResult("The target is sickened 1 and must attempt a Fortitude save at the end of each of its turns.");
+  assert.equal(sk.gm || sk.rest, true); /* L2: another condition's ongoing save isn't dropped */
+  assert.equal(SSL.newSaveClause("It must attempt a Will save at the end of each of its turns, taking 2d6 mental damage on a failure."), null); /* L3 */
+  const pf = SSL.degreeTexts(`<p>The target must succeed at a @Check[fortitude|dc:30] save or be ${C("s", "Slowed 1")} and must attempt a Fortitude save at the end of each of its turns. On a failed save, the slowed condition increases by 1 (or 2 on a critical failure). A successful save reduces the slowed condition by 1.</p>`);
+  assert.equal(pf[0], undefined); /* L4: the walk's own bracket isn't the save's critical failure */
+  assert.deepEqual(SSL.readResult(pf[1]).conds[0].walk?.upCrit, 2); /* L6: the follow-ups come along */
+  const web = SSL.readResult("The target is immobilized until it Escapes the web or until the end of your next turn.");
+  assert.equal(web.conds.some(c => c.slug === "immobilized") || web.gm || web.rest, true); /* L5: never lost silently */
+  assert.equal(SSL.escapeOf("It is immobilized until it Escapes the web.").text, "It is immobilized.");
+  assert.equal(SSL.stackOf("Further failed saves against the bite increase the condition value by 1.").slug, null); /* L7 */
+  assert.deepEqual(SSL.effectLinks(`<p><strong>Failure</strong> @UUID[Compendium.pf2e.spell-effects.Item.a]{Spell Effect: Q (Success)}</p>`)[0].degrees, []); /* L8 */
   /* the card's line */
   assert.deepEqual(
     spellSaveWords([{ state: "on", name: "Test Hero", cond: "immobilized", value: null, duration: { value: 1, unit: "rounds" }, escape: { dc: 20 } }], { gm: false }),

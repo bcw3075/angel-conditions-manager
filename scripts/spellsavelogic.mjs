@@ -89,6 +89,18 @@ export function degreeTexts(html) {
        each such save." right after it (a ghoul's Paralysis) is this result's new save */
     const next = /^([^.]*\.)/.exec(further ? after.slice(further[0].length).trim() : after);
     if (next && newSaveClause(next[1])?.text === "") result += ` ${next[1]}`;
+    /* review L6: a walking value's follow-up sentences ("On a failed save, the slowed condition increases by 1 ...") */
+    if (WALK_START.test(result)) {
+      let rest = after;
+      for (let k = 0; k < 4; k++) {
+        const sm = /^([^.]*\.)\s*/.exec(rest);
+        if (!sm || !walkPart(sm[1], "slowed")) break;
+        if (!result.includes(sm[1])) result += ` ${sm[1]}`;
+        rest = rest.slice(sm[0].length);
+      }
+    }
+    /* review L1 (weighed, kept): with one save in the text, a head's condition ("If the Strike hits", "If the target is already
+       frightened") decides whether the save is rolled at all, so a rolled save met it; the sweep showed 70 such heads, nearly all a hit */
     out[1] =
       saves !== 1 && /\b(if|each|every|whenever|when|at the (?:start|end)|after|until|while|later)\b/i.test(head)
         ? `If ${must[0].trim()}` /* an "if" sends the whole degree to the GM */
@@ -102,10 +114,14 @@ export function degreeTexts(html) {
     body sentence alike) */
 function bracketed(out) {
   if (out[1] != null && out[0] == null) {
-    const b = critBracket(out[1]);
+    /* review L4: only the first sentence's bracket (a walking save's "(or 2 on a critical failure)" later on is its own) */
+    const t = out[1],
+      cut = /^[^.]*\.(?=\s|$)/.exec(t)?.[0] ?? t;
+    const b = critBracket(cut);
     if (b) {
-      out[1] = b.fail;
-      out[0] = b.crit;
+      const tail = t.slice(cut.length);
+      out[1] = b.fail + tail;
+      out[0] = b.crit + tail;
     }
   }
   return out;
@@ -190,7 +206,7 @@ export function escapeOf(sentence) {
   const DCP =
     "(?:\\s*\\((?:the (?:[\\w']+(?: [\\w']+)*? )?)?(?:Escape )?DC (?:is )?(?:(\\d+)|(?:equal to )?your (?:spell|class) DC(?:[^)]*)?)\\)|\\s+with an? Escape DC (?:of (\\d+)|equal to your (?:spell|class) DC)|\\s+against your (?:spell|class) DC)?";
   const re = new RegExp(
-    `,?\\s*(?:or |and )?(?:until|unless) (?:it|they|the (?:target|creature)) Escapes?(?: (?:from|the) [^(,.;]*?)?${DCP}(?:,? whichever comes first)?|\\s*\\(Escape DC (\\d+)\\)|\\s+with an? Escape DC of (\\d+)`,
+    `,?\\s*(?:or |and )?(?:until|unless) (?:it|they|the (?:target|creature)) Escapes?(?: (?:from |the )[^(,.;]*?(?=\\s*(?:\\(|,|\\.|;| or |$)))?${DCP}(?:,? whichever comes first)?|\\s*\\(Escape DC (\\d+)\\)|\\s+with an? Escape DC of (\\d+)`,
     "i"
   );
   const m = re.exec(t);
@@ -208,7 +224,12 @@ export function escapeOf(sentence) {
       end += o[0].length;
     }
   }
-  return { text: (t.slice(0, m.index) + t.slice(end)).replace(/\s{2,}/g, " "), at: m.index, dc: n ? Number(n) : "save", other };
+  return {
+    text: `${t.slice(0, m.index)} ${t.slice(end)}`.replace(/\s{2,}/g, " ").replace(/\s+([,.;])/g, "$1").trim(),
+    at: m.index,
+    dc: n ? Number(n) : "save",
+    other,
+  }; /* review L5: joined with a space ("immobilized" and what follows) */
 }
 
 /** 0.14.1 (part 1): a sentence that lets the creature Escape what the result gave ("It can attempt to Escape (the DC is your spell DC).",
@@ -239,6 +260,10 @@ export function newSaveClause(sentence) {
   if (b.test(t.trim())) return { text: "", how: "duration", dcDrop: 0 };
   const m = a.exec(t);
   if (!m) return null;
+  /* review L3: "must attempt a Will save at the end of each of its turns, taking 2d6 ..." is another save, not a way out: only "can" /
+     "may" or a stated purpose ("to end the effect", "ending the effect if it succeeds") is a new save */
+  if (/\bmust\s*$/i.test(t.slice(0, m.index)) || /\bmust\b/i.test(m[0])) return null;
+  if (!/\b(?:can|may)\b/i.test(m[0]) && !/\b(?:to end|ending|ends)\b/i.test(m[0])) return null;
   const rest = (t.slice(0, m.index) + t.slice(m.index + m[0].length)).trim();
   /* the whole sentence was the clause ("It can attempt a new save ..."): nothing left but its subject */
   return { text: /^[.!]?$/.test(rest) ? "" : rest, how: "end", dcDrop: m[1] ? Number(m[1]) : 0 };
@@ -296,6 +321,7 @@ export function stackOf(sentence) {
     /^Further (?:damage dealt (?:to the creature )?by [^.]*?|failed saves against [^.]*?) increases? the (?:([a-z-]+) )?(?:condition )?(?:value|condition|amount of drain) by (\d+|one)(?: on a failed save)?(?:,? to a maximum of ([a-z-]+) (\d+))?\.?$/i.exec(
       t.trim()
     );
+  if (f && /^(?:condition|value)$/i.test(f[1] ?? "")) f[1] = undefined; /* review L7: "the condition value" names no condition */
   if (f) return { text: "", slug: (f[3] ?? f[1] ?? "").toLowerCase() || null, by: num(f[2].toLowerCase()), max: f[4] ? Number(f[4]) : null, any: false };
   const g = /^Further failed saves against [^.]*? increase the ([a-z-]+) condition\.?$/i.exec(t.trim());
   if (g) return { text: "", slug: g[1].toLowerCase(), by: 1, max: null, any: false };
@@ -434,7 +460,8 @@ export function readResult(words, { base = null, spellDur = null } = {}) {
     /* 0.14.1 (part 6): "The target is slowed 1 and must attempt a Fortitude save at the end of each of its turns; ..." */
     const ws = WALK_START.exec(s);
     let walkStart = null;
-    if (ws) {
+    if (ws && /\bslowed\b/i.test(s.slice(0, ws.index))) {
+      /* review L2: only a slowed value walks; any other condition's ongoing save stays in the words (the GM's) */
       walkStart = { stat: ws[1].toLowerCase(), incapacitation: !!ws[2] };
       s = s.slice(0, ws.index) + s.slice(ws.index + ws[0].length);
     }
@@ -663,7 +690,8 @@ export function effectLinks(html) {
     const name = (m[2] ?? m[1].split(".").pop()).trim();
     const tag = /\(((?:Critical )?(?:Success|Failure))(?: or ((?:Critical )?(?:Success|Failure)))?\)\s*$/i.exec(name);
     const inPara = paras.find(p => m.index > p.from && m.index < p.to);
-    const degrees = tag ? [tag[1], tag[2]].filter(Boolean).map(x => DEGREES[x.toLowerCase()]) : inPara ? [inPara.d] : null;
+    let degrees = tag ? [tag[1], tag[2]].filter(Boolean).map(x => DEGREES[x.toLowerCase()]) : inPara ? [inPara.d] : null;
+    if (tag && inPara && !degrees.includes(inPara.d)) degrees = []; /* review L8: its name and its paragraph disagree: the GM's */
     if (!out.some(o => o.uuid === m[1])) out.push({ uuid: m[1], name, degrees, inDegree: inPara?.d ?? null });
   }
   return out;
