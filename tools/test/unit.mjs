@@ -2171,6 +2171,11 @@ t("smite: the extension while the enemy stays hostile", () => {
   assert.equal(e.action, "keep");
   assert.equal(e.state.hostile, false); /* that turn's attacks don't count for the next */
   assert.equal(onEnemyTurnEnd(e.state, 3).action, "end"); /* a peaceful round 3: it ends */
+  /* 0.13.10 (found live): the enemy last in the order; its turn end arrives with the combat already in round 3. The round passed is
+     endedRound's (the turn's own, 2), so the Smite is kept, not ended a round early. */
+  const wrapped = { round: 3, previous: { round: 2, combatantId: "enemy" } };
+  assert.equal(onEnemyTurnEnd(r.state, SE.endedRound(wrapped, "enemy")).action, "keep");
+  assert.equal(onEnemyTurnEnd({ through: 3, hostile: false }, wrapped.round).action, "end"); /* what the old code did */
   const h = onHostile(e.state, { round: 3, enemyTurn: true }).state;
   e = onEnemyTurnEnd(h, 3);
   assert.equal(e.action, "extend");

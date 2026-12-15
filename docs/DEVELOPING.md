@@ -43,7 +43,7 @@ Since 0.13.6 a GitHub Action runs the unit tests (and doccheck) on every push to
 | module | `docs/features/module.md` | scripts/main.mjs, scripts/clock.mjs, scripts/guardlogic.mjs, scripts/guard.mjs, scripts/shared.mjs, scripts/commonlogic.mjs, scripts/outside.mjs, scripts/outsidelogic.mjs, module.json, tools/test/unit.mjs, tools/test/fakes.mjs, .github/workflows/tests.yml, tools/setup/calendar-off.js | 13 |
 | one-strike | `docs/features/one-strike.md` | scripts/onestrike.mjs, scripts/onestrikelogic.mjs | 4 |
 | restoration | `docs/features/restoration.md` | scripts/relief.mjs, scripts/relieflogic.mjs | 8 |
-| smite | `docs/features/smite.md` | scripts/smite.mjs, scripts/smitelogic.mjs | 6 |
+| smite | `docs/features/smite.md` | scripts/smite.mjs, scripts/smitelogic.mjs | 7 |
 | sources | `docs/features/sources.md` | scripts/sources.mjs, scripts/sourcelogic.mjs | 7 |
 | spell-ending | `docs/features/spell-ending.md` | scripts/spellend.mjs, scripts/spellendlogic.mjs | 6 |
 | spell-saves | `docs/features/spell-saves.md` | scripts/spellsaves.mjs, scripts/spellsavelogic.mjs | 15 |

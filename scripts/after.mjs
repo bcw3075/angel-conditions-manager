@@ -411,17 +411,21 @@ export async function handleAfter(message, kind = afterCardKind(message), { lost
           same = last.patients ?? null;
         }
       }
-      const patients = same?.length
+      let patients = same?.length
         ? (await Promise.all(same.map(u => fromUuid(u).catch(() => null)))).filter(t => t?.actor)
         : await patientsOf(message);
       bm = kind === "medicine" && isBattleMedicine(message, actor);
       /* 0.13.10: someone else's Battle Medicine rolled on this sheet counts as theirs */
-      const other =
-        kind === "medicine" &&
-        !isBattleMedicine(message, actor, { own: true }) &&
-        (!slugsOf(actor).includes("battle-medicine") || patients.some(t => t.actor === actor || t.actor?.uuid === actor.uuid))
-          ? await battleMedicineFor(message, actor, patients)
-          : null;
+      let other = null;
+      if (kind === "medicine" && !isBattleMedicine(message, actor, { own: true })) {
+        if (!patients.length && token?.actor) {
+          /* found live: rolled from the card with only the patient selected (nothing targeted); the card naming the roller's own token is
+             the patient */
+          other = await battleMedicineFor(message, actor, [token]);
+          if (other) patients = [token];
+        } else if (!slugsOf(actor).includes("battle-medicine") || patients.some(t => t.actor === actor || t.actor?.uuid === actor.uuid))
+          other = await battleMedicineFor(message, actor, patients);
+      }
       if (other) {
         bm = true;
         await medicine(message, rows, { healer: other.healer, healerToken: other.token, bm, patients, degree });

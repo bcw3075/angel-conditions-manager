@@ -38,7 +38,7 @@ What an action leaves behind, put on by itself: Treat Wounds and Battle Medicine
 - Guidance's immunity and the cooldown rows are in `buffs.mjs` (`SPELL_COOLDOWN`): the row keeps the immunity's id (`imm`) so the cast's Undo takes it off too.
 
 ## Checks
-- (ae-bm2) {live} A Battle Medicine card by one creature naming a patient, then the Treat Wounds check rolled from that card with the patient's token selected: the patient gets Battle Medicine by the card's creature for 1 day (not Treat Wounds' hour), and the line says the check was rolled on the patient's sheet.
+- (ae-bm2) {live} A Battle Medicine card by one creature naming a patient, then the Treat Wounds check rolled from that card with the patient's token selected: the patient gets Battle Medicine by the card's creature for 1 day (not Treat Wounds' hour), and the line says the check was rolled on the patient's sheet. With nothing targeted and only the patient selected, the selected token counts as the patient.
 - (ae-1) {live} {player} Treat Wounds by PF2e's action (as Test Player, a patient targeted): the patient gets Treat Wounds immunity for 1 hour; with the healer's Continual Recovery 10 minutes; Test Player sees the line, no Undo; the GM's Undo takes it off.
 - (ae-2) {live} Treat Wounds on a patient already immune: nothing new; the card says already immune. With no patient targeted: the card says so.
 - (ae-3) {live} Battle Medicine from the feat's card (its Treat Wounds link) and in an encounter: Battle Medicine immunity from that healer for 1 day, not Treat Wounds immunity; a second healer's Battle Medicine on the same patient still works.

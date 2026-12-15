@@ -24,11 +24,13 @@ Durations that depend on hostile actions: a champion's Smite keeps going while t
 - (sm-1) {live} {player} A champion uses Smite on an enemy in an encounter (PF2e's effect, the enemy marked): its Strike damage carries the bonus. The enemy Strikes an ally on its turn: a card says Smite is extended; at the start of the champion's next turn the effect is still on and the bonus still applies.
 - (sm-2) {live} The enemy's next turn with no hostile action: at its end the effect is gone and the card says so; the GM's Undo puts it back. With a hostile action that turn instead: it stays another round.
 - (sm-3) {live} With no hostile action at all, PF2e ends Smite at the start of the champion's turn and the module posts nothing. Using Smite again on another enemy leaves one effect. An extended Smite ends when its enemy is defeated, and when the encounter ends.
+- (sm-7) {live} The marked enemy last in the turn order Strikes in round 1: its turn end (the round wraps) keeps the Smite; with no hostile act in round 2 it ends at that turn's end.
 - (sm-6) {live} A Runner monster (Monster Turns ticked) marked by Smite Strikes the champion on its turn and misses: a card says Smite is extended, and at the monster's turn end it isn't ended.
 - (sm-4) {live} Juvenile Companion on a companion that then Strikes: the effect ends with a card; Bind Undead on an undead that its caster then Strikes: the effect ends; a Strike on the bound undead by a foe of the caster leaves it.
 - (sm-5) {unit} `nextTurnRound`, `onHostile`, `onEnemyTurnEnd`, `hostileToSmiter`, `hostileEnds`, `smiteWords`.
 
 ## Traps
+- PF2e fires pf2e.endTurn for a round's last turn with combat.round already the next: read the ended turn's round with endedRound (spellendlogic.mjs) inside the hook, before the queue (0.13.10: an enemy last in the order ended its extended Smite a round early).
 - PF2e ends an effect at its own expiry whatever a module wants, so an extension has to take the duration over (unlimited) and end it itself.
 
 ## Open items

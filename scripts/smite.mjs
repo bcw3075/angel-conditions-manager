@@ -4,6 +4,7 @@
 import { ID, restoreCopies, nameHidden as nameRuleHides } from "./effect.mjs";
 import { askUndo, button, docSync, esc, isActiveGM, later, undoFor, undoOnce } from "./shared.mjs";
 import { hostileAct } from "./maneuvers.mjs";
+import { endedRound } from "./spellendlogic.mjs";
 import { SMITE_EFFECT, ENDS_ON_HOSTILE, hostileEnds, onHostile, onEnemyTurnEnd, hostileToSmiter, smiteWords } from "./smitelogic.mjs";
 
 const on = () => {
@@ -126,13 +127,13 @@ async function end(kind, s) {
 }
 
 /** The end of a creature's turn: the Smites that mark it are kept, extended or ended. */
-export async function smiteTurnEnd(combatant) {
+export async function smiteTurnEnd(combatant, round = combatant?.parent?.round) {
   if (!isActiveGM() || !on()) return;
   const combat = combatant?.parent;
   if (!combat) return;
   for (const s of smites(combat)) {
     if (s.enemyCombatant?.id !== combatant.id) continue;
-    const r = onEnemyTurnEnd(stateOf(s.effect), combat.round);
+    const r = onEnemyTurnEnd(stateOf(s.effect), round);
     if (r.action === "end") await end("ended", s);
     else if (r.state && stateOf(s.effect)) await s.effect.update({ [`flags.${ID}.smite`]: Forced({ ...r.state, combat: combat.id }) });
   }
@@ -181,7 +182,11 @@ export function smiteHooks() {
     }
   });
   Hooks.on("pf2e.endTurn", combatant => {
-    if (isActiveGM() && on()) later(() => smiteTurnEnd(combatant));
+    /* 0.13.10 (found live): when the marked enemy is last in the order, PF2e calls this after the round has moved on, so the ended
+       turn's round is read here, at once, by endedRound (combat.previous moves on); counting the new round ended an
+       extended Smite one round early. */
+    const round = endedRound(combatant?.parent, combatant?.id);
+    if (isActiveGM() && on()) later(() => smiteTurnEnd(combatant, round));
   });
   Hooks.on("pf2e.startTurn", combatant => {
     if (isActiveGM() && on()) later(() => smiteSweep(combatant?.parent));
