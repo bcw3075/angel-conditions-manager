@@ -2953,7 +2953,13 @@ t("0.14.0: saves that aren't spells (A2), the better reader (A1, B2), temporary 
   assert.equal(IML.immunityFor(IML.readImmunity(`<p>A creature that critically fails is then temporarily immune for 1 hour.</p>`), 2), null);
   assert.equal(SSL.isSaveText(`<p>@Check[flat|dc:5] then @Check[will|dc:20].</p>`), true);
   assert.equal(SSL.isSaveText(`<p>@Check[flat|dc:5] only.</p>`), false);
-  assert.equal(readResults(`<p>If the creature moves, it must succeed at a @Check[reflex|dc:20] save or fall ${C("j")}{Prone}.</p>`, {})[1].gm, true);
+  /* 0.14.1 (part 3): with one save in the text, whenever it is rolled it is this one, so the head no longer sends it to the GM; with two
+     saves a head naming another moment still does (0.14.0 review F4) */
+  assert.equal(readResults(`<p>If the creature moves, it must succeed at a @Check[reflex|dc:20] save or fall ${C("j")}{Prone}.</p>`, {})[1].gm, false);
+  assert.equal(
+    readResults(`<p>Make a @Check[will|dc:18] save. If the creature moves, it must succeed at a @Check[reflex|dc:20] save or fall ${C("j")}{Prone}.</p>`, {})[1].gm,
+    true
+  );
   assert.deepEqual(readResults(`<p>The target must succeed at a @Check[will|dc:20] save or be ${C("j")}{Dazzled} for 1 round.</p>`, {})[1].conds.map(c => c.slug), ["dazzled"]);
   /* a degree's immunity sentence isn't left to the GM as "the rest" */
   assert.equal(readResults(`<p>@Check[will|dc:20]</p><p><strong>Critical Success</strong> The target is unaffected and is temporarily immune for 24 hours.</p><p><strong>Failure</strong> The target is ${C("t")}{Frightened 1}.</p>`, {})[3].rest, false);

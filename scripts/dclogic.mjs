@@ -151,7 +151,9 @@ export function newSaveRule(text) {
     Retch or a new save): { slug, item, how, card } from its roll option `acm:reduce:<slug>:<item id>:<retch|end|reduce|duration>[:<turn-end card id>]`;
     reroll: a hero point's reroll (PF2e makes a new card). */
 export function saveFacts(ctx) {
-  if (!ctx || ctx.type !== "saving-throw") return null;
+  /* 0.14.1 (part 1): the module's own Escape roll is a skill check (Athletics or Acrobatics), marked like its new saves */
+  const escapeRoll = ctx?.type === "skill-check" && (ctx.options ?? []).some(o => /^acm:reduce:[^:]+:[^:]+:escape(?::|$)/.test(o));
+  if (!ctx || (ctx.type !== "saving-throw" && !escapeRoll)) return null;
   const dc = Number(ctx.dc?.value);
   if (!Number.isFinite(dc) || dc <= 0) return null;
   const stat = String(ctx.statistic ?? (ctx.domains ?? []).find(d => ["fortitude", "reflex", "will"].includes(d)) ?? "");
@@ -181,9 +183,18 @@ export function saveFacts(ctx) {
 /** How much a Retch takes off sickened: critical success 2, success 1, otherwise 0. */
 export const retchDrop = degree => (degree === 3 ? 2 : degree === 2 ? 1 : 0);
 
-/** What a new save does to a condition: { remove: true } or { drop: n } or null (failed). how: "end" or "reduce". */
-export function newSaveResult(degree, how) {
-  if (degree == null || degree < 2) return null;
+/** What a new save does to a condition: { remove: true } or { drop: n } or null (failed). how: "end" or "reduce"; "walk" (0.14.1, part
+    6: a failure raises it, a success lowers it, by the text's numbers: { raise: n } or { drop: n }); "escape" (0.14.1, part 1: a success
+    ends this source's copy, a critical failure can't try again until its next turn: { noEscape: true }). */
+export function newSaveResult(degree, how, walk = null) {
+  if (degree == null) return null;
+  if (how === "walk") {
+    const w = walk ?? {};
+    if (degree >= 2) return { drop: degree === 3 && w.downCrit ? w.downCrit : (w.down ?? 1) };
+    return { raise: degree === 0 && w.upCrit ? w.upCrit : (w.up ?? 1) };
+  }
+  if (how === "escape") return degree >= 2 ? { remove: true } : degree === 0 ? { noEscape: true } : null;
+  if (degree < 2) return null;
   if (how === "duration") return degree === 3 ? { remove: true } : { shorter: true };
   return how === "reduce" ? { drop: degree === 3 ? 2 : 1 } : { remove: true };
 }
@@ -220,7 +231,7 @@ export function dcCardWords(kind, r, { showDC = true } = {}) {
     from = r.source ? ` (from ${r.source})` : "";
   switch (kind) {
     case "remembered":
-      return `${r.name} is ${what.toLowerCase()}: the ${dc} is remembered${from}.${r.slug === RETCH.slug ? " Retch (1 action) rolls it." : r.how ? ` A new save at the end of each of ${r.name}'s turns ${r.how === "reduce" ? "reduces it" : r.how === "duration" ? "shortens it (a critical success ends it)" : "ends it"}.` : ""}`;
+      return `${r.name} is ${what.toLowerCase()}: the ${dc} is remembered${from}.${r.slug === RETCH.slug ? " Retch (1 action) rolls it." : r.how === "walk" ? ` ${walkWords(r)}` : r.how ? ` A new save at the end of each of ${r.name}'s turns ${r.how === "reduce" ? "reduces it" : r.how === "duration" ? "shortens it (a critical success ends it)" : "ends it"}${r.dcDrop ? `, and its DC drops by ${r.dcDrop} after each try` : ""}.` : ""}${r.escape ? ` ${escapeWords(r, showDC)}` : ""}`;
     case "nodc":
       return `${r.name} is ${what.toLowerCase()}, but no DC is known for it. The GM can set one for Retch.`;
     case "remind":
@@ -229,17 +240,37 @@ export function dcCardWords(kind, r, { showDC = true } = {}) {
       /* 0.13.9 (game review item 10, Paralyze): a timed condition says how long is left and that it counts down by itself */
       if (r.how === "duration" && r.left != null)
         return `End of ${r.name}'s turn: ${what.toLowerCase()}${from} has ${rounds(r.left)} left and counts down by itself. A new ${dc} takes 1 more round off on a success and ends it on a critical success.`;
+      if (r.how === "walk")
+        return `End of ${r.name}'s turn: a new ${dc}${r.walk?.incapacitation ? " (incapacitation)" : ""} against ${what.toLowerCase()}${from}: ${walkSteps(r.walk)}.`;
       return `End of ${r.name}'s turn: a new ${dc} against ${what.toLowerCase()}${from}, to ${r.how === "reduce" ? "reduce it" : r.how === "duration" ? "shorten it by a round (a critical success ends it)" : "end it"}.`;
     default:
       return "";
   }
 }
 
+/** 0.14.1 (part 6): what a walking save does, in words: "a failure raises it by 1 (2 on a critical failure), a success lowers it by 1". */
+export function walkSteps(w = {}) {
+  const up = `a failure raises it by ${w.up ?? 1}${w.upCrit ? ` (${w.upCrit} on a critical failure)` : ""}${w.max ? `, to at most ${w.max}` : ""}`;
+  const down = `a success lowers it by ${w.down ?? 1}${w.downCrit ? ` (${w.downCrit} on a critical success)` : ""}`;
+  return `${up}; ${down}`;
+}
+const walkWords = r =>
+  `A ${r.walk?.stat ? cap(r.walk.stat) : "new"} save at the end of each of ${r.name}'s turns walks it: ${walkSteps(r.walk)}${r.walk?.end === "petrified" ? "; with no actions left, it is petrified" : ""}.`;
+/** 0.14.1 (part 1): "Escape (Athletics or Acrobatics, DC 26) ends it." */
+export const escapeWords = (r, showDC = true) =>
+  `Escape (Athletics or Acrobatics${showDC && r.escape?.dc ? `, DC ${r.escape.dc}` : ""}) ends it.`;
+
 /** The line on a save this module rolled: what came off. res: { name, slug, from, to, removed, failed, undone }. */
 export function resultWords(res, { gm = true } = {}) {
   /* 0.13.0 review B5: a hold's source is the GM's */
   if (res.undone) return "Undone by the GM.";
   const what = conditionName(res.slug).toLowerCase();
+  /* 0.14.1: an Escape's critical failure, a walking value raised (and petrified at no actions left), a DC that drops after a try */
+  const tail = `${res.petrified ? ` ${res.name} can no longer act: petrified.` : ""}${res.endGM ? ` ${res.name} can no longer act: the rest is left to the GM.` : ""}${res.dcDropped ? ` The DC is now ${res.dcDropped.to}.` : ""}`;
+  if (res.noEscape) return `${res.name} stays ${what} and can't try to Escape again until its next turn.`;
+  if (res.raised) return `${res.name} is now ${what} ${res.raised.to} (was ${res.raised.from}).${tail}`;
+  if (res.failed && res.dcDropped)
+    return `${res.left != null ? `${res.name} stays ${what} (${rounds(res.left)} left).` : `${res.name} stays ${what} ${res.from}.`}${tail}`;
   if (res.failed)
     return res.left != null ? `${res.name} stays ${what} (${rounds(res.left)} left).` : `${res.name} stays ${what} ${res.from}.`;
   if (res.gone) return `${res.name}'s ${what} had already ended.`;

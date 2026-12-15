@@ -35,6 +35,7 @@ export async function putTimed(
     stat = null,
     source = "",
     counter = null,
+    rules = null,
   } = {}
 ) {
   const actor = target?.actor ?? target;
@@ -67,6 +68,7 @@ export async function putTimed(
     source,
     by: game.user.id,
     counter,
+    rules,
   });
   if (!data) return null;
   const [eff] = await actor.createEmbeddedDocuments("Item", [data]);

@@ -83,6 +83,7 @@ export function timedEffectData(
     source = "",
     by = null,
     counter = null,
+    rules = null,
   } = {}
 ) {
   if (!condition?.uuid || NOT_TIMED.has(condition.slug)) return null;
@@ -113,6 +114,10 @@ export function timedEffectData(
           source: String(source ?? "").trim() || null,
           by,
           hidden: !!hidden,
+          /* 0.14.1: how a save's result ends besides its time: a new save at the end of its turns (and its DC dropping), an Escape */
+          ...(rules?.how ? { how: rules.how } : {}),
+          ...(rules?.dcDrop ? { dcDrop: Number(rules.dcDrop) || 0 } : {}),
+          ...(rules?.escape?.dc ? { escape: { dc: Number(rules.escape.dc) } } : {}),
           /* 0.13.1: what a counteract needs of its source: { rank, spell, item, running, traits } */
           ...(counter
             ? {

@@ -6,6 +6,7 @@ import { button as cardButton, askUndo, docSync, esc, isActiveGM, later, tokenOf
 import { lowerCondition, restoreLowered } from "./sources.mjs";
 import { asRaw } from "./lowering.mjs";
 import { onSpellSave, spellSavesOn, otherSavesOn } from "./spellsaves.mjs";
+import { newSaveRuleFor } from "./spellsavelogic.mjs";
 import { afflictOn, afflictFromSave, handleStageSave, handleExposeSave, afflictedBy, afflictionOf } from "./afflict.mjs";
 import {
   SAVE_CONDITIONS,
@@ -14,7 +15,6 @@ import {
   plainText,
   conditionsNamed,
   inflicted,
-  newSaveRule,
   saveFacts,
   degreeOf,
   retchDrop,
@@ -109,7 +109,8 @@ export async function recordSave(actor, { dc, stat, degree = null, origin, card 
     source: item.name,
     by: item.actor?.uuid ?? null,
     names: [...new Set([...conditionsNamed(text), ...inflicted(item.system?.description?.value)])],
-    how: newSaveRule(text),
+    /* 0.14.1 (part 5, the old u-5): from the paragraph of the degree rolled (Paralyze: only its critical failure allows a new save) */
+    how: newSaveRuleFor(localized(item.system?.description?.value), degree),
     at: had?.at ?? now,
     card,
   };
@@ -141,9 +142,13 @@ async function remember(item, p, { quiet = false } = {}) {
     value: item.value ?? null,
     at: Date.now(),
     ...(p.hidden ? { hidden: true } : {}),
+    /* 0.14.1: an Escape that ends it, a DC that drops after each new save, a walking value's rule */
+    ...(p.escape?.dc ? { escape: { dc: Number(p.escape.dc) } } : {}),
+    ...(p.dcDrop ? { dcDrop: Number(p.dcDrop) } : {}),
+    ...(p.walk ? { walk: p.walk } : {}),
   };
   await item.update({ [`flags.${ID}.dc`]: rec });
-  if (!quiet && how) await postCard("remembered", item); /* only when there is something to press: Retch or a new save */
+  if (!quiet && (how || rec.escape)) await postCard("remembered", item); /* only when there is something to press: Retch, a new save, Escape */
   return rec;
 }
 
@@ -180,6 +185,8 @@ export async function onCondition(item, { raised = false, from = null } = {}) {
       /* 0.13.9: a spell's result timed by this module (Paralyze's 4 rounds) keeps its text's new-save rule from the save that gave it */
       how: timed.how ?? (p && p.dc === timed.dc ? (p.how ?? null) : null),
       hidden: !!timed.hidden,
+      escape: timed.escape ?? null /* 0.14.1 (part 1) */,
+      dcDrop: timed.dcDrop ?? 0 /* 0.14.1 (part 5) */,
     });
   if (!p) {
     if (!raised && item.slug === RETCH.slug) await postCard("nodc", item);
@@ -213,6 +220,9 @@ export async function postCard(kind, item, { auto = false } = {}) {
     source: rec.source,
     how: rec.how,
     left: rec.how === "duration" ? roundsLeft(item) : null,
+    escape: rec.escape ?? null,
+    walk: rec.walk ?? null,
+    dcDrop: rec.dcDrop ?? 0,
   };
   return ChatMessage.implementation.create({
     speaker: ChatMessage.implementation.getSpeaker({ token: token?.document ?? token, actor }),
@@ -245,8 +255,27 @@ export async function rollReduce(actor, item, how = null, card = null, { auto = 
   if (!actor || !item || !rec?.dc) return null;
   how = how ?? rec.how ?? (item.slug === RETCH.slug ? "retch" : null);
   if (!how) return null;
+  /* 0.14.1 (part 1): Escape, from the remembered card at any time, against the Escape DC: the creature's better of Athletics and
+     Acrobatics (the rules also allow its unarmed attack modifier; the dialog shows the roll before it goes) */
+  if (how === "escape") {
+    if (!rec.escape?.dc) return null;
+    const skill = ["athletics", "acrobatics"]
+      .map(k => actor.skills?.[k])
+      .filter(Boolean)
+      .sort((a, b) => (b.mod ?? 0) - (a.mod ?? 0))[0];
+    if (!skill) {
+      ui.notifications?.warn(`${actor.name} has no Athletics or Acrobatics.`);
+      return null;
+    }
+    return skill.roll({
+      dc: { value: rec.escape.dc },
+      label: `Escape (${item.name})`,
+      extraRollOptions: [`acm:reduce:${item.slug}:${item.id}:escape`],
+      ...(skipDialog ? { skipDialog: true } : {}),
+    });
+  }
   if (how !== "retch" && !card) return null; /* review 1: a new save only from its turn-end card */
-  const stat = how === "retch" ? RETCH.stat : rec.stat || "fortitude";
+  const stat = how === "retch" ? RETCH.stat : how === "walk" ? rec.walk?.stat || rec.stat || "fortitude" : rec.stat || "fortitude";
   const save = actor.saves?.[stat];
   if (!save) {
     ui.notifications?.warn(`${actor.name} has no ${stat} save.`);
@@ -274,6 +303,20 @@ function retryOpen(cardId, item, { reroll = false } = {}) {
 /** Put a creature's condition back as a reduce card found it: the value it had, or the condition itself (with its DC). Only when
     nothing changed it since (review 6, 7). Answers true when put back. */
 async function putBack(actor, res) {
+  /* 0.14.1: a DC that dropped after the try goes back up, whatever else the try did */
+  if (actor && res?.dcDropped) {
+    const it = actor.items.get(res.dcDropped.item);
+    if (it && Number(recordOf(it)?.dc) === Number(res.dcDropped.to)) await it.update({ [`flags.${ID}.dc.dc`]: res.dcDropped.from });
+    if (!(res.shortened || res.changes?.length || res.kept || res.raised)) return true;
+  }
+  if (actor && res?.raised) {
+    /* 0.14.1 (part 6): a walking value raised by a failed save goes back down, and the petrified it gave comes off */
+    const it = actor.items.get(res.raised.item);
+    if (!it || Number(it.value) !== Number(res.raised.to)) return false;
+    await game.pf2e.ConditionManager.updateConditionValue(it.id, actor, res.raised.from);
+    if (res.petrified && actor.items.has(res.petrified)) await actor.deleteEmbeddedDocuments("Item", [res.petrified]);
+    return true;
+  }
   if (actor && res?.shortened) {
     /* 0.13.9: a round taken off the module's timer goes back on */
     const e = actor.items.get(res.shortened.effect);
@@ -362,11 +405,11 @@ export async function handleReduce(message, facts = saveFacts(message?.flags?.pf
     (item.type !== "condition" ||
       item.slug !== slug ||
       !rec ||
-      Number(rec.dc) !== facts.dc ||
-      (how === "retch" ? slug !== RETCH.slug : rec.how !== how))
+      Number(how === "escape" ? rec.escape?.dc : rec.dc) !== facts.dc ||
+      (how === "retch" ? slug !== RETCH.slug : how === "escape" ? !rec.escape : rec.how !== how))
   )
     return null;
-  if (item && how !== "retch" && !retryOpen(card, item, { reroll: facts.reroll })) return null; /* review 1 */
+  if (item && how !== "retch" && how !== "escape" && !retryOpen(card, item, { reroll: facts.reroll })) return null; /* review 1 */
   /* review 2: a hero point's reroll replaces the first roll: put back what that one did, then use this result */
   if (facts.reroll) {
     /* The roll a reroll replaces is this creature's latest one on that condition (`lastReduce`): PF2e deletes the first card when
@@ -399,10 +442,32 @@ export async function handleReduce(message, facts = saveFacts(message?.flags?.pf
   if (!item) res.gone = true;
   else {
     const change =
-      how === "retch" ? (retchDrop(facts.degree) ? { drop: retchDrop(facts.degree) } : null) : newSaveResult(facts.degree, how);
+      how === "retch"
+        ? retchDrop(facts.degree)
+          ? { drop: retchDrop(facts.degree) }
+          : null
+        : newSaveResult(facts.degree, how, rec?.walk ?? null);
     const giver = how === "duration" ? timedGiver(item) : null;
     const left = how === "duration" ? roundsLeft(item) : null;
-    if (!change) {
+    if (change?.noEscape) {
+      res.noEscape = true; /* 0.14.1: a critical failure can't try again until its next turn */
+      res.failed = true;
+    } else if (change?.raise) {
+      /* 0.14.1 (part 6): a failed walking save raises it, never past its maximum; with no actions left (slowed 3), the text's end */
+      const from = Number(item.value ?? 1) || 1,
+        to = Math.min(from + change.raise, rec.walk?.max ?? Infinity);
+      if (to > from) {
+        await game.pf2e.ConditionManager.updateConditionValue(item.id, actor, to);
+        res.raised = { item: item.id, from, to };
+        res.to = to;
+      } else res.failed = true;
+      if (slug === "slowed" && to >= 3) {
+        if (rec.walk?.end === "petrified" && !actor.getCondition?.("petrified")) {
+          const made = await actor.increaseCondition("petrified").catch(e => console.warn(`${ID} | petrified`, e));
+          res.petrified = made?.id ?? actor.getCondition?.("petrified")?.id ?? null;
+        } else if (rec.walk?.end === "gm") res.endGM = true;
+      }
+    } else if (!change) {
       res.failed = true;
       if (left != null) res.left = left;
     } else if (change.shorter && giver && left != null && left > 1) {
@@ -435,6 +500,14 @@ export async function handleReduce(message, facts = saveFacts(message?.flags?.pf
       }
       if (low.to <= 0 && low.changes.length) res.removed = true;
     }
+    /* 0.14.1 (part 5): "the DC cumulatively decreases by 1 on each attempt": after a try that leaves it on */
+    const still = actor.items.get(item.id);
+    if (rec?.dcDrop && ["end", "reduce", "duration"].includes(how) && still && recordOf(still)?.dc) {
+      const from = Number(recordOf(still).dc),
+        to = Math.max(1, from - rec.dcDrop);
+      await still.update({ [`flags.${ID}.dc.dc`]: to });
+      res.dcDropped = { item: still.id, from, to };
+    }
   }
   await message.update({ [`flags.${ID}.reduce`]: { ...res, undone: false } });
   await setLast(actor, { ...res, card: message.id, undone: false });
@@ -445,7 +518,7 @@ export async function handleReduce(message, facts = saveFacts(message?.flags?.pf
 export async function undoReduce(message) {
   /* code review CM-2 (0.13.5): the one Undo, in the active GM's queue (review 6's one-at-a-time now comes from askUndo) */
   const res = message?.flags?.[ID]?.reduce;
-  if (!res || !(res.kept || res.changes?.length || res.shortened)) return false;
+  if (!res || !(res.kept || res.changes?.length || res.shortened || res.raised || res.dcDropped)) return false;
   const done = await undoOnce(message, "reduce", async r => {
     if (
       await putBack(message.actor, r).catch(e => {
@@ -527,7 +600,7 @@ export async function onTurn(combatant, when) {
     const rec = recordOf(c);
     if (!rec?.dc) continue;
     if (when === "start" && rec.how === "retch") await postCard("remind", c);
-    if (when === "end" && ["end", "reduce", "duration"].includes(rec.how)) {
+    if (when === "end" && ["end", "reduce", "duration", "walk"].includes(rec.how)) {
       /* 0.9.0 (cm-7): the rules roll this save with no choice in it, so a creature no player owns (the GM's or the Runner's) gets it rolled
          here; a player's creature keeps its Save button */
       if (actor.hasPlayerOwner) await postCard("retry", c);
@@ -600,7 +673,8 @@ export function dcHooks() {
   Hooks.on("createChatMessage", message => {
     if (!isActiveGM() || !(on() || afflictOn() || spellSavesOn() || otherSavesOn()) || message.flags?.[ID]?.dcCard || message.flags?.[ID]?.afflictCard)
       return;
-    if (message.flags?.pf2e?.context?.type === "saving-throw") later(() => onSaveCard(message));
+    if (message.flags?.pf2e?.context?.type === "saving-throw" || saveFacts(message.flags?.pf2e?.context)?.reduce)
+      later(() => onSaveCard(message)); /* 0.14.1: the module's own Escape roll is a skill check */
   });
   Hooks.on("updateChatMessage", (message, change) => {
     if (!isActiveGM() || !(on() || afflictOn() || spellSavesOn() || otherSavesOn()) || !foundry.utils.hasProperty(change, `flags.${TOOLBELT}.targetHelper`))
@@ -658,6 +732,9 @@ export function renderDcs(message, html) {
       source: rec.source,
       how: rec.how,
       left: card.left ?? null /* 0.13.9 (live test): the redraw had dropped the rounds left the posted words carried */,
+      escape: rec.escape ?? null,
+      walk: rec.walk ?? null,
+      dcDrop: rec.dcDrop ?? 0,
     };
     content.replaceChildren();
     const p = document.createElement("p");
@@ -678,10 +755,15 @@ export function renderDcs(message, html) {
       rec.dc &&
       card.kind === "retry" &&
       !card.auto &&
-      ["end", "reduce", "duration"].includes(rec.how) &&
+      ["end", "reduce", "duration", "walk"].includes(rec.how) &&
       retryOpen(message.id, item)
     )
       content.append(button("Save", `A new ${dcWords(rec, showDC())}`, () => rollReduce(actor, item, rec.how, message.id)));
+    /* 0.14.1 (part 1): Escape, from any of the condition's cards, while it lasts */
+    if (mine && rec.escape?.dc)
+      content.append(
+        button("Escape", `Athletics or Acrobatics${showDC() ? ` against DC ${rec.escape.dc}` : ""} (1 action)`, () => rollReduce(actor, item, "escape"))
+      );
     if (game.user.isGM) content.append(button(rec.dc ? "Change DC" : "Set DC", "The GM sets the DC", () => askDC(item)));
     return;
   }
@@ -695,7 +777,7 @@ export function renderDcs(message, html) {
     "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
   const p = document.createElement("p");
   p.style.margin = "0";
-  p.textContent = `${res.how === "retch" ? "Retch" : "New save"}: ${resultWords(res, { gm: game.user.isGM })}`;
+  p.textContent = `${res.how === "retch" ? "Retch" : res.how === "escape" ? "Escape" : "New save"}: ${resultWords(res, { gm: game.user.isGM })}`;
   box.append(p);
   if (res.rerolled) p.textContent += " (replaced by a reroll)";
   if (game.user.isGM && !res.undone && (res.kept || res.changes?.length || res.shortened))

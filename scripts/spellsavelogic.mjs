@@ -1,6 +1,6 @@
 /* Spell save results (0.12.1), pure logic: no Foundry globals, so the unit tests run it in plain Node. Reads what a spell's text
    says each degree of its save does to the creature that saved, as conditions with a value and a duration. */
-import { plainText } from "./dclogic.mjs";
+import { plainText, newSaveRule } from "./dclogic.mjs";
 import { readHolds } from "./sourcelogic.mjs";
 import { readInteract } from "./helplogic.mjs";
 import { VALUED, num } from "./commonlogic.mjs";
@@ -75,12 +75,78 @@ export function degreeTexts(html) {
       : null;
   if (must) {
     const head = must[1] ?? "";
-    out[1] = /\b(if|each|every|whenever|when|at the (?:start|end)|after|until|while|later)\b/i.test(head)
-      ? `If ${must[0].trim()}` /* an "if" sends the whole degree to the GM */
-      : `It ${must[2].trim().replace(/^be\b/i, "is")}`;
+    /* 0.14.1 (part 3): with one save in the whole text, whenever that save is rolled it is this one ("When the wight damages a creature
+       with its claw, the creature must succeed ..."), so the head no longer matters; with more than one, a head naming another moment
+       is still the GM's (0.14.0 review F4) */
+    const saves = [...s.matchAll(/@Check\[(?:type:)?(?:fortitude|reflex|will)\b/gi)].length;
+    let result = `It ${must[2].trim().replace(/^be\b/i, "is")}`;
+    /* 0.14.1 (part 4): "Further damage dealt by the wight increases the condition value by 1 on a failed save, to a maximum of
+       drained 4." right after it belongs to this result */
+    const after = body.slice(must.index + must[0].length).trim();
+    const further = /^(Further [^.]*\bincreas[^.]*\.)/i.exec(after);
+    if (further) result += ` ${further[1]}`;
+    out[1] =
+      saves !== 1 && /\b(if|each|every|whenever|when|at the (?:start|end)|after|until|while|later)\b/i.test(head)
+        ? `If ${must[0].trim()}` /* an "if" sends the whole degree to the GM */
+        : result;
     out.fail = true;
   }
+  /* 0.14.1 (part 3): a failure with a bracket for the critical failure, and no critical failure of its own */
+  if (out[1] != null && out[0] == null) {
+    const b = critBracket(out[1]);
+    if (b) {
+      out[1] = b.fail;
+      out[0] = b.crit;
+    }
+  }
   return out;
+}
+
+const NUMS = "\\d+|one|two|three|four|five|six|ten|a|an";
+const UNIT = "(?:round|minute|hour|day)s?";
+const COND_NAMES = () => RESULT_CONDITIONS.map(x => x.replace(/-/g, "[- ]")).join("|");
+/** 0.14.1 (part 3): a failure's words with a bracket for the critical failure ("or become Frightened 1 (Frightened 2 on a critical
+    failure)", "(or Stunned 4 on a critical failure)", "(2 rounds on a critical failure)", "(on a critical failure, 2 rounds)", ", or
+    Sickened 2 on a critical failure,", "(or permanently on a critical failure)", "(and Stunned 1 on a critical failure)"): { fail, crit }.
+    A bracket this can't place keeps the critical failure as written, so the reader leaves that degree to the GM. null with no bracket. */
+export function critBracket(text) {
+  const t = String(text ?? "");
+  const m =
+    /\s*\(\s*(?:or\s+)?([^()]*?)\s+on a critical failure\s*\)|\s*\(\s*on a critical failure,\s*([^()]*?)\s*\)|,\s*or\s+([A-Za-z-]+\s+\d+)\s+on a critical failure(?=\s*[,.;])/i.exec(
+      t
+    );
+  if (!m) return null;
+  const inner = (m[1] ?? m[2] ?? m[3] ?? "").trim();
+  const fail = (t.slice(0, m.index) + t.slice(m.index + m[0].length)).replace(/\s+([,.;])/g, "$1").replace(/\s{2,}/g, " ").trim();
+  const before = t.slice(0, m.index),
+    rest = t.slice(m.index + m[0].length);
+  let crit = null;
+  const cond = new RegExp(`^(${COND_NAMES()})(?:\\s+(\\d+))?(?:\\s+((?:for (?:${NUMS}) ${UNIT})|until [^,.;]*))?$`, "i").exec(inner);
+  const dur = new RegExp(`^(?:for )?((?:${NUMS}) ${UNIT})$`, "i").exec(inner);
+  const lastOf = (re, str) => {
+    let last = null;
+    for (const x of str.matchAll(re)) last = x;
+    return last;
+  };
+  if (cond) {
+    const slug = cond[1].toLowerCase().replace(/ /g, "[- ]");
+    const at = lastOf(
+      new RegExp(`\\b${slug}(?:\\s+\\d+)?${cond[3] ? `(?:\\s+(?:for (?:${NUMS}) ${UNIT}|until [^,.;(]*))?` : ""}`, "gi"),
+      before
+    );
+    if (at) crit = before.slice(0, at.index) + inner + before.slice(at.index + at[0].length) + rest;
+  } else if (dur) {
+    const at = lastOf(new RegExp(`\\bfor (?:${NUMS}) ${UNIT}`, "gi"), before);
+    if (at) crit = before.slice(0, at.index) + `for ${dur[1]}` + before.slice(at.index + at[0].length) + rest;
+  } else if (/^permanently$/i.test(inner)) {
+    const at = lastOf(new RegExp(`\\bfor (?:${NUMS}) ${UNIT}`, "gi"), before);
+    crit = at ? before.slice(0, at.index) + "permanently" + before.slice(at.index + at[0].length) + rest : null;
+  } else if (/^and\s/i.test(inner) && new RegExp(`^and (${COND_NAMES()})(?:\\s+\\d+)?$`, "i").test(inner)) {
+    /* "It is Sickened 1 (and Stunned 1 on a critical failure)." */
+    crit = `${before} ${inner}${rest}`;
+  }
+  if (crit == null) crit = t; /* the bracket stays: the reader leaves the critical failure to the GM */
+  return { fail, crit: crit.replace(/\s+([,.;])/g, "$1").replace(/\s{2,}/g, " ").trim() };
 }
 
 /** Each degree's own HTML (0.13.7): the paragraph after <strong>Critical Success</strong> and the like, unconverted, so the Foundry side can
@@ -104,6 +170,127 @@ export function degreeDamageOf(words, formulas = []) {
   if (!formulas.length) return null;
   if (/\b(if|unless|when|whenever|instead|half|double|additional|extra|increases?)\b|\bsave\b|\bcheck\b/i.test(t)) return null;
   return { formulas: [...formulas] };
+}
+
+/** 0.14.1 (part 1): "or until it Escapes (DC 26)", "until it Escapes", "unless it Escapes (the vine's Escape DC is equal to your spell DC)",
+    "(Escape DC 28)", "with an Escape DC of 24" after a condition: { text (the sentence without it), at (where it was), dc (a number, or
+    "save": the DC of the save just rolled), other (another way out in the same clause: "or destroys the vine", "or until the cage is
+    destroyed"; the spell ending is not one) } or null. */
+export function escapeOf(sentence) {
+  const t = String(sentence ?? "");
+  const DCP =
+    "(?:\\s*\\((?:the (?:[\\w']+(?: [\\w']+)*? )?)?(?:Escape )?DC (?:is )?(?:(\\d+)|(?:equal to )?your (?:spell|class) DC(?:[^)]*)?)\\)|\\s+with an? Escape DC (?:of (\\d+)|equal to your (?:spell|class) DC)|\\s+against your (?:spell|class) DC)?";
+  const re = new RegExp(
+    `,?\\s*(?:or |and )?(?:until|unless) (?:it|they|the (?:target|creature)) Escapes?(?: (?:from|the) [^(,.;]*?)?${DCP}(?:,? whichever comes first)?|\\s*\\(Escape DC (\\d+)\\)|\\s+with an? Escape DC of (\\d+)`,
+    "i"
+  );
+  const m = re.exec(t);
+  if (!m) return null;
+  const n = m[1] ?? m[2] ?? m[3] ?? m[4];
+  let end = m.index + m[0].length,
+    other = null;
+  const tail = t.slice(end);
+  const spellEnds = /^,?\s*or (?:until )?the spell ends/i.exec(tail);
+  if (spellEnds) end += spellEnds[0].length;
+  else {
+    const o = /^,?\s*or (?!until the (?:start|end))([^.;]*?)(?=,? at which point|[.;]|$)/i.exec(tail);
+    if (o) {
+      other = o[1].trim();
+      end += o[0].length;
+    }
+  }
+  return { text: (t.slice(0, m.index) + t.slice(end)).replace(/\s{2,}/g, " "), at: m.index, dc: n ? Number(n) : "save", other };
+}
+
+/** 0.14.1 (part 1): a sentence that lets the creature Escape what the result gave ("It can attempt to Escape (the DC is your spell DC).",
+    "The creature can attempt to Escape against your spell DC to remove the restrained condition."): { dc, slug } or null. */
+export function escapeSentence(sentence) {
+  const m =
+    /^(?:it|they|the (?:target|creature)) can (?:attempt|try) to Escape(?: from [^(.]*?)?(?:\s*\((?:the )?(?:Escape )?DC (?:is )?(?:(\d+)|(?:equal to )?your (?:spell|class) DC)\)|\s+against your (?:spell|class) DC)?(?: to (?:remove|end) (?:its|the) ([a-z-]+) condition)?\.?$/i.exec(
+      String(sentence ?? "").trim()
+    );
+  return m ? { dc: m[1] ? Number(m[1]) : "save", slug: m[2] ? m[2].toLowerCase() : null } : null;
+}
+
+/** 0.14.1 (part 5): a new save at the end of the creature's turns in a result's sentence ("It can attempt a new save at the end of each of
+    its turns, and the DC cumulatively decreases by 1 on each attempt.", "... but can attempt a DC 25 Will save at the end of each of its
+    turns to end the effect", "At the end of each of its turns, it can attempt a new Will save to reduce the remaining duration by 1 round,
+    or end it entirely on a critical success."): { text (the sentence without it), how ("end" | "duration"), dcDrop } or null. */
+export function newSaveClause(sentence) {
+  const t = String(sentence ?? "");
+  const SAVE = "(?:a |another |a new )(?:DC \\d+ )?(?:(?:Fortitude|Reflex|Will) )?(?:save|saving throw)(?: save)?";
+  const a = new RegExp(
+    `,?\\s*(?:(?:but|and) )?(?:(?:it|they|the (?:target|creature)) )?(?:can )?(?:attempt|attempts|try|tries|roll|rolls) ${SAVE} at the end of (?:each of )?(?:its|their) turns?(?:,? (?:to end (?:the|this|that) (?:effect|condition|[a-z-]+ condition)(?: early)?|,? ?ending (?:the|this) effect (?:on a success|if it succeeds))|;? on a success, (?:the (?:effect|condition)|it) ends)?(?:,? and the DC (?:cumulatively )?(?:decreases|is reduced|drops) by (\\d+) (?:on|after|with) each (?:such )?(?:attempt|save|saving throw))?`,
+    "i"
+  );
+  const b = new RegExp(
+    `^At the end of each of its turns, (?:it|the target|the creature) can attempt ${SAVE} to reduce the remaining duration by 1 round,? or end it entirely on a critical success\\.?$`,
+    "i"
+  );
+  if (b.test(t.trim())) return { text: "", how: "duration", dcDrop: 0 };
+  const m = a.exec(t);
+  if (!m) return null;
+  const rest = (t.slice(0, m.index) + t.slice(m.index + m[0].length)).trim();
+  /* the whole sentence was the clause ("It can attempt a new save ..."): nothing left but its subject */
+  return { text: /^[.!]?$/.test(rest) ? "" : rest, how: "end", dcDrop: m[1] ? Number(m[1]) : 0 };
+}
+
+/** 0.14.1 (part 6): a result whose value walks with a save at the end of each turn (Petrify, Flesh to Stone, Lignify, Glacial Heart):
+    the start clause "and must attempt a Fortitude save at the end of each of its turns[; this ongoing save has the incapacitation trait]". */
+const WALK_START =
+  /,?\s*and must attempt (?:a|another) (Fortitude|Reflex|Will) save at the end of each of (?:its|their) turns(;? this ongoing save has the incapacitation trait)?/i;
+/** Its follow-up sentences: { up, upCrit } (a failure raises), { down, downCrit } (a success lowers), { max }, { end: "petrified" | "gm" },
+    { zero: true } (it ends at 0), or null for a sentence that isn't one. */
+export function walkPart(sentence, slug) {
+  const t = String(sentence ?? "").trim();
+  const N = x => num(String(x).toLowerCase());
+  let m =
+    /^(?:On a failed save|If it fails),? (?:the |its |the creature's )?([a-z-]+) (?:condition|value) increases by (\d+)(?: \(or (?:by )?(\d+) on a critical failure\))?(?:,? (?:to a maximum of|up to) ([a-z-]+) (\d+))?(?: as [^.]*)?\.?$/i.exec(
+      t
+    );
+  if (m && m[1].toLowerCase() === slug) return { up: N(m[2]), upCrit: m[3] ? N(m[3]) : null, max: m[5] ? Number(m[5]) : null };
+  m =
+    /^(?:A successful save|On a success,?)(?: reduces| the)? (?:the |its |the creature's )?([a-z-]+) (?:condition|value)(?: decreases)? by (\d+)(?: \(or by (\d+) on a critical success\))?\.?$/i.exec(
+      t
+    );
+  if (m && m[1].toLowerCase() === slug) return { down: N(m[2]), downCrit: m[3] ? N(m[3]) : null };
+  if (/^If (?:at any point )?the [a-z-]+ condition is (?:removed or )?reduced to 0,? (?:the spell|the effect|it) ends\.?$/i.test(t))
+    return { zero: true };
+  if (/^The spell also ends if the [a-z-]+ condition is removed\b/i.test(t)) return { zero: true };
+  if (/\b(?:fully unable to act|unable to act|actions are reduced to 0)\b/i.test(t))
+    return /\bpetrified\b/i.test(t) && !/\b(?:if|unless|instead)\b/i.test(t) ? { end: "petrified" } : { end: "gm", text: t };
+  return null;
+}
+
+/** 0.14.1 (part 4): a result that builds up: "(or its drained value increases by 1, to a maximum of drained 3)", "(or increases an
+    existing drained condition by 1, to a maximum of drained 4)", "(or the value of the creature's drained condition increases by 1 if it
+    already has a drained value, to a maximum of drained 4)" ({ any: true }: whatever gave the one it has), and "Further damage dealt by
+    the wight increases the condition value by 1 on a failed save, to a maximum of drained 4." / "Further failed saves against X increase
+    the slowed condition." (only what this source gave). Answers { text, slug, by, max, any } or null. */
+export function stackOf(sentence) {
+  const t = String(sentence ?? "");
+  const inl =
+    /\s*\((?:or\s+)?(?:its |the |their )?(?:value of (?:its|the creature's|their) )?([a-z-]+)? ?(?:condition |value )?(?:increases|increase) (?:its |an existing |the )?(?:([a-z-]+) (?:condition |value ))?by (\d+|one|two)(?: if (?:it|they) (?:already )?(?:has|have) (?:a |an )?[a-z-]+(?: value| condition)?)?,? (?:to|up to) a maximum of ([a-z-]+) (\d+)\)|\s*\(or increases (?:the|its) value by (\d+) if already ([a-z-]+)\)/i.exec(
+      t
+    );
+  if (inl) {
+    const slug = (inl[4] ?? inl[7] ?? inl[2] ?? inl[1] ?? "").toLowerCase();
+    return {
+      text: (t.slice(0, inl.index) + t.slice(inl.index + inl[0].length)).replace(/\s{2,}/g, " "),
+      slug,
+      by: num(String(inl[3] ?? inl[6]).toLowerCase()),
+      max: inl[5] ? Number(inl[5]) : null,
+      any: true,
+    };
+  }
+  const f =
+    /^Further (?:damage dealt (?:to the creature )?by [^.]*?|failed saves against [^.]*?) increases? the (?:([a-z-]+) )?(?:condition )?(?:value|condition|amount of drain) by (\d+|one)(?: on a failed save)?(?:,? to a maximum of ([a-z-]+) (\d+))?\.?$/i.exec(
+      t.trim()
+    );
+  if (f) return { text: "", slug: (f[3] ?? f[1] ?? "").toLowerCase() || null, by: num(f[2].toLowerCase()), max: f[4] ? Number(f[4]) : null, any: false };
+  const g = /^Further failed saves against [^.]*? increase the ([a-z-]+) condition\.?$/i.exec(t.trim());
+  if (g) return { text: "", slug: g[1].toLowerCase(), by: 1, max: null, any: false };
+  return null;
 }
 
 /** A duration phrase: { value, unit, expiry, whose: "caster" | "self" } for a timed one, { unit: "unlimited" } for "unlimited",
@@ -137,7 +324,7 @@ export const DAMAGE_PHRASE =
   /\b\d+d\d+(?:\s*[+-]\s*\d+)?(?:\s+(?:persistent|acid|bludgeoning|cold|electricity|fire|force|mental|piercing|poison|slashing|sonic|spirit|vitality|void|bleed|precision|untyped|splash))*(?=\s+damage\b)/gi;
 /** The words a simple result sentence may hold besides its conditions and duration. */
 const FILLER =
-  /\b(the|target|targets|creature|creatures|each|it|they|also|is|are|becomes?|become|gains?|and|or|instead|falls?|lands?|knocked|takes?|half|full|double|damage|as|but|with|while|of|on|a|critical|failure|success|in|addition)\b/gi;
+  /\b(the|target|targets|creature|creatures|each|it|they|also|is|are|becomes?|become|gains?|and|or|instead|falls?|lands?|knocked|takes?|half|full|double|damage|as|but|with|while|of|on|a|critical|failure|success|in|addition|initially|whichever|comes|first)\b/gi;
 
 /** One degree's words read (a condition's duration: the phrase after it, the failure's for an "As failure, but", else the spell's
     own duration, none for one that ends by its own rules): { conds: [{ slug, value, duration }], rest: true when other words in it are left to the GM,
@@ -159,6 +346,8 @@ export function readResult(words, { base = null, spellDur = null } = {}) {
     out.conds = base.conds.map(c => ({ ...c }));
     out.rest = base.rest;
     out.gm = base.gm;
+    if (base.newSave) out.newSave = base.newSave; /* 0.14.1: what the base degree allows comes with it */
+    if (base.dcDrop) out.dcDrop = base.dcDrop;
     sentences[0] = sentences[0].slice(as[0].length);
   } else {
     const same = /^(?:The effect is )?(?:the same )?as (?:a )?(critical failure|failure|critical success|success)[,.]?\s*/i.exec(
@@ -172,6 +361,8 @@ export function readResult(words, { base = null, spellDur = null } = {}) {
       out.conds = base.conds.map(c => ({ ...c }));
       out.rest = base.rest;
       out.gm = base.gm;
+      if (base.newSave) out.newSave = base.newSave;
+      if (base.dcDrop) out.dcDrop = base.dcDrop;
       sentences[0] = sentences[0].slice(same[0].length); /* review 4: only the prefix; what follows is read like any sentence */
     }
   }
@@ -180,7 +371,22 @@ export function readResult(words, { base = null, spellDur = null } = {}) {
     return out;
   }
   const ends = []; /* "As failure, but the duration is 1 hour" */
-  for (const s of sentences) {
+  let walking = out.conds.find(c => c.walk)?.slug ?? null; /* 0.14.1 (part 6): the condition whose value walks, for its follow-ups */
+  for (let s of sentences) {
+    /* 0.14.1 (part 6): a walking save's follow-up sentences ("On a failed save, the slowed condition increases by 1 ...") */
+    if (walking) {
+      const w = walkPart(s, walking);
+      if (w) {
+        const c = out.conds.find(x => x.slug === walking);
+        if (c) {
+          if (w.end === "gm") {
+            c.walk = { ...c.walk, end: "gm" };
+            out.walkEnd = w.text; /* told to the GM with the card, not put on */
+          } else if (!w.zero) c.walk = { ...c.walk, ...w };
+        }
+        continue;
+      }
+    }
     /* 0.14.0 (B2): "The target increases its slowed condition by 1, to a maximum of Slowed 4." raises what is there (or starts it) */
     /* 0.14.0 review F10: a "temporarily immune" sentence is the temp-immunity feature's, not words left to the GM */
     if (/\btemporarily immune\b/i.test(s) && !condRe.test(s)) {
@@ -199,6 +405,47 @@ export function readResult(words, { base = null, spellDur = null } = {}) {
       out.gm = true;
       continue;
     }
+    /* 0.14.1 (part 4): "Further damage dealt by the wight increases the condition value by 1 on a failed save, to a maximum of drained 4."
+       marks the condition this result gives; one that names nothing it gives is the GM's */
+    const st = stackOf(s);
+    if (st && !st.text) {
+      const c = out.conds.find(x => x.slug === (st.slug || out.conds.at(-1)?.slug));
+      if (c) c.stack = { by: st.by, max: st.max, any: false };
+      else out.gm = true;
+      continue;
+    }
+    /* 0.14.1 (part 1): "It can attempt to Escape (the DC is your spell DC)." after a result that grabs, immobilizes or restrains */
+    const es1 = escapeSentence(s);
+    if (es1) {
+      const held = out.conds.filter(c => (es1.slug ? c.slug === es1.slug : ESCAPABLE.has(c.slug)));
+      if (held.length) held.forEach(c => (c.escape = { dc: es1.dc }));
+      else out.gm = true;
+      continue;
+    }
+    /* 0.14.1 (part 6): "The target is slowed 1 and must attempt a Fortitude save at the end of each of its turns; ..." */
+    const ws = WALK_START.exec(s);
+    let walkStart = null;
+    if (ws) {
+      walkStart = { stat: ws[1].toLowerCase(), incapacitation: !!ws[2] };
+      s = s.slice(0, ws.index) + s.slice(ws.index + ws[0].length);
+    }
+    /* 0.14.1 (part 5): a new save at the end of its turns, read from this degree only (D10, the old u-5) */
+    const ns = walkStart ? null : newSaveClause(s);
+    if (ns) {
+      out.newSave = ns.how;
+      if (ns.dcDrop) out.dcDrop = ns.dcDrop;
+      if (!ns.text) continue;
+      s = ns.text;
+    }
+    /* 0.14.1 (part 4): the bracket "(or its drained value increases by 1, to a maximum of drained 3)" on the condition before it */
+    let stackIn = null;
+    if (st?.text) {
+      stackIn = st;
+      s = st.text;
+    }
+    /* 0.14.1 (part 1): "or until it Escapes (DC 26)" on the conditions of its clause */
+    const es = escapeOf(s);
+    if (es) s = es.text;
     const found = [...s.matchAll(condRe)];
     /* 0.13.0 (live test): a hold on a condition the result gives ("The sickened value can't be reduced below 1 while the spell is
        active": Buzzing Bites) is the source record's (spellsaves reads it), not words for the GM; a sentence that also gives a
@@ -226,6 +473,7 @@ export function readResult(words, { base = null, spellDur = null } = {}) {
       if (left) out.rest = true;
       continue;
     }
+    if (es?.other) out.rest = true; /* another way out ("or destroys the vine"): the condition goes on, that way out is the GM's */
     let left = s
       .replace(DAMAGE_PHRASE, " ")
       .replace(condRe, " ")
@@ -242,6 +490,14 @@ export function readResult(words, { base = null, spellDur = null } = {}) {
       out.gm = true;
       continue;
     }
+    /* the conditions an Escape ends: those of its clause, after the last duration phrase before it (Shadow's Web's stunned and
+       enfeebled keep their own time), never one that ends by its own rules */
+    let durAt = -1;
+    if (es)
+      for (const d of s
+        .slice(0, es.at)
+        .matchAll(/\b(?:for (?:\d+|one|two|three|four|five|six|ten|a|an) (?:round|minute|hour|day)s?|until the (?:start|end) of [^,.;]*? next turn)/gi))
+        if (found.some(f => f.index > d.index + d[0].length && f.index < es.at)) durAt = d.index;
     found.forEach((f, i) => {
       const slug = f[1].toLowerCase().replace(/ /g, "-"),
         value = f[2] ? Number(f[2]) : null;
@@ -259,8 +515,12 @@ export function readResult(words, { base = null, spellDur = null } = {}) {
         out.gm = true;
         return;
       }
-      /* no phrase: the failure's (an "As failure, but"), else the spell's own duration (Befuddle: 1 round) */
-      const d = OWN_END.has(slug)
+      const escape = es && f.index < es.at && f.index > durAt && !OWN_END.has(slug) ? { dc: es.dc } : null;
+      const walk = walkStart && slug === "slowed" ? { ...walkStart } : was?.walk ? { ...was.walk } : null;
+      const stack = stackIn && (stackIn.slug ? stackIn.slug === slug : i === found.length - 1) ? { by: stackIn.by, max: stackIn.max, any: true } : null;
+      /* no phrase: the failure's (an "As failure, but"), else the spell's own duration (Befuddle: 1 round); a walking value has no
+         timer (its saves end it) */
+      const d = OWN_END.has(slug) || walk
         ? null
         : dur
           ? dur.spell
@@ -268,24 +528,54 @@ export function readResult(words, { base = null, spellDur = null } = {}) {
             : dur
           : was
             ? was.duration
-            : NO_SPELL_DURATION.has(slug)
-              ? null
+            : NO_SPELL_DURATION.has(slug) || escape
+              ? escape && spellDur && !NO_SPELL_DURATION.has(slug)
+                ? spellDur
+                : null
               : spellDur;
-      /* review 2: no phrase and no duration of the spell's own to take: the GM decides how long */
-      if (!d && !OWN_END.has(slug) && !NO_SPELL_DURATION.has(slug) && !dur && !was) {
-        out.gm = true;
-        return;
-      }
-      const c = { slug, value: VALUED.has(slug) ? value : null, duration: d ? { ...d } : null };
+      /* review 2: no phrase and no duration of the spell's own to take: the GM decides how long, unless what ends it is read (an
+         Escape, a walking value; a new save is known only after the whole degree is read, below) */
+      const open = !d && !OWN_END.has(slug) && !NO_SPELL_DURATION.has(slug) && !dur && !was && !escape && !walk;
+      const c = {
+        ...(was ?? {}),
+        slug,
+        value: VALUED.has(slug) ? value : null,
+        duration: d ? { ...d } : null,
+        ...(escape ? { escape } : {}),
+        ...(walk ? { walk } : {}),
+        ...(stack ? { stack } : {}),
+        ...(open ? { open: true } : {}),
+      };
+      if (!open) delete c.open;
       const k = out.conds.findIndex(x => x.slug === slug);
       if (k >= 0) out.conds[k] = c;
       else out.conds.push(c);
     });
+    if (walkStart) walking = "slowed";
   }
   /* an Interact that ends a condition this result doesn't give is the GM's to read */
   if (ends.some(slug => !out.conds.some(c => c.slug === slug))) out.gm = true;
+  /* review 2 (0.14.1): a condition with no time is read only when a new save at the end of its turns ends it */
+  for (const c of out.conds) {
+    if (!c.open) continue;
+    if (out.newSave) delete c.open;
+    else out.gm = true;
+  }
+  out.conds = out.conds.filter(c => !c.open);
+  /* 0.14.1 (part 5): the degree's new save goes with each of its conditions (not those that end by their own rules) */
+  if (out.newSave)
+    for (const c of out.conds)
+      if (!OWN_END.has(c.slug) && !c.walk) {
+        c.how = out.newSave;
+        if (out.dcDrop) c.dcDrop = out.dcDrop;
+      }
+  /* 0.14.1 (part 6): a walking value with no rule to raise it or lower it is not one this can run */
+  for (const c of out.conds) if (c.walk && !(c.walk.up && c.walk.down)) out.gm = true;
   return out;
 }
+
+/** The conditions an "It can attempt to Escape" sentence ends (0.14.1, part 1). */
+export const ESCAPABLE = new Set(["grabbed", "immobilized", "restrained"]);
 
 const INC =
   /\b(?:increases?|raises?) (?:its |the value of its |the target's |the creature's )?([a-z-]+)(?: condition| value)? by (\d+|one|two|three)(?:,? (?:to|up to) a maximum of (?:([a-z-]+) )?(\d+))?/i;
@@ -349,6 +639,64 @@ export function readResults(html, { durationText = "", sustained = false, sustai
   return out;
 }
 
+/** 0.14.1 (part 2): the spell effects a save's text links, and the degrees each is for: { uuid, name, degrees: [0..3] | null, inDegree }.
+    A name that ends "(Failure)", "(Critical Failure)", "(Failure or Critical Failure)" names its degrees; a link inside one degree's
+    paragraph is that degree's; otherwise degrees is null (the effect's own choice may tell, `degreeChoiceOf`). */
+export function effectLinks(html) {
+  const s = String(html ?? ""),
+    out = [];
+  const paras = [...s.matchAll(/<p>\s*<strong>\s*(Critical Success|Success|Failure|Critical Failure)\s*<\/strong>([\s\S]*?)<\/p>/gi)].map(m => ({
+    d: DEGREES[m[1].toLowerCase()],
+    from: m.index,
+    to: m.index + m[0].length,
+  }));
+  for (const m of s.matchAll(/@UUID\[(Compendium\.pf2e\.spell-effects\.Item\.[^\]]+)\](?:\{([^}]*)\})?/g)) {
+    const name = (m[2] ?? m[1].split(".").pop()).trim();
+    const tag = /\(((?:Critical )?(?:Success|Failure))(?: or ((?:Critical )?(?:Success|Failure)))?\)\s*$/i.exec(name);
+    const inPara = paras.find(p => m.index > p.from && m.index < p.to);
+    const degrees = tag ? [tag[1], tag[2]].filter(Boolean).map(x => DEGREES[x.toLowerCase()]) : inPara ? [inPara.d] : null;
+    if (!out.some(o => o.uuid === m[1])) out.push({ uuid: m[1], name, degrees, inDegree: inPara?.d ?? null });
+  }
+  return out;
+}
+
+const DEGREE_KEYS = { criticalFailure: 0, failure: 1, success: 2, criticalSuccess: 3 };
+/** 0.14.1 (part 2): an effect whose ChoiceSet is the save's degree (PF2e's labels "PF2E.Check.Result.Degree.Check.failure"): the answer
+    for this degree as { [rule index]: value }; null when the effect has a degree choice and none for this degree (not this degree's);
+    false when it has another choice (a damage type, a body part) or no degree choice at all (who gets it is only in the prose). */
+export function degreeChoiceOf(rules, degree) {
+  const sets = (rules ?? []).map((r, i) => ({ r, i })).filter(x => x.r?.key === "ChoiceSet");
+  if (!sets.length) return false;
+  const out = {};
+  let other = false,
+    any = false;
+  for (const { r, i } of sets) {
+    const choices = Array.isArray(r.choices) ? r.choices : null;
+    const deg = choices?.every(c => /PF2E\.Check\.Result\.Degree\.Check\.\w+$/.test(String(c.label ?? "")));
+    if (!deg) {
+      other = true;
+      continue;
+    }
+    any = true;
+    const hit = choices.find(c => DEGREE_KEYS[String(c.label).split(".").pop()] === degree);
+    if (hit) out[i] = hit.value;
+    else return null;
+  }
+  return other || !any ? false : out;
+}
+
+/** 0.14.1 (part 5, the old u-5): the new-save rule a save's result allows, read from the paragraph of the degree it rolled (Paralyze:
+    only its critical failure allows one), or from the whole text when it has no degree paragraphs. "walk" for a walking value (part 6). */
+export function newSaveRuleFor(html, degree = null) {
+  const paras = degreeHtml(html);
+  if (!Object.keys(paras).length || degree == null) return newSaveRule(plainText(html));
+  const r = readResults(html, {})[degree];
+  if (r?.conds?.some(c => c.walk)) return "walk";
+  if (r?.newSave) return r.newSave;
+  const text = degreeTexts(html)[degree];
+  return text == null ? null : newSaveRule(text);
+}
+
 /** Words for the card. rows: [{ state, name, cond, value, duration, text }]; gm: the GM's page. state "on" (put on), "immune",
     "gm" (a result left to the GM, with its text), "rest" (put on, and more words left to the GM). */
 /** The save's own words for a handed-over row (0.13.7: the table couldn't tell what a monster's spell save came to): "Test Hero: 19 vs DC 27, failure." */
@@ -376,7 +724,12 @@ export function spellSaveWords(rows, { undone = false, gm = true, head = null } 
     if (r.state === "damage")
       out.push(`${r.name} takes ${r.total} ${r.types?.length ? `${r.types.join(" and ")} ` : ""}damage (${r.formula}).`);
     else if (r.state === "on" && r.add) out.push(`${r.name}: ${label(r)} (raised by ${r.add}).`); /* 0.14.0 (B2) */
-    else if (r.state === "on") out.push(`${r.name}: ${label(r)}${when(r.duration)}.`);
+    /* 0.14.1: how it ends besides its time, in a few words */
+    else if (r.state === "on")
+      out.push(
+        `${r.name}: ${label(r)}${when(r.duration)}${r.escape ? `${r.duration ? " or" : ""} until it Escapes` : ""}${r.walk ? ", a save at the end of each of its turns raises or lowers it" : r.how ? ", a new save at the end of each of its turns" : ""}.`
+      );
+    else if (r.state === "effect") out.push(`${r.name}: ${r.label}.`); /* 0.14.1 (part 2) */
     else if (gm && r.state === "already") out.push(`${r.name} already has ${label(r)}.`);
     else if (r.state === "immune" && r.why === "temporary")
       out.push(`${r.name} is still temporarily immune to ${r.source ?? "it"}: nothing goes on.`); /* 0.14.0 (C4, cm-15: everyone sees) */

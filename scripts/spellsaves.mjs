@@ -3,7 +3,7 @@
    module's timed-condition effect, ending on the caster's or the creature's turn as the text says), on the active GM's page. What
    the text says in a way this can't read is left to the GM on a GM-only line. The card says what went on, with the GM's Undo. A hero
    point's reroll of the save takes back what the first result put on. */
-import { ID, immuneTo, notUnderstood, nameHidden, handedOver, escHTML } from "./effect.mjs";
+import { ID, immuneTo, notUnderstood, nameHidden, handedOver, escHTML, applyEffect, restoreCopies } from "./effect.mjs";
 import { askUndo, button, tokenOf, undoFor, undoOnce } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { putTimed } from "./timers.mjs";
@@ -18,6 +18,8 @@ import {
   hasOwnDamage,
   toolbeltSave,
   areaSaveLine,
+  effectLinks,
+  degreeChoiceOf,
 } from "./spellsavelogic.mjs";
 import { readHolds } from "./sourcelogic.mjs";
 import { addHolds, dropHolds, runningOf } from "./sources.mjs";
@@ -28,6 +30,7 @@ import { REROLL_WITHIN } from "./commonlogic.mjs";
 import { isSaveText } from "./spellsavelogic.mjs";
 import { triggerOf } from "./triggerlogic.mjs";
 import { immuneNow, immunityOf, putImmunity, tempImmunityOn } from "./immunity.mjs";
+import { postCard } from "./dcs.mjs";
 
 const EB = "lythara-encounter-builder";
 export const spellSavesOn = () => {
@@ -141,6 +144,21 @@ export async function onSpellSave(saver, save, message, slot) {
     rows.push({ state: "immune", name, why: "temporary", source: spell.name, hidden });
     r = null;
   }
+  /* 0.14.1 (part 2): the spell effect this degree links (by its name, its place, or its own degree choice) goes on, and the conditions it
+     grants are not put on again from the text */
+  let granted = new Set(),
+    effected = false;
+  if (!still && isSpell) {
+    try {
+      const fx = await degreeEffects(actor, token, spell, html, save, { caster, casterToken, name, hidden, message });
+      rows.push(...fx.rows);
+      granted = fx.granted;
+      effected = fx.rows.some(x => x.state === "effect");
+    } catch (e) {
+      console.error(`${ID} | degree effect`, e);
+      rows.push({ state: "gm", name, text: `its spell effect: an error, see the console`, hidden: true });
+    }
+  }
   if (r) {
     const text = texts[save.degree] ?? "";
     if (r.gm) rows.push({ state: "gm", name, text, hidden: true });
@@ -152,6 +170,7 @@ export async function onSpellSave(saver, save, message, slot) {
         (spell.system?.traits?.value ?? []).find(t => imm.has(`${t}-effects`)) ??
         (notUnderstood(caster, actor, spell) ? "linguistic" : null);
       for (const c of r.conds) {
+        if (granted.has(c.slug)) continue; /* 0.14.1 (part 2): the effect gives it */
         if (traitImm || imm.has(c.slug)) {
           rows.push({ state: "immune", name, cond: c.slug, why: imm.has(c.slug) ? null : traitImm, hidden: true });
           continue;
@@ -228,10 +247,16 @@ export async function onSpellSave(saver, save, message, slot) {
           rows.push({ state: "gm", name, text: `its damage: an error, see the console (${text})`, hidden: true });
         }
       }
-      if (r.rest && r.conds.length && (!holds.length || readResult(restText).rest))
+      /* 0.14.1 (part 2): a degree whose effect went on: the effect carries the rest of its words (a weakness, a penalty) */
+      if (effected) {
+        /* nothing more to say */
+      } else if (r.rest && r.conds.length && (!holds.length || readResult(restText).rest))
         rows.push({ state: "rest", name, text: holds.length ? restText.replace(/\s+/g, " ").trim() : text, hidden: true });
       else if (r.rest && !r.conds.length && /Spell Effect:/i.test(text))
         rows.push({ state: "gm", name, text, hidden: true }); /* a linked effect by degree */
+      /* 0.14.1 (part 6): what a walking value ends in, when it isn't petrified, is the GM's */
+      if (r.walkEnd && rows.some(x => x.state === "on" && x.walk))
+        rows.push({ state: "gm", name, text: `when it can no longer act: ${r.walkEnd}`, hidden: true });
     }
   }
   /* 0.14.0 (C4): the immunity this save gives ("temporarily immune to this monster's Frightful Presence for 1 minute"), at any degree
@@ -286,7 +311,21 @@ const castRank = (spell, save) =>
 
 /** Put one condition on: with a duration, the module's timed effect (Undo deletes it); without, the plain condition at that value. */
 async function putOn(actor, token, c, { caster, casterToken, spell, save, name, hidden }) {
-  const row = { state: "on", name, cond: c.slug, value: c.value, duration: c.duration, hidden, actor: actor.uuid };
+  /* 0.14.1: how it ends besides its time: an Escape (its DC: the one written, else the save's), a new save at the end of its turns (and
+     its DC dropping after each), a walking value */
+  const escape = c.escape ? { dc: c.escape.dc === "save" ? Number(save.dc) || null : Number(c.escape.dc) || null } : null;
+  const row = {
+    state: "on",
+    name,
+    cond: c.slug,
+    value: c.value,
+    duration: c.duration,
+    hidden,
+    actor: actor.uuid,
+    ...(escape?.dc ? { escape } : {}),
+    ...(c.walk ? { walk: c.walk } : {}),
+    ...(c.how && !c.walk ? { how: c.how } : {}),
+  };
   if (c.duration) {
     const origin = c.duration.whose === "caster" && caster && caster.uuid !== actor.uuid ? { actor: caster, token: casterToken } : null;
     const eff = await putTimed(token ?? actor, {
@@ -308,12 +347,19 @@ async function putOn(actor, token, c, { caster, casterToken, spell, save, name, 
           : null,
         traits: spell.system?.traits?.value ?? [],
       },
+      rules: { how: c.how ?? null, dcDrop: c.dcDrop ?? 0, escape: escape?.dc ? escape : null },
     });
     if (!eff) return { ...row, state: "gm", text: `${c.slug}: could not be made`, hidden: true };
     return { ...row, effect: eff.id };
   }
   const had = actor.getCondition?.(c.slug) ?? null,
     before = had ? Number(had.value ?? 1) || 1 : 0;
+  /* 0.14.1 (part 4): a result that builds up ("or its drained value increases by 1, to a maximum of drained 3"; "Further damage dealt
+     by the wight increases the condition value by 1"): what it has (any source for the first kind, only this source's for the second)
+     plus the number, up to the maximum */
+  if (c.stack && had && (c.stack.any || had.flags?.[ID]?.dc?.origin === spell.uuid)) {
+    c = { ...c, add: true, value: c.stack.by, max: c.stack.max ?? null };
+  }
   /* 0.14.0 (B2): "increases its slowed condition by 1, to a maximum of slowed 4": what it has plus the number, up to the maximum */
   if (c.add) {
     const to = Math.min(before + (Number(c.value) || 1), c.max ?? Infinity);
@@ -343,14 +389,62 @@ async function putOn(actor, token, c, { caster, casterToken, spell, save, name, 
           by: caster?.uuid ?? null,
           origin: spell?.uuid ?? null,
           card: save.card ?? null,
-          how: null,
+          how: c.walk ? "walk" : (c.how ?? null),
           set: "spell",
           value: cond.value ?? null,
           at: Date.now(),
+          ...(escape?.dc ? { escape } : {}),
+          ...(c.dcDrop ? { dcDrop: c.dcDrop } : {}),
+          ...(c.walk ? { walk: { ...c.walk, stat: c.walk.stat ?? save.stat ?? "fortitude" } } : {}),
         },
       })
       .catch(e => console.warn(`${ID} | source`, e));
+  /* 0.14.1: the card with its Escape button, or saying what its turn-end save does (the remembered-DC feature's card) */
+  if (cond && (escape?.dc || c.how || c.walk)) await postCard("remembered", actor.items.get(cond.id) ?? cond).catch(e => console.warn(`${ID} | card`, e));
   return { ...row, made: id };
+}
+
+/** 0.14.1 (part 2): the spell effects a degree links, put on the creature that saved: an effect named for its degrees, one linked in its
+    paragraph, or one whose own choice is the degree (answered). Answers { rows, granted: Set of condition slugs the effects grant }. */
+async function degreeEffects(actor, token, spell, html, save, { caster, casterToken, name, hidden, message }) {
+  const rows = [],
+    granted = new Set();
+  for (const link of effectLinks(html)) {
+    let selections = null;
+    if (link.degrees) {
+      if (!link.degrees.includes(save.degree)) continue;
+    } else {
+      const src = await fromUuid(link.uuid).catch(() => null);
+      if (!src) continue;
+      const pick = degreeChoiceOf(src.system?.rules ?? [], save.degree);
+      if (pick === false || pick === null) continue; /* not by degree (the prose says who gets it), or not this degree's */
+      selections = pick;
+    }
+    const cast = save.card ?? message?.id ?? null;
+    const res = await applyEffect(actor, link.uuid, {
+      caster,
+      token: casterToken,
+      spell,
+      rank: castRank(spell, save),
+      cast: `${cast}:${actor.uuid}`,
+      selections,
+    });
+    if (res.state === "on" || res.state === "renewed") {
+      for (const c of actor.items.filter(i => i.type === "condition" && i.flags?.pf2e?.grantedBy?.id === res.effect.id)) granted.add(c.slug);
+      rows.push({
+        state: "effect",
+        name,
+        effect: res.effect.id,
+        label: res.effect.name,
+        old: res.old ?? [],
+        actor: actor.uuid,
+        hidden,
+      });
+    } else if (res.state === "already") continue;
+    else if (res.state === "immune") rows.push({ state: "immune", name, cond: link.name, why: res.immune, hidden: true });
+    else rows.push({ state: "gm", name, text: `${link.name.replace(/^Spell Effect:\s*/i, "")}: ${res.state === "choice" ? "it asks a choice" : "it could not be put on"}`, hidden: true });
+  }
+  return { rows, granted };
 }
 
 /** A degree's own damage (0.13.7): its inline rolls, enriched with the spell's roll data at its cast rank, rolled as one PF2e damage roll
@@ -438,6 +532,13 @@ async function undoRows(rows) {
       }
       continue;
     }
+    if (r.state === "effect") {
+      /* 0.14.1 (part 2): the degree's spell effect, and an older copy it replaced */
+      const a = await fromUuid(r.actor).catch(() => null);
+      if (a?.items.has(r.effect)) await a.deleteEmbeddedDocuments("Item", [r.effect]).catch(e => console.warn(`${ID} | undo`, e));
+      if (a && r.old?.length) await restoreCopies(a, r.old).catch(e => console.warn(`${ID} | undo`, e));
+      continue;
+    }
     if (r.state === "immunity") {
       /* 0.14.0 (C4): the immunity effect this save put on */
       const a = await fromUuid(r.actor).catch(() => null);
@@ -498,7 +599,11 @@ export function renderSpellSaves(message, html) {
     p.style.margin = "0";
     p.textContent = words.join(" ");
     box.append(p);
-    if (game.user.isGM && !s.undone && (s.rows ?? []).some(r => r.state === "on" || r.state === "immunity" || (r.state === "damage" && r.taken))) {
+    if (
+      game.user.isGM &&
+      !s.undone &&
+      (s.rows ?? []).some(r => r.state === "on" || r.state === "immunity" || r.state === "effect" || (r.state === "damage" && r.taken))
+    ) {
       box.append(
         button("Undo", () => askUndo(message, "spellSaves", { slot }), {
           style: "margin:2px 0 4px;",

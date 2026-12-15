@@ -78,7 +78,11 @@ export async function restoreCopies(actor, docs, options = {}) {
     again), "already" (this cast's copy is there: from this module or, within the last 10 s, from another module or PF2e's own
     card), "immune" (with immune: the trait), "missing" (the source can't be found), "choice" (it asks a choice nobody here can
     answer), "error" (the write gave nothing back). Never a second copy of the same effect from the same caster. */
-export async function applyEffect(actor, uuid, { caster = null, token = null, spell = null, rank = null, self = false, cast = null } = {}) {
+export async function applyEffect(
+  actor,
+  uuid,
+  { caster = null, token = null, spell = null, rank = null, self = false, cast = null, selections = null } = {}
+) {
   if (!actor || !uuid) return { state: "missing" };
   const mine = effectsFrom(actor, uuid, caster);
   if (mine.some(e => (cast && e.flags?.[ID]?.cast === cast) || (!e.flags?.[ID] && ageOf(e) < 10000))) return { state: "already" };
@@ -99,6 +103,11 @@ export async function applyEffect(actor, uuid, { caster = null, token = null, sp
       target: { actor: actor.uuid, token: actor.getActiveTokens?.(false, true)?.[0]?.uuid ?? null },
       roll: null,
     };
+  /* 0.14.1 (part 2): answers already known (a save's degree), by the rule's place in the effect's rules */
+  if (selections)
+    (data.system?.rules ?? []).forEach((r, i) => {
+      if (r.key === "ChoiceSet" && Object.hasOwn(selections, i)) r.selection = selections[i];
+    });
   /* a ChoiceSet with only one answer this creature can take is taken: on the caster from its own roll options, on another
      creature only a choice that rests on the caster's level alone (the Encounter Runner's rule) */
   const opts = new Set([
