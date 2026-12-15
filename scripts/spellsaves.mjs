@@ -29,6 +29,7 @@ import { helpsOn } from "./helps.mjs";
 import { REROLL_WITHIN } from "./commonlogic.mjs";
 import { isSaveText } from "./spellsavelogic.mjs";
 import { triggerOf } from "./triggerlogic.mjs";
+import { fadeRecord } from "./abilitycondlogic.mjs";
 import { immuneNow, immunityOf, putImmunity, tempImmunityOn } from "./immunity.mjs";
 import { postCard } from "./dcs.mjs";
 
@@ -169,14 +170,43 @@ export async function onSpellSave(saver, save, message, slot) {
         immuneTo(actor, spell) ??
         (spell.system?.traits?.value ?? []).find(t => imm.has(`${t}-effects`)) ??
         (notUnderstood(caster, actor, spell) ? "linguistic" : null);
-      for (const c of r.conds) {
+      /* 0.14.2 (parts 1, 2): a creature already affected gets another condition, or a raised value, instead */
+      let conds = r.conds;
+      const al = r.already;
+      if (al?.slug && alreadyHas(actor, al, spell)) {
+        if (al.gm) {
+          rows.push({ state: "gm", name, text: `already ${al.slug.replace(/-/g, " ")}: ${al.text}`, hidden: true });
+          conds = conds.filter(c => c.slug !== al.slug);
+        } else if (al.raise) {
+          const had = conds.find(c => c.slug === al.slug);
+          conds = [
+            ...conds.filter(c => c.slug !== al.slug),
+            { ...(had ?? { slug: al.slug, duration: null }), raiseBy: al.raise.by, max: al.raise.max, instead: al.slug },
+          ];
+        } else conds = [...conds.filter(c => c.slug !== al.slug), ...al.conds.map(c => ({ ...c, instead: al.slug }))];
+      } else if (al?.gm && !al.slug) rows.push({ state: "gm", name, text: `if it was already affected: ${al.text}`, hidden: true });
+      for (let c of conds) {
         if (granted.has(c.slug)) continue; /* 0.14.1 (part 2): the effect gives it */
+        /* 0.14.2 (part 2): "its X value increases by 1 instead": what it has plus the number, up to the maximum */
+        if (c.raiseBy) {
+          const before = valueOf(actor, c.slug),
+            to = Math.min(before + c.raiseBy, c.max ?? Infinity);
+          if (to <= before) {
+            rows.push({ state: "already", name, cond: c.slug, value: before, hidden });
+            continue;
+          }
+          const { raiseBy, max, ...rest } = c;
+          c = { ...rest, value: to, raisedFrom: before };
+        }
         if (traitImm || imm.has(c.slug)) {
           rows.push({ state: "immune", name, cond: c.slug, why: imm.has(c.slug) ? null : traitImm, hidden: true });
           continue;
         }
         try {
-          rows.push(await putOn(actor, token, c, { caster, casterToken, spell, save, name, hidden }));
+          const row = await putOn(actor, token, c, { caster, casterToken, spell, save, name, hidden });
+          if (c.instead && row.state === "on") row.instead = c.instead;
+          if (c.raisedFrom != null && row.state === "on") row.add = Number(c.value) - c.raisedFrom;
+          rows.push(row);
         } catch (e) {
           console.error(`${ID} | spell save`, e);
           rows.push({ state: "gm", name, text: `${c.slug}: an error, see the console`, hidden: true });
@@ -309,6 +339,24 @@ const castRank = (spell, save) =>
     ? null
     : Number(game.messages.get(save.card)?.flags?.pf2e?.origin?.castRank) || Number(save.castRank) || Number(spell?.rank) || null;
 
+/** 0.14.2: the highest value a creature has of a condition (any copy), 0 when it has none. */
+const valueOf = (actor, slug) =>
+  Math.max(0, ...(actor?.itemTypes?.condition ?? []).filter(c => c.slug === slug).map(c => Number(c.value ?? 1) || 1));
+
+/** 0.14.2 (parts 1, 2): is the creature already affected as the text says ("already Enfeebled 3", "already stupefied by this effect")?
+    own: only a copy this same source gave (its remembered source, or a timed copy of this module's for it). */
+function alreadyHas(actor, al, spell) {
+  const copies = (actor?.itemTypes?.condition ?? []).filter(c => c.slug === al.slug);
+  if (!copies.length || valueOf(actor, al.slug) < (al.min ?? 1)) return false;
+  if (!al.own) return true;
+  return copies.some(c => {
+    if (spell?.uuid && c.flags?.[ID]?.dc?.origin === spell.uuid) return true;
+    const g = c.flags?.pf2e?.grantedBy?.id ? actor.items.get(c.flags.pf2e.grantedBy.id) : null,
+      t = g?.flags?.[ID]?.timed;
+    return !!t && ((spell?.uuid && t.item === spell.uuid) || (!!spell?.name && t.source === spell.name));
+  });
+}
+
 /** Put one condition on: with a duration, the module's timed effect (Undo deletes it); without, the plain condition at that value. */
 async function putOn(actor, token, c, { caster, casterToken, spell, save, name, hidden }) {
   /* 0.14.1: how it ends besides its time: an Escape (its DC: the one written, else the save's), a new save at the end of its turns (and
@@ -371,7 +419,22 @@ async function putOn(actor, token, c, { caster, casterToken, spell, save, name, 
   if (had && (!c.value || before >= c.value)) return { ...row, state: "already" };
   if (had && c.value) {
     await game.pf2e.ConditionManager.updateConditionValue(had.id, actor, c.value);
-    return { ...row, raised: had.id, from: before };
+    /* 0.14.2 (part 4): a raised condition that fades keeps (or starts) its fade record; the Undo puts the old one back */
+    const fadeWas = had.flags?.[ID]?.fade ?? null;
+    if (c.fade)
+      await had
+        .update({
+          [`flags.${ID}.fade`]: fadeRecord({
+            source: spell?.name ?? "",
+            value: Number(c.value),
+            other: fadeWas ? (fadeWas.other ?? 0) : c.stack ? 0 : before,
+            every: c.fade.every,
+            once: c.fade.once,
+            now: game.time.worldTime,
+          }),
+        })
+        .catch(e => console.warn(`${ID} | fade`, e));
+    return { ...row, raised: had.id, from: before, ...(c.fade ? { fadeWas } : {}) };
   }
   const made = await actor.increaseCondition(c.slug, c.value ? { value: c.value } : {});
   const id = made?.id ?? actor.getCondition?.(c.slug)?.id ?? null,
@@ -400,6 +463,22 @@ async function putOn(actor, token, c, { caster, casterToken, spell, save, name, 
         },
       })
       .catch(e => console.warn(`${ID} | source`, e));
+  /* 0.14.2 (part 4): a condition that fades by itself ("This condition value decreases by 1 every 24 hours"): the fade record */
+  if (cond && c.fade) {
+    const now = actor.items.get(cond.id) ?? cond;
+    await now
+      .update({
+        [`flags.${ID}.fade`]: fadeRecord({
+          source: spell?.name ?? "",
+          value: Number(now.value ?? c.value ?? 1),
+          other: before && !c.stack ? before : 0,
+          every: c.fade.every,
+          once: c.fade.once,
+          now: game.time.worldTime,
+        }),
+      })
+      .catch(e => console.warn(`${ID} | fade`, e));
+  }
   /* 0.14.1: the card with its Escape button, or saying what its turn-end save does (the remembered-DC feature's card) */
   if (cond && (escape?.dc || c.how || c.walk)) await postCard("remembered", actor.items.get(cond.id) ?? cond).catch(e => console.warn(`${ID} | card`, e));
   return { ...row, made: id };
@@ -561,8 +640,15 @@ async function undoRows(rows) {
       (r.value == null || Number(actor.items.get(r.made).value ?? 0) === r.value)
     )
       await actor.deleteEmbeddedDocuments("Item", [r.made]).catch(e => console.warn(`${ID} | undo`, e));
-    else if (r.raised && actor.items.has(r.raised) && Number(actor.items.get(r.raised).value ?? 0) === r.value)
+    else if (r.raised && actor.items.has(r.raised) && Number(actor.items.get(r.raised).value ?? 0) === r.value) {
       await game.pf2e.ConditionManager.updateConditionValue(r.raised, actor, r.from).catch(e => console.warn(`${ID} | undo`, e));
+      /* 0.14.2 (part 4): the fade record it had before */
+      if ("fadeWas" in r && actor.items.has(r.raised))
+        await actor.items
+          .get(r.raised)
+          .update({ [`flags.${ID}.fade`]: r.fadeWas ? r.fadeWas : new foundry.data.operators.ForcedDeletion() })
+          .catch(e => console.warn(`${ID} | undo`, e));
+    }
   }
 }
 

@@ -187,6 +187,38 @@ export function readUse(text) {
   return { rows, gm };
 }
 
+/** 0.14.2 (part 3, B7): a creature's own rule that swaps a condition as it arrives. "Any time they would be affected by the Fleeing
+    condition, the special forces unit is instead Slowed 2 for the same duration." (No Retreat: by itself); a reaction "Trigger You would
+    gain the Fleeing condition. ... Instead of becoming fleeing, you become Stupefied 1 for as long you would be fleeing. If you have the
+    frightened condition, decrease its value by 1." (Commitment to Valor: offered as a button, the player's choice). Answers
+    [{ from, to, value, choice, lower: [{ slug, by }] }]. A rule for another creature ("you can choose to have it instead become ...",
+    a companion), a choice with no value, or a condition this module doesn't put on is left out. */
+export function readInstead(text, { reaction = false } = {}) {
+  const t = String(text ?? "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/@UUID\[[^\]]*\]\{([^}]*)\}/g, "$1")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+  const out = [];
+  const a =
+    /\b(?:any time|anytime|whenever|when|if) (?:they|it|you|the [a-z ,'-]+?) would (?:be affected by|gain|become) the ([a-z-]+) condition,? (?:the [a-z ,'-]+? |they |it |you )?(?:is|are|become|becomes) instead ([a-z-]+)(?: (\d+))?( for the same duration)?/.exec(
+      t
+    );
+  if (a && !reaction && condAlt && new RegExp(`^(?:${condAlt})$`).test(a[1]) && new RegExp(`^(?:${condAlt})$`).test(a[2]))
+    out.push({ from: a[1], to: a[2], value: a[3] ? Number(a[3]) : null, choice: false, lower: [] });
+  if (reaction && /\btrigger you would (?:gain|become) the ([a-z-]+) condition\b/.test(t)) {
+    const b = /\binstead of becoming ([a-z-]+), you become ([a-z-]+)(?: (\d+))? for as long (?:as )?you would be \1\b/.exec(t);
+    if (b && new RegExp(`^(?:${condAlt})$`).test(b[1]) && new RegExp(`^(?:${condAlt})$`).test(b[2])) {
+      const lower = [...t.matchAll(/\bif you have the ([a-z-]+) condition, (?:decrease|reduce) its value by (\d+)/g)].map(m => ({
+        slug: m[1],
+        by: Number(m[2]),
+      }));
+      out.push({ from: b[1], to: b[2], value: b[3] ? Number(b[3]) : null, choice: true, lower });
+    }
+  }
+  return out;
+}
+
 /** Words for the lowering card. rows: [{ name, slug, from, to, blocked, why, hidden }]. */
 export function lowerWords(source, rows, { gm = true, undone = false } = {}) {
   const shown = rows.filter(r => gm || !r.hidden);

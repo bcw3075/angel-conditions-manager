@@ -20,7 +20,8 @@ import {
 } from "./shared.mjs";
 import { isCastCard, feetBetween, spaceOf } from "./logic.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
-import { readOnGain, readWouldGain, readTurnAura, readUse, lowerWords } from "./lowerlogic.mjs";
+import { readOnGain, readWouldGain, readTurnAura, readUse, lowerWords, readInstead } from "./lowerlogic.mjs";
+import { putTimed } from "./timers.mjs";
 import { readHolds, sentences } from "./sourcelogic.mjs";
 import { lowerCondition, turnEndTime, restoreLowered, addHolds, dropHolds, runningOf, recordRunning, copiesOf } from "./sources.mjs";
 import { counteracts } from "./counteract.mjs";
@@ -62,7 +63,7 @@ function ownTexts(actor) {
 const cache = new Map();
 /** What a creature's own abilities say: { gains: [{ slug, by, min, avoid, name }], woulds: [...], auras: { lower, floor } with names }. */
 export function ownRules(actor) {
-  if (!actor) return { gains: [], woulds: [], auras: { lower: [], floor: [] } };
+  if (!actor) return { gains: [], woulds: [], auras: { lower: [], floor: [] }, insteads: [] };
   /* code review CM-11 (0.13.6): keyed on each item's last change (an edited description counts) and on the running spells still
      going, not on the world clock, which threw the cache away at every tick */
   const stamp = `${actor.items.map(i => `${i.id}:${i._stats?.modifiedTime ?? 0}`).join(",")}|${liveRunning(actor)
@@ -70,8 +71,9 @@ export function ownRules(actor) {
     .join(",")}`;
   const hit = cache.get(actor.uuid);
   if (hit?.stamp === stamp) return hit.rules;
-  const rules = { gains: [], woulds: [], auras: { lower: [], floor: [] } };
+  const rules = { gains: [], woulds: [], auras: { lower: [], floor: [] }, insteads: [] };
   for (const { name, text } of ownTexts(actor)) {
+    if (/\binstead\b/i.test(text)) rules.insteads.push(...readInstead(text).map(r => ({ ...r, name }))); /* 0.14.2 (part 3) */
     if (!/\b(?:reduc|flat|aura|decreas)/i.test(text)) continue;
     rules.gains.push(...readOnGain(text).map(r => ({ ...r, name })));
     rules.woulds.push(...readWouldGain(text).map(r => ({ ...r, name })));
@@ -79,6 +81,12 @@ export function ownRules(actor) {
     rules.auras.lower.push(...a.lower.map(r => ({ ...r, name })));
     rules.auras.floor.push(...a.floor.map(r => ({ ...r, name })));
   }
+  /* 0.14.2 (part 3): a reaction whose trigger is gaining a condition and that becomes another instead (Commitment to Valor) */
+  for (const i of actor.items)
+    if (["feat", "action"].includes(i.type) && i.system?.actionType?.value === "reaction") {
+      const text = i.system?.description?.value ?? "";
+      if (/\binstead\b/i.test(text)) rules.insteads.push(...readInstead(text, { reaction: true }).map(r => ({ ...r, name: i.name })));
+    }
   if (cache.size > 500) cache.clear(); /* code review CM-11: bounded */
   cache.set(actor.uuid, { stamp, rules });
   return rules;
@@ -227,6 +235,116 @@ export async function wouldGain(item) {
           undone: false,
         },
       },
+    },
+  });
+}
+
+/* ---------- 0.14.2 (part 3, B7): another condition instead, as one arrives ---------- */
+
+/** The condition's time if this module timed it ({ value, unit, expiry }), else null. */
+const timeOf = giver => {
+  const d = giver?.system?.duration;
+  return d && Number(d.value) > 0 && d.unit && d.unit !== "unlimited" ? { value: Number(d.value), unit: d.unit, expiry: d.expiry ?? "turn-start" } : null;
+};
+
+/** Swap an arrived condition for the rule's: take it off (a timed copy's effect with it), put the other on for the same time, and lower
+    what the rule lowers. Answers { changes, made, words } for the lowering card (its Undo), or { gm } when it can't be swapped. */
+async function swapInstead(actor, item, rule) {
+  const c = copiesOf(actor, item.slug).find(x => x.id === item.id);
+  if (!c) return { gm: `${item.slug} is no longer there` };
+  if (c.kind === "granted" || c.kind === "affliction" || c.locked) return { gm: `${item.slug} comes from an effect that would give it again` };
+  const time = c.kind === "timed" ? timeOf(c.giver) : null;
+  const value = item.value ?? null,
+    changes = [],
+    made = [];
+  if (c.kind === "timed") {
+    changes.push({ kind: "effect", kept: c.giver.toObject(), slug: item.slug, from: value });
+    await actor.deleteEmbeddedDocuments("Item", [c.giver.id]);
+  } else {
+    changes.push({ kind: "item", kept: item.toObject(), slug: item.slug, from: value });
+    await actor.deleteEmbeddedDocuments("Item", [item.id]);
+  }
+  const to = rule.value ?? null;
+  let said = `${rule.to}${to ? ` ${to}` : ""}`;
+  if (time) {
+    const eff = await putTimed(tokenOf(actor) ?? actor, { slug: rule.to, value: to ?? 1, duration: time, source: rule.name });
+    if (eff) made.push({ actor: actor.uuid, item: eff.id });
+    said += ` for ${time.value} ${time.value === 1 ? time.unit.replace(/s$/, "") : time.unit}`;
+  } else {
+    const had = actor.getCondition?.(rule.to) ?? null,
+      before = had ? Number(had.value ?? 1) || 1 : 0;
+    if (had && (!to || before >= to)) said += " (it had that already)";
+    else if (had) {
+      await game.pf2e.ConditionManager.updateConditionValue(had.id, actor, to);
+      made.push({ actor: actor.uuid, raised: had.id, from: before, to });
+    } else {
+      const m = await actor.increaseCondition(rule.to, to ? { value: to } : {});
+      const id = m?.id ?? actor.getCondition?.(rule.to)?.id ?? null;
+      if (id) made.push({ actor: actor.uuid, item: id, to });
+    }
+  }
+  const lowered = [];
+  for (const l of rule.lower ?? []) {
+    const res = await lowerCondition(actor, l.slug, l.by);
+    if (res.changes?.length) {
+      changes.push(...res.changes);
+      lowered.push(`${l.slug} ${res.from} → ${res.to}`);
+    }
+  }
+  return { changes, made, words: `${said} instead of ${item.slug}${value ? ` ${value}` : ""}${lowered.length ? `; ${lowered.join(", ")}` : ""}` };
+}
+
+/** A condition arrived (active GM, queued): a creature rule that swaps it does so now, or offers the swap (a reaction: a button for the
+    creature's owners and the GM). */
+export async function insteadArrive(item) {
+  if (!isActiveGM() || !loweringOn() || item?.type !== "condition") return null;
+  const actor = item.actor;
+  if (!actor || raw.has(actor.uuid) || !actor.items.has(item.id)) return null;
+  const rule = ownRules(actor).insteads.find(r => r.from === item.slug);
+  if (!rule) return null;
+  if (copiesOf(actor, item.slug).some(c => c.id !== item.id)) return null; /* it had it already: not "gaining" it */
+  const tok = tokenOf(actor),
+    name = tok?.name ?? actor.name;
+  const whisper = game.users.filter(u => u.isGM || (!tok?.hidden && actor.testUserPermission?.(u, "OWNER"))).map(u => u.id);
+  const rec = { source: rule.name, kind: "instead", actor: actor.uuid, rows: [], changes: [], made: [], undone: false, words: [] };
+  if (rule.choice) {
+    rec.offer = { item: item.id, slug: item.slug, value: item.value ?? null, rule, done: false };
+    rec.words = [`${rule.name}: ${name} may become ${rule.to}${rule.value ? ` ${rule.value}` : ""} instead of ${item.slug}${item.value ? ` ${item.value}` : ""} (a reaction).`];
+  } else {
+    const res = await swapInstead(actor, item, rule);
+    if (res.gm) rec.words = [`${rule.name}: ${name} would become ${rule.to} instead of ${item.slug}, but ${res.gm}: left to the GM.`];
+    else {
+      rec.changes = [{ actor: actor.uuid, changes: res.changes }];
+      rec.made = res.made;
+      rec.words = [`${rule.name}: ${name} becomes ${res.words}.`];
+    }
+  }
+  return ChatMessage.implementation.create({
+    speaker: ChatMessage.implementation.getSpeaker({ actor, token: tok }),
+    whisper,
+    content: `<p>${esc(rule.name)}</p>`,
+    flags: { [ID]: { handled: true, lowering: rec } },
+  });
+}
+
+/** The swap a reaction offers, pressed (on the active GM's page). */
+export async function pickInstead(message) {
+  const rec = message?.flags?.[ID]?.lowering;
+  if (!isActiveGM() || rec?.kind !== "instead" || !rec.offer || rec.offer.done || rec.undone) return null;
+  const actor = await fromUuid(rec.actor).catch(() => null),
+    item = actor?.items.get(rec.offer.item);
+  const name = tokenOf(actor)?.name ?? actor?.name ?? "";
+  if (!actor || !item) {
+    return message.update({ [`flags.${ID}.lowering.offer.done`]: true, [`flags.${ID}.lowering.words`]: [...rec.words, `${rec.offer.slug} is gone already.`] });
+  }
+  const res = await swapInstead(actor, item, rec.offer.rule);
+  return message.update({
+    [`flags.${ID}.lowering`]: {
+      ...rec,
+      offer: { ...rec.offer, done: true },
+      changes: res.gm ? [] : [{ actor: actor.uuid, changes: res.changes }],
+      made: res.gm ? [] : res.made,
+      words: [...rec.words, res.gm ? `Not swapped: ${res.gm}.` : `${name} becomes ${res.words}.`],
     },
   });
 }
@@ -601,7 +719,7 @@ export async function handleAreaFoes(message) {
 
 /** Words of a lowering card's rows (an area spell's rows say what went on). */
 function cardLines(rec, gm) {
-  if (rec.kind === "would") return rec.words ?? [];
+  if (rec.kind === "would" || rec.kind === "instead") return [...(rec.words ?? []), ...(rec.undone ? ["(Undone by the GM.)"] : [])];
   const rows = (rec.rows ?? []).filter(r => gm || !r.hidden);
   if (rec.kind === "area") {
     const line2 = r =>
@@ -637,6 +755,12 @@ onAsk(
   (card, user) => mayPick(card, user)
 );
 const ask = (message, p, key) => askActiveGM(message, "lowerPick", { p, key });
+/* 0.14.2 (part 3): the reaction's swap, pressed by the creature's player or a GM */
+onAsk(
+  "insteadPick",
+  card => pickInstead(card),
+  (card, user) => !!user?.isGM || !!fromUuidSync(card.flags?.[ID]?.lowering?.actor ?? "")?.testUserPermission?.(user, "OWNER")
+);
 
 export function renderLowering(message, html) {
   const rec = message?.flags?.[ID]?.lowering;
@@ -658,6 +782,15 @@ export function renderLowering(message, html) {
     for (const o of pk.options)
       box.append(button(o.by == null ? `Remove ${o.slug}` : `Reduce ${o.slug} by ${o.by}`, () => ask(message, i, o.key)));
   });
+  if (rec.kind === "instead" && rec.offer && !rec.offer.done && !rec.undone) {
+    const a = fromUuidSync(rec.actor ?? "");
+    if (game.user.isGM || a?.testUserPermission?.(game.user, "OWNER"))
+      box.append(
+        button(`Become ${rec.offer.rule.to}${rec.offer.rule.value ? ` ${rec.offer.rule.value}` : ""} instead`, () =>
+          askActiveGM(message, "insteadPick", {})
+        )
+      );
+  }
   const undoable = (rec.changes ?? []).length || (rec.made ?? []).length;
   if (game.user.isGM && !rec.undone && undoable) box.append(button("Undo", () => askUndo(message, "lowering")));
   if (!box.childElementCount) return;
@@ -678,8 +811,10 @@ export function loweringHooks() {
   });
   Hooks.on("createItem", (item, options) => {
     /* review A2: an Undo's write (options raw, or asRaw on this page) is never checked again */
-    if (isActiveGM() && item.type === "condition" && !options?.[ID]?.raw && !raw.has(item.actor?.uuid))
+    if (isActiveGM() && item.type === "condition" && !options?.[ID]?.raw && !raw.has(item.actor?.uuid)) {
       later(() => wouldGain(item)).catch(e => console.error(`${ID} | lowering`, e));
+      later(() => insteadArrive(item)).catch(e => console.error(`${ID} | instead`, e)); /* 0.14.2 (part 3) */
+    }
   });
   Hooks.on("pf2e.endTurn", combatant => {
     if (!isActiveGM()) return;

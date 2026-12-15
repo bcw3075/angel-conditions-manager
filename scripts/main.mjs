@@ -61,7 +61,10 @@ import {
   auraTurnEnd,
   handleAreaFoes,
   wouldGain,
+  insteadArrive,
+  pickInstead,
 } from "./lowering.mjs";
+import { abilityHooks, renderAbility, abilityCardKind, handleAbility, undoAbility, fadeTick, undoFade } from "./abilityconds.mjs";
 import {
   counterHooks,
   counterCardKind,
@@ -269,6 +272,14 @@ Hooks.once("init", () => {
     type: Boolean,
     default: true,
   });
+  game.settings.register(ID, "abilityConditions", {
+    name: "Conditions that add up and fade",
+    hint: "A creature's ability used from its sheet with no save, whose condition adds up or fades by itself (a shadow's Steal Shadow: enfeebled 2, 3 on a critical hit, adding up to 4 and dropping by 1 every hour): it goes on the creature targeted, or the one the creature last Struck (nothing after a miss). Any condition that fades this way (a save's \"decreases by 1 every 24 hours\" too) drops as the world clock moves, with a card. Every card has the GM's Undo.",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true,
+  });
   game.settings.register(ID, "counteract", {
     name: "Counteract conditions with spells, feats and items",
     hint: "A real cast of a spell that counteracts conditions (Sound Body, Clear Mind, Sure Footing, Cleansing Flames, Ectoplasmic Expulsion, Symphony of the Unfettered Heart, Dispel Magic), or a feat, action or consumable used from the sheet that does (Treat Condition, Annul Compulsion, a Surging Serum, Bottled Catharsis, Panacea, Fu Water): each condition's source gives the DC and counteract rank, the check is the caster's (a button for a player's caster, rolled at once for the GM's; an item rolls its own modifier), and what is counteracted ends with the effect that gave it; Sound Body and its kin suppress what they nearly beat until the caster's next turn. A source it doesn't know is left to the GM with an End button. The card has the GM's Undo.",
@@ -310,6 +321,7 @@ Hooks.once("init", () => {
   helpHooks();
   spellEndHooks();
   loweringHooks();
+  abilityHooks(); /* 0.14.2 */
   dcHooks();
   maneuverHooks();
   triggerHooks();
@@ -434,6 +446,7 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
   renderHelp(message, html);
   renderSmite(message, html);
   renderLowering(message, html);
+  renderAbility(message, html); /* 0.14.2 */
   renderSpellEnd(message, html);
 });
 
@@ -563,6 +576,7 @@ Hooks.once("ready", () => {
         game.settings.get(ID, "afflictions") && "poison",
         game.settings.get(ID, "spellSaves") && "spellSaves",
         game.settings.get(ID, "mirrorImage") && "mirrorImage",
+        game.settings.get(ID, "abilityConditions") && "abilityConditions" /* 0.14.2 */,
       ].filter(Boolean),
     /** Mirror Image (0.13.7) for a card another module made: before applying an attack's damage, ask whether an image took it.
         mirrorImage({ target: token, degree: 0-3, attacker: actor, item: uuid, card: the attack's message }) answers null (no images)
@@ -706,6 +720,20 @@ Hooks.once("ready", () => {
     auraAtTurnEnd: actor => auraAtTurnEnd(actor?.actor ?? actor),
     auraTurnEnd: async c => (isActiveGM() ? later(() => auraTurnEnd(c)) : null),
     wouldGain: async item => (isActiveGM() ? later(() => wouldGain(item)) : null),
+    /** 0.14.2: a creature's rule that swaps a condition as it arrives (by item), the reaction's swap pressed (by card id), an ability's
+        conditions that add up and fade (by card id), the fading run now, and their Undos. */
+    insteadArrive: async item => (isActiveGM() ? later(() => insteadArrive(item)) : null),
+    pickInstead: async id => {
+      const m = game.messages.get(id);
+      return m && isActiveGM() ? later(() => pickInstead(m)) : null;
+    },
+    handleAbility: async id => {
+      const m = game.messages.get(id);
+      return m && isActiveGM() ? later(() => handleAbility(m, abilityCardKind(m))) : null;
+    },
+    fadeTick: async () => (isActiveGM() ? later(() => fadeTick()) : null),
+    undoAbility: async id => undoById(id, "abilityCond"),
+    undoFade: async id => undoById(id, "faded"),
     /** Counteract (0.13.1): what a text counteracts, the options it reaches on a creature, a copy's source, act on a card again by id
         (for tests), pick an option, roll on this page, apply a roll by hand ({ total, die }), the GM's Undo and End, lift a suppression. */
     readCounteract,

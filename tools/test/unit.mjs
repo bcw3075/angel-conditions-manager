@@ -2882,8 +2882,10 @@ t("0.14.0: saves that aren't spells (A2), the better reader (A1, B2), temporary 
   const st = `<p>10 feet. @Check[fortitude|dc:14|options:area-effect,inflicts:sickened,inflicts:slowed]</p>\n<hr />\n<p>A creature entering the aura or starting its turn in the area must succeed at a Fortitude save or become ${C("fesd1n5eVhpCSS18")}{Sickened 1} (plus ${C("xYTAsEpcJE1Ccni3")}{Slowed 1} as long as it's sickened on a critical failure). A creature that succeeds at its save or recovers from being sickened is temporarily immune to all stench auras for 1 minute.</p>`;
   assert.equal(SSL.isSaveText(st), true);
   const sr = readResults(st, {});
-  assert.equal(sr[1].gm, true);
-  assert.equal(sr[0].gm, true); /* "On a failure" alone: a critical failure no better, so the same GM line */
+  /* 0.14.2: sickened from anything but a spell ends by Retch, so the failure's Sickened 1 is read now */
+  assert.deepEqual(sr[1].conds, [{ slug: "sickened", value: 1, duration: null }]);
+  assert.equal(sr[1].gm, false);
+  assert.equal(sr[0].gm, true); /* the critical failure's "plus slowed as long as it's sickened" stays the GM's */
   const si = IML.readImmunity(st);
   assert.deepEqual(si[0].degrees, [2, 3]);
   assert.equal(si[0].all, true);
@@ -3139,6 +3141,93 @@ t("0.14.1: Escape, linked effects by degree, a critical-failure bracket, build-u
     spellSaveWords([{ state: "on", name: "Test Hero", cond: "immobilized", value: null, duration: { value: 1, unit: "rounds" }, escape: { dc: 20 } }], { gm: false }),
     ["Test Hero: Immobilized for 1 round or until it Escapes."]
   );
+});
+
+import * as ACL from "../../scripts/abilitycondlogic.mjs";
+import * as LWL from "../../scripts/lowerlogic.mjs";
+t("0.14.2: another condition instead (B7), raised instead, a creature's own swap, conditions that add up and fade (Steal Shadow)", () => {
+  const C = l => `@UUID[Compendium.pf2e.conditionitems.Item.x]{${l}}`;
+  /* part 1: already affected, another condition instead (a monster's Phantom Amputation, read live 2026-12-15) */
+  const pa = `<p>Each time a creature takes damage in a round from the bloody tendril Strike, it believes its hand has been amputated. The creature must succeed at a @Check[will|dc:26] save or become ${C("Frightened 1")} (${C("Frightened 2")} on a critical failure). If the creature is already frightened, it instead becomes ${C("Clumsy 1")} for 24 hours on a failed save (or ${C("Clumsy 2")} for 24 hours on critical failure).</p>`;
+  const r = readResults(pa, {});
+  assert.deepEqual(r[1].conds, [{ slug: "frightened", value: 1, duration: null }]);
+  assert.equal(r[1].already.slug, "frightened");
+  assert.deepEqual(r[1].already.conds.map(c => [c.slug, c.value, c.duration?.value, c.duration?.unit]), [["clumsy", 1, 24, "hours"]]);
+  assert.deepEqual(r[0].already.conds.map(c => [c.slug, c.value]), [["clumsy", 2]]);
+  /* Green Glow: "to avoid becoming", "A creature that's already sickened instead becomes ..." */
+  const gg = `<p>15 feet. A creature beginning its turn in the aura must attempt a @Check[fortitude|dc:37] save to avoid becoming ${C("Sickened 1")} (or ${C("Sickened 2")} on a critical failure). A creature that's already sickened instead becomes ${C("Enfeebled 1")} on a failure (or ${C("Enfeebled 2")} on a critical failure) for 24 hours.</p>`;
+  const g = readResults(gg, {});
+  assert.deepEqual(g[1].conds, [{ slug: "sickened", value: 1, duration: null }]);
+  assert.deepEqual(g[0].conds, [{ slug: "sickened", value: 2, duration: null }]);
+  assert.deepEqual(g[0].already.conds.map(c => [c.slug, c.value]), [["enfeebled", 2]]);
+  /* part 2: raised instead, with a critical failure's own step and a maximum */
+  const sl = SSL.alreadyOf("If the creature is already sickened, their sickened value instead increases by 1 (by 2 on a critical failure), to a maximum of Sickened 4.");
+  assert.deepEqual(sl, { slug: "sickened", min: 1, own: false, raise: { by: 1, max: 4 } });
+  assert.equal(SSL.alreadyOf("If the creature is already sickened, their sickened value instead increases by 1 (by 2 on a critical failure), to a maximum of Sickened 4.", { crit: true }).raise.by, 2);
+  assert.deepEqual(SSL.alreadyOf("If it's already stupefied, its stupefied value increases by 1 instead (to a maximum of Stupefied 4).").raise, { by: 1, max: 4 });
+  assert.deepEqual(SSL.alreadyOf("If the target was already drained, it instead increases the condition's value by 1, to a maximum of drained 4.").raise, { by: 1, max: 4 });
+  const cern = SSL.alreadyOf("If the creature is already clumsy due to constraining crystal, additional failures increase that clumsy value instead, to a maximum of clumsy 4.");
+  assert.equal(cern.own, true);
+  assert.equal(SSL.alreadyOf("If the creature is already Enfeebled 3, it becomes Drained 1 instead.").min, 3);
+  /* two at once, and a swap this can't read: the GM's */
+  assert.equal(SSL.alreadyOf("If the target was already drained or doomed, it instead increases both conditions' value by 1, to a maximum of 4.").gm, true);
+  const lm = SSL.readResult("The target becomes Stupefied 2 for 1 minute. If it's already stupefied by this effect, the target instead becomes Confused for 1 minute or until it recovers due to taking damage.");
+  assert.equal(lm.already.gm, true);
+  assert.equal(lm.already.own, true);
+  assert.equal(SSL.alreadyOf("If the creature is already frightened, it is off-guard."), null); /* no "instead" */
+  /* card words */
+  assert.deepEqual(spellSaveWords([{ state: "on", name: "Test Hero", cond: "clumsy", value: 1, duration: { value: 24, unit: "hours" }, instead: "frightened" }], { gm: false }), [
+    "Test Hero: Clumsy 1 for 24 hours instead (already frightened).",
+  ]);
+  assert.deepEqual(spellSaveWords([{ state: "on", name: "Test Hero", cond: "sickened", value: 2, add: 1, instead: "sickened" }], { gm: false }), [
+    "Test Hero: Sickened 2 (already sickened: raised by 1).",
+  ]);
+  /* part 3: a creature's own rule as a condition arrives */
+  assert.deepEqual(LWL.readInstead(`<p>Any time they would be affected by the ${C("Fleeing")} condition, the special forces unit is instead ${C("Slowed 2")} for the same duration.</p>`), [
+    { from: "fleeing", to: "slowed", value: 2, choice: false, lower: [] },
+  ]);
+  assert.deepEqual(
+    LWL.readInstead(`<p><strong>Trigger</strong> You would gain the ${C("Fleeing")} condition.</p><hr /><p>Instead of becoming fleeing, you become ${C("Stupefied 1")} for as long you would be fleeing. If you have the frightened condition, decrease its value by 1.</p>`, { reaction: true }),
+    [{ from: "fleeing", to: "stupefied", value: 1, choice: true, lower: [{ slug: "frightened", by: 1 }] }]
+  );
+  assert.deepEqual(LWL.readInstead("If it would gain the Fleeing or controlled conditions, you can choose to have it instead become Slowed 1 for the same duration."), []);
+  /* part 4: fading and adding up, on a save's result */
+  assert.deepEqual(SSL.fadeOf("Enfeebled from Steal Shadow decreases by 1 every hour."), { slug: "enfeebled", every: 3600, once: false });
+  assert.deepEqual(SSL.fadeOf("This condition value decreases by 1 every 24 hours."), { slug: null, every: 86400, once: false });
+  assert.deepEqual(SSL.fadeOf("This drained condition is reduced by 1 after 10 minutes."), { slug: "drained", every: 600, once: true });
+  assert.equal(SSL.fadeOf("A blood transfusion, which requires a check, reduces the drain by 1 after 10 minutes."), null);
+  assert.deepEqual(SSL.cumulativeOf("This is cumulative with other enfeebled conditions from shadows, to a maximum of Enfeebled 4."), { slug: "enfeebled", max: 4, kin: "same" });
+  assert.equal(SSL.cumulativeOf("This drained condition value is cumulative with the drained value caused by drain life, but not with multiple draining presence auras."), null);
+  const db = readResults(`<p>A creature that takes damage from a denizen's bite must succeed at a @Check[fortitude|dc:27] save or become ${C("Clumsy 1")}. Each time a target fails an additional save against this ability, the condition value increases by 1 (to a maximum of Clumsy 4). This condition value decreases by 1 every 24 hours.</p>`, {});
+  assert.deepEqual(db[1].conds, [{ slug: "clumsy", value: 1, duration: null, stack: { by: 1, max: 4, any: false }, fade: { every: 86400, once: false } }]);
+  /* part 4: an ability with no save (Steal Shadow, as Monster Core writes it) */
+  const ss = ACL.readAbilityCond(`<p><strong>Requirements</strong> The shadow hit a living creature with a shadow hand Strike on its previous action</p> <hr /> <p><strong>Effect</strong> The shadow pulls at the target's shadow, making the creature ${C("Enfeebled 2")} (${C("Enfeebled 3")} on a critical hit). This is cumulative with other enfeebled conditions from shadows, to a maximum of ${C("Enfeebled 4")}. If this increases a creature's enfeebled value to 3 or more, the target's shadow is separated from its body (see shadow spawn). The enfeebled value from Steal Shadow decreases by 1 every hour.</p>`);
+  assert.deepEqual(
+    { ...ss, rest: ss.rest.length },
+    { slug: "enfeebled", value: 2, crit: 3, cum: { max: 4, kin: "same", by: null }, fade: { every: 3600, once: false }, needsHit: true, rest: 1 }
+  );
+  assert.equal(ACL.readAbilityCond(`<p>The target must attempt a @Check[fortitude|dc:20] save. It is ${C("Enfeebled 1")}. This decreases by 1 every hour.</p>`), null);
+  assert.equal(ACL.readAbilityCond(`<p>The target is ${C("Enfeebled 1")}.</p>`), null); /* nothing adds up or fades: not this feature's */
+  /* adding up: a second shadow's 3 on top of 2 stops at 4; another source's 1 is kept apart and counts only when higher */
+  const a1 = ACL.cumulate({ had: 0, value: 2, cum: { max: 4, kin: "same" }, source: "Steal Shadow" });
+  assert.deepEqual(a1, { S: 2, O: 0, to: 2 });
+  const rec = ACL.fadeRecord({ source: "Steal Shadow", value: a1.S, other: a1.O, every: 3600, now: 1000 });
+  assert.deepEqual(ACL.cumulate({ had: 2, rec, value: 3, cum: { max: 4, kin: "same" }, source: "Steal Shadow" }), { S: 4, O: 0, to: 4 });
+  assert.deepEqual(ACL.cumulate({ had: 1, value: 2, cum: { max: 4, kin: "same" }, source: "Steal Shadow" }), { S: 2, O: 1, to: 2 });
+  assert.deepEqual(ACL.cumulate({ had: 1, value: 1, cum: { max: null, kin: "any", by: 1 }, source: "Drain Blood" }), { S: 2, O: 0, to: 2 });
+  assert.deepEqual(ACL.cumulate({ had: 3, value: 2, cum: null, source: "x" }), { S: 2, O: 3, to: 3 });
+  /* fading: two hours at once, never below what it had from elsewhere, once for "after" */
+  assert.equal(ACL.fadeStep(rec, 4599), null);
+  assert.deepEqual(ACL.fadeStep({ ...rec, S: 4 }, 1000 + 3600 * 2 + 5), { periods: 2, S: 2, to: 2, done: false, next: 1000 + 3600 * 3 });
+  assert.deepEqual(ACL.fadeStep({ ...rec, S: 2, O: 1 }, 4600), { periods: 1, S: 1, to: 1, done: true, next: 8200 });
+  assert.equal(ACL.fadeStep(ACL.fadeRecord({ value: 1, every: 600, once: true, now: 0 }), 99999).periods, 1);
+  assert.deepEqual(ACL.abilityWords({ name: "Test Hero", source: "Steal Shadow", slug: "enfeebled", to: 3, from: 0, cum: { max: 4 }, fade: { every: 3600 }, crit: true, rest: ["x."] }, { gm: false }), [
+    "Test Hero: Enfeebled 3, from Steal Shadow; critical hit, adds up to 4, drops by 1 every hour.",
+  ]);
+  assert.deepEqual(ACL.fadeWords({ name: "Test Hero", slug: "enfeebled", source: "Steal Shadow", from: 3, to: 2, periods: 1, every: 3600 }), [
+    "Test Hero: enfeebled from Steal Shadow drops to 2 (was 3; 1 hour passed).",
+  ]);
+  assert.equal(ACL.everyWords(28800), "every 8 hours");
 });
 
 n += await (

@@ -67,19 +67,27 @@ export function degreeTexts(html) {
      failure no better); the sentence's head (who must save, and when) is the save's, not the result's */
   /* review F4: only the first such sentence, and one whose head names another moment ("If it moves", "At the start of its turn",
      "Each time") is the GM's: it is a later save, not this one's result */
-  const must =
+  let must =
     out[1] == null
       ? /(?:^|[.!]\s+)([^.!]*?)\bmust (?:succeed (?:at|on)|pass) an? (?:DC \d+ )?(?:basic )?(?:Fortitude|Reflex|Will) (?:save|saving throw)(?: save)?(?: against [^,.]*?)?,? or (?:it |they )?([^.]*\.)/i.exec(
           body
         )
       : null;
-  if (must) {
+  /* 0.14.2: "... must attempt a DC 37 Fortitude save to avoid becoming Sickened 1 (or Sickened 2 on a critical failure)." */
+  const must2 =
+    !must && out[1] == null
+      ? /(?:^|[.!]\s+)([^.!]*?)\bmust attempt an? (?:DC \d+ )?(?:Fortitude|Reflex|Will) (?:save|saving throw)(?: save)?(?: against [^,.]*?)? to avoid (becoming [^.]*\.)/i.exec(
+          body
+        )
+      : null;
+  if (must || must2) {
+    if (!must) must = must2;
     const head = must[1] ?? "";
     /* 0.14.1 (part 3): with one save in the whole text, whenever that save is rolled it is this one ("When the wight damages a creature
        with its claw, the creature must succeed ..."), so the head no longer matters; with more than one, a head naming another moment
        is still the GM's (0.14.0 review F4) */
     const saves = [...s.matchAll(/@Check\[(?:type:)?(?:fortitude|reflex|will)\b/gi)].length;
-    let result = `It ${must[2].trim().replace(/^be\b/i, "is")}`;
+    let result = `It ${must[2].trim().replace(/^be\b/i, "is").replace(/^becoming\b/i, "becomes")}`;
     /* 0.14.1 (part 4): "Further damage dealt by the wight increases the condition value by 1 on a failed save, to a maximum of
        drained 4." right after it belongs to this result */
     const after = body.slice(must.index + must[0].length).trim();
@@ -97,6 +105,19 @@ export function degreeTexts(html) {
         if (!sm || !walkPart(sm[1], "slowed")) break;
         if (!result.includes(sm[1])) result += ` ${sm[1]}`;
         rest = rest.slice(sm[0].length);
+      }
+    }
+    /* 0.14.2: what an already-affected creature gets instead, how the condition adds up or fades, said right after it */
+    {
+      let rest = after;
+      for (let k = 0; k < 6; k++) {
+        const sm = /^([^.]*\.)\s*/.exec(rest);
+        if (!sm) break;
+        const x = sm[1];
+        if (result.includes(x) || alreadyOf(x) || fadeOf(x) || cumulativeOf(x) || stackOf(x)?.text === "") {
+          if (!result.includes(x)) result += ` ${x}`;
+          rest = rest.slice(sm[0].length);
+        } else break;
       }
     }
     /* review L1 (weighed, kept): with one save in the text, a head's condition ("If the Strike hits", "If the target is already
@@ -323,6 +344,16 @@ export function stackOf(sentence) {
     );
   if (f && /^(?:condition|value)$/i.test(f[1] ?? "")) f[1] = undefined; /* review L7: "the condition value" names no condition */
   if (f) return { text: "", slug: (f[3] ?? f[1] ?? "").toLowerCase() || null, by: num(f[2].toLowerCase()), max: f[4] ? Number(f[4]) : null, any: false };
+  /* 0.14.2: "Each time a target fails an additional save against this ability, the condition value increases by 1 (to a maximum of
+     Clumsy 4)." (a monster's Debilitating Bite) */
+  const e =
+    /^Each time (?:a|the) (?:target|creature) fails an additional save against this (?:ability|effect), the (?:([a-z-]+) )?(?:condition )?(?:value|condition) increases by (\d+|one)(?:,?\s*\(?(?:to|up to) a maximum of ([a-z-]+) (\d+)\)?)?\.?$/i.exec(
+      t.trim()
+    );
+  if (e) {
+    const sl = /^(?:condition|value)$/i.test(e[1] ?? "") ? null : (e[1] ?? null);
+    return { text: "", slug: (e[3] ?? sl ?? "").toLowerCase() || null, by: num(e[2].toLowerCase()), max: e[4] ? Number(e[4]) : null, any: false };
+  }
   const g = /^Further failed saves against [^.]*? increase the ([a-z-]+) condition\.?$/i.exec(t.trim());
   if (g) return { text: "", slug: g[1].toLowerCase(), by: 1, max: null, any: false };
   return null;
@@ -364,7 +395,7 @@ const FILLER =
 /** One degree's words read (a condition's duration: the phrase after it, the failure's for an "As failure, but", else the spell's
     own duration, none for one that ends by its own rules): { conds: [{ slug, value, duration }], rest: true when other words in it are left to the GM,
     gm: true when it names a condition this can't read, unaffected: true }. base: the degree it says "As failure, but" of. */
-export function readResult(words, { base = null, spellDur = null } = {}) {
+export function readResult(words, { base = null, spellDur = null, crit = false } = {}) {
   const t = String(words ?? "").trim(),
     out = { conds: [], rest: false, gm: false, unaffected: /\bunaffected\b/i.test(t), damage: /\bdamage\b/i.test(t) };
   if (!t) return out;
@@ -383,6 +414,7 @@ export function readResult(words, { base = null, spellDur = null } = {}) {
     out.gm = base.gm;
     if (base.newSave) out.newSave = base.newSave; /* 0.14.1: what the base degree allows comes with it */
     if (base.dcDrop) out.dcDrop = base.dcDrop;
+    if (base.already) out.already = base.already; /* 0.14.2: "As failure, plus ..." keeps what an already-affected creature gets */
     sentences[0] = sentences[0].slice(as[0].length);
   } else {
     const same = /^(?:The effect is )?(?:the same )?as (?:a )?(critical failure|failure|critical success|success)[,.]?\s*/i.exec(
@@ -398,6 +430,7 @@ export function readResult(words, { base = null, spellDur = null } = {}) {
       out.gm = base.gm;
       if (base.newSave) out.newSave = base.newSave;
       if (base.dcDrop) out.dcDrop = base.dcDrop;
+      if (base.already) out.already = base.already;
       sentences[0] = sentences[0].slice(same[0].length); /* review 4: only the prefix; what follows is read like any sentence */
     }
   }
@@ -421,6 +454,35 @@ export function readResult(words, { base = null, spellDur = null } = {}) {
         }
         continue;
       }
+    }
+    /* 0.14.2 (parts 1, 2): "If it is already X, it becomes Y instead" / "its X value increases by 1 instead": decided against the
+       creature when the save comes in (spellsaves.mjs) */
+    const al = alreadyOf(s, { crit });
+    if (al) {
+      if (out.already) out.gm = true; /* two of them: the GM's */
+      else if (al.gm) out.already = { gm: true, text: al.text, slug: al.slug ?? null };
+      else if (al.raise) out.already = al;
+      else {
+        const rr = readResult(al.then, { spellDur, crit });
+        out.already = rr.gm || rr.rest || !rr.conds.length ? { ...al, gm: true, text: s } : { ...al, conds: rr.conds };
+      }
+      continue;
+    }
+    /* 0.14.2 (part 4): "This condition value decreases by 1 every 24 hours." / "This is cumulative ..., to a maximum of X 4." on the
+       condition this result gives */
+    const fd = fadeOf(s);
+    if (fd) {
+      const c = out.conds.find(x => x.slug === (fd.slug || out.conds.at(-1)?.slug));
+      if (c && !c.duration && VALUED.has(c.slug)) c.fade = { every: fd.every, once: fd.once };
+      else out.gm = true;
+      continue;
+    }
+    const cu = cumulativeOf(s);
+    if (cu) {
+      const c = out.conds.find(x => x.slug === (cu.slug || out.conds.at(-1)?.slug));
+      if (c && VALUED.has(c.slug)) c.stack = { by: c.value ?? 1, max: cu.max, any: cu.kin === "any" };
+      else out.gm = true;
+      continue;
     }
     /* 0.14.0 (B2): "The target increases its slowed condition by 1, to a maximum of Slowed 4." raises what is there (or starts it) */
     /* 0.14.0 review F10: a "temporarily immune" sentence is the temp-immunity feature's, not words left to the GM */
@@ -571,7 +633,9 @@ export function readResult(words, { base = null, spellDur = null } = {}) {
               : spellDur;
       /* review 2: no phrase and no duration of the spell's own to take: the GM decides how long, unless what ends it is read (an
          Escape, a walking value; a new save is known only after the whole degree is read, below) */
-      const open = !d && !OWN_END.has(slug) && !NO_SPELL_DURATION.has(slug) && !dur && !was && !escape && !walk;
+      /* 0.14.2 (Angel's call): sickened from anything but a spell ends by Retch (the DC feature's button), so it isn't open */
+      const open =
+        !d && !OWN_END.has(slug) && !NO_SPELL_DURATION.has(slug) && !dur && !was && !escape && !walk && !(slug === "sickened" && !spellDur);
       const c = {
         ...(was ?? {}),
         slug,
@@ -594,7 +658,7 @@ export function readResult(words, { base = null, spellDur = null } = {}) {
   /* review 2 (0.14.1): a condition with no time is read only when a new save at the end of its turns ends it */
   for (const c of out.conds) {
     if (!c.open) continue;
-    if (out.newSave) delete c.open;
+    if (out.newSave || c.fade) delete c.open; /* 0.14.2: a condition that fades by itself has its end */
     else out.gm = true;
   }
   out.conds = out.conds.filter(c => !c.open);
@@ -636,6 +700,105 @@ export function increaseOf(sentence) {
   return { slug, value: num(m[2].toLowerCase()), add: true, max: m[4] ? Number(m[4]) : null, duration: null };
 }
 
+const UNIT_SECONDS = { round: 6, minute: 60, hour: 3600, day: 86400, week: 604800 };
+const SUBJECT_WORDS = new Set(["condition", "value", "penalty", "drain"]);
+
+/** 0.14.2 (part 4): a condition that fades by itself: "Enfeebled from Steal Shadow decreases by 1 every hour.", "This condition value
+    decreases by 1 every 24 hours.", "A victim's drained condition decreases by 1 per week.", "This drained condition is reduced by 1
+    after 10 minutes." (once). Answers { slug (null: the result's own condition), every (seconds), once } or null. */
+export function fadeOf(sentence) {
+  const t = String(sentence ?? "").trim();
+  const m =
+    /^(?:the |this |any |an? )?(?:(?:victim|creature|target)'s )?(?:([a-z-]+) )?(?:from [^.,;]*? )?(?:condition(?:'s)? )?(?:value )?(?:from [^.,;]*? )?(?:decreases|reduces|is reduced|is lowered) by (?:1|one) (every|each|per|after) (?:(\d+|one|ten|a|an) )?(round|minute|hour|day|week)s?\.?$/i.exec(
+      t
+    );
+  if (!m) return null;
+  let slug = (m[1] ?? "").toLowerCase() || null;
+  if (slug && SUBJECT_WORDS.has(slug)) slug = null;
+  if (slug && !RESULT_CONDITIONS.includes(slug)) return null;
+  const n = m[3] ? num(m[3].toLowerCase()) : 1;
+  return { slug, every: (Number(n) || 1) * UNIT_SECONDS[m[4].toLowerCase()], once: m[2].toLowerCase() === "after" };
+}
+
+/** 0.14.2 (part 4): a condition that adds up: "This is cumulative with other enfeebled conditions from shadows, to a maximum of enfeebled
+    4." (kin "same": what abilities of this name gave), "This enfeebled condition is cumulative, up to enfeebled 4." (kin "self"), "...
+    cumulative with any other drained conditions you gain" (kin "any"), "The penalty increases each time a shadow uses this ability to a
+    maximum of -4." Answers { slug (null: the result's own), max, kin } or null. */
+export function cumulativeOf(sentence) {
+  const t = String(sentence ?? "").trim();
+  const each = /\bincreases each time (?:a|an|the) [a-z -]+? uses this ability,? to a maximum of [–-]?(\d+)/i.exec(t);
+  if (each) return { slug: null, max: Number(each[1]), kin: "same" };
+  if (!/\bcumulative\b/i.test(t) || /\b(?:if|unless|but not|hit points|bonus|damage|penalty to)\b/i.test(t)) return null;
+  const names = [...t.matchAll(new RegExp(`\\b(${COND_NAMES()})\\b`, "gi"))].map(x => x[1].toLowerCase().replace(/ /g, "-"));
+  const slug = names[0] ?? null;
+  if (names.some(x => x !== slug)) return null;
+  const mx = /\b(?:to a maximum of|up to|maximum of) (?:([a-z-]+) )?(\d+)/i.exec(t);
+  if (mx?.[1] && slug && mx[1].toLowerCase() !== slug) return null;
+  const kin = /\bwith (?:any )?other [a-z-]+ conditions?\b(?! from)/i.test(t) ? "any" : /\bwith other [a-z-]+ conditions? from\b/i.test(t) ? "same" : "self";
+  return { slug, max: mx ? Number(mx[2]) : null, kin };
+}
+
+/** 0.14.2 (part 1, 2): what a creature already affected gets instead. "If the creature is already Enfeebled 3, it becomes Drained 1
+    instead.", "If it's already stupefied, its stupefied value increases by 1 instead (to a maximum of Stupefied 4).", "A creature that's
+    already sickened instead becomes Enfeebled 1 on a failure (or Enfeebled 2 on a critical failure) for 24 hours.", "If the creature is
+    already clumsy due to constraining crystal, additional failures increase that clumsy value instead, to a maximum of clumsy 4."
+    Answers { slug, min, own, raise: { by, max } } or { slug, min, own, then: words to read as the result } or { gm: true, text } (two
+    conditions at once, a swap this can't read), or null for a sentence that isn't one. crit: the critical failure's reading. */
+export function alreadyOf(sentence, { crit = false } = {}) {
+  const t = String(sentence ?? "").trim();
+  if (!/\balready\b/i.test(t) || !/\binstead\b/i.test(t)) return null;
+  const OWN = "(?: by this effect| by this ability| in this way| by [A-Z][\\w' -]*?| due to [\\w' -]+?| from [\\w' -]+?)?";
+  const heads = [
+    new RegExp(`^If (?:the (?:creature|target|victim)|it|they)(?:'s| is| was| are| were) already ([a-z-]+)(?: (\\d+))?(${OWN}),\\s*(.*)$`, "i"),
+    new RegExp(`^If the (?:creature|target) already has an? ([a-z-]+) value of greater than 0()(),\\s*(.*)$`, "i"),
+    new RegExp(`^An? (?:creature|target) that(?:'s| is) already ([a-z-]+)()(${OWN}) (instead .*)$`, "i"),
+    new RegExp(`^An? (?:creature|target) that fails its save and was already ([a-z-]+)()(${OWN}) is (instead .*)$`, "i"),
+  ];
+  let h = null;
+  for (const re of heads) if ((h = re.exec(t))) break;
+  if (!h) return /\balready [a-z-]+ or [a-z-]+\b/i.test(t) ? { gm: true, text: t } : null;
+  const slug = h[1].toLowerCase();
+  if (!RESULT_CONDITIONS.includes(slug)) return { gm: true, text: t };
+  const min = h[2] ? Number(h[2]) : 1,
+    own = !!(h[3] ?? "").trim();
+  let tail = h[4].trim();
+  /* raised instead */
+  const mx = /,?\s*\(?(?:to|up to) a maximum of (?:([a-z-]+) )?(\d+)\)?/i.exec(tail);
+  const bc = /\s*\(by (\d+|one|two) on a critical failure\)/i.exec(tail);
+  let core = tail;
+  if (mx) core = core.replace(mx[0], " ");
+  if (bc) core = core.replace(bc[0], " ");
+  core = core.replace(/\binstead\b/gi, " ").replace(/\s+/g, " ").replace(/\s+([,.])/g, "$1").trim();
+  const R =
+    /^(?:it |they )?(?:increases? the (?:condition's|this condition's) value()|increases? (?:the value of )?(?:its|their) ([a-z-]+)(?: condition| value)?|(?:its|their) ([a-z-]+) value increases|this increases its ([a-z-]+) value|additional failures increase that ([a-z-]+) value)(?: by (\d+|one|two))?\s*[.,]?$/i.exec(
+      core
+    );
+  if (R) {
+    const rs = R[1] != null ? slug : (R[2] ?? R[3] ?? R[4] ?? R[5]).toLowerCase(); /* "the condition's value": the one it has */
+    if (rs !== slug || !VALUED.has(slug) || (mx?.[1] && mx[1].toLowerCase() !== slug)) return { gm: true, text: t };
+    const by = num(String(R[6] ?? "1").toLowerCase());
+    return { slug, min, own, raise: { by: crit && bc ? num(bc[1].toLowerCase()) : by, max: mx ? Number(mx[2]) : null } };
+  }
+  /* another condition instead */
+  let w = tail
+    .replace(/\binstead(?: of [a-z-]+)?\b/gi, " ")
+    .replace(/\bon (?:a )?failed save\b|\bon a failure\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .replace(/\s+([,.)])/g, "$1")
+    .trim();
+  const b = new RegExp(`\\s*\\(\\s*or ((?:${COND_NAMES()})(?: \\d+)?(?: for (?:${NUMS}) ${UNIT})?) on (?:a )?critical failure\\s*\\)`, "i").exec(w);
+  if (b) {
+    if (crit) {
+      const before = w.slice(0, b.index),
+        last = [...before.matchAll(new RegExp(`\\b(?:${COND_NAMES()})(?: \\d+)?(?: for (?:${NUMS}) ${UNIT})?`, "gi"))].at(-1);
+      w = last ? before.slice(0, last.index) + b[1] + before.slice(last.index + last[0].length) + w.slice(b.index + b[0].length) : w;
+    } else w = w.slice(0, b.index) + w.slice(b.index + b[0].length);
+  }
+  const then = /^(?:it |they |the target |the creature )?(?:becomes?|is|are|falls?)\s+(.*)$/i.exec(w.replace(/\s+/g, " ").trim());
+  if (!then) return { gm: true, text: t };
+  return { slug, min, own, then: `It is ${then[1].replace(/\s+([,.])/g, "$1").trim()}`.replace(/([^.])$/, "$1.") };
+}
+
 /** 0.14.0 (A2): can a save against this item's text be read by degree? Its inline checks must all be saves (a skill check against a
     defense, Scare to Death's Intimidation, means its degrees are that check's, not the save's), it must have one, and it must not be an
     affliction (stages: the afflictions feature's) or tell of a check its user attempts. */
@@ -669,7 +832,7 @@ export function readResults(html, { durationText = "", sustained = false, sustai
     if (texts[d] != null) {
       const ref = /^As (?:a )?(critical failure|failure|critical success|success)\b/i.exec(texts[d]);
       const base = ref ? (out[DEGREES[ref[1].toLowerCase()]] ?? null) : null;
-      out[d] = readResult(texts[d], { base, spellDur });
+      out[d] = readResult(texts[d], { base, spellDur, crit: d === 0 });
     }
   if (texts.fail && out[0] == null && out[1]) out[0] = { ...out[1], conds: out[1].conds.map(c => ({ ...c })) };
   return out;
@@ -760,7 +923,12 @@ export function spellSaveWords(rows, { undone = false, gm = true, head = null } 
   for (const r of rows ?? []) {
     if (r.state === "damage")
       out.push(`${r.name} takes ${r.total} ${r.types?.length ? `${r.types.join(" and ")} ` : ""}damage (${r.formula}).`);
-    else if (r.state === "on" && r.add) out.push(`${r.name}: ${label(r)} (raised by ${r.add}).`); /* 0.14.0 (B2) */
+    else if (r.state === "on" && r.add)
+      out.push(
+        `${r.name}: ${label(r)} (${r.instead ? `already ${r.instead.replace(/-/g, " ")}: ` : ""}raised by ${r.add}).`
+      ); /* 0.14.0 (B2); 0.14.2 */
+    else if (r.state === "on" && r.instead)
+      out.push(`${r.name}: ${label(r)}${when(r.duration)} instead (already ${r.instead.replace(/-/g, " ")}).`); /* 0.14.2 (part 1) */
     /* 0.14.1: how it ends besides its time, in a few words */
     else if (r.state === "on")
       out.push(
