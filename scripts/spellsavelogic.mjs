@@ -63,6 +63,23 @@ export function degreeTexts(html) {
     out[d] = `${out[d] ? `${out[d]} ` : ""}${m[3].trim()}`;
     if (d === 1) out.fail = true; /* "On a failure" alone: a critical failure is no better */
   }
+  /* 0.14.0 (A1, A2): "The creature you hit must succeed at a DC 20 Reflex save or fall Prone." is the failure's result (a critical
+     failure no better); the sentence's head (who must save, and when) is the save's, not the result's */
+  /* review F4: only the first such sentence, and one whose head names another moment ("If it moves", "At the start of its turn",
+     "Each time") is the GM's: it is a later save, not this one's result */
+  const must =
+    out[1] == null
+      ? /(?:^|[.!]\s+)([^.!]*?)\bmust (?:succeed (?:at|on)|pass) an? (?:DC \d+ )?(?:basic )?(?:Fortitude|Reflex|Will) (?:save|saving throw)(?: save)?(?: against [^,.]*?)?,? or (?:it |they )?([^.]*\.)/i.exec(
+          body
+        )
+      : null;
+  if (must) {
+    const head = must[1] ?? "";
+    out[1] = /\b(if|each|every|whenever|when|at the (?:start|end)|after|until|while|later)\b/i.test(head)
+      ? `If ${must[0].trim()}` /* an "if" sends the whole degree to the GM */
+      : `It ${must[2].trim().replace(/^be\b/i, "is")}`;
+    out.fail = true;
+  }
   return out;
 }
 
@@ -164,6 +181,24 @@ export function readResult(words, { base = null, spellDur = null } = {}) {
   }
   const ends = []; /* "As failure, but the duration is 1 hour" */
   for (const s of sentences) {
+    /* 0.14.0 (B2): "The target increases its slowed condition by 1, to a maximum of Slowed 4." raises what is there (or starts it) */
+    /* 0.14.0 review F10: a "temporarily immune" sentence is the temp-immunity feature's, not words left to the GM */
+    if (/\btemporarily immune\b/i.test(s) && !condRe.test(s)) {
+      condRe.lastIndex = 0;
+      continue;
+    }
+    condRe.lastIndex = 0;
+    const inc = increaseOf(s);
+    if (inc) {
+      const k = out.conds.findIndex(x => x.slug === inc.slug);
+      if (k >= 0) out.conds[k] = inc;
+      else out.conds.push(inc);
+      continue;
+    }
+    if (inc === false) {
+      out.gm = true;
+      continue;
+    }
     const found = [...s.matchAll(condRe)];
     /* 0.13.0 (live test): a hold on a condition the result gives ("The sickened value can't be reduced below 1 while the spell is
        active": Buzzing Bites) is the source record's (spellsaves reads it), not words for the GM; a sentence that also gives a
@@ -252,6 +287,49 @@ export function readResult(words, { base = null, spellDur = null } = {}) {
   return out;
 }
 
+const INC =
+  /\b(?:increases?|raises?) (?:its |the value of its |the target's |the creature's )?([a-z-]+)(?: condition| value)? by (\d+|one|two|three)(?:,? (?:to|up to) a maximum of (?:([a-z-]+) )?(\d+))?/i;
+/** 0.14.0 (B2): a sentence that raises a condition by a number ("increases its slowed condition by 1, to a maximum of Slowed 4"): the
+    condition with `add` and `max`; false for one this can't read safely (an "if", a condition with no value, words left over); null for
+    a sentence that raises nothing. */
+export function increaseOf(sentence) {
+  const s = String(sentence ?? "").trim(),
+    m = INC.exec(s);
+  if (!m) return null;
+  const slug = m[1].toLowerCase();
+  if (!RESULT_CONDITIONS.includes(slug)) return null;
+  if (!VALUED.has(slug) || (m[3] && m[3].toLowerCase() !== slug)) return false;
+  if (/\b(if|unless|when|whenever|each|every|instead)\b/i.test(s)) return false;
+  const left = s
+    .replace(m[0], " ")
+    .replace(FILLER, " ")
+    .replace(/\b(its|their|condition|value)\b/gi, " ")
+    .replace(/[.,;!]/g, " ")
+    .trim();
+  if (left) return false;
+  return { slug, value: num(m[2].toLowerCase()), add: true, max: m[4] ? Number(m[4]) : null, duration: null };
+}
+
+/** 0.14.0 (A2): can a save against this item's text be read by degree? Its inline checks must all be saves (a skill check against a
+    defense, Scare to Death's Intimidation, means its degrees are that check's, not the save's), it must have one, and it must not be an
+    affliction (stages: the afflictions feature's) or tell of a check its user attempts. */
+export function isSaveText(html) {
+  const s = String(html ?? "");
+  const checks = [...s.matchAll(/@Check\[([^\]]*)\]/g)].map(m => m[1].split("|"));
+  if (!checks.length) return false;
+  for (const p of checks) {
+    const type = String(p[0] ?? "")
+      .replace(/^type:/, "")
+      .toLowerCase();
+    if (type === "flat") continue; /* review F2: a flat check beside the save is fine */
+    if (!["fortitude", "reflex", "will"].includes(type) || p.some(x => /^defense:/.test(x))) return false;
+  }
+  if (!checks.some(p => ["fortitude", "reflex", "will"].includes(String(p[0] ?? "").replace(/^type:/, "").toLowerCase()))) return false;
+  if (/<strong>\s*Stage 1\s*<\/strong>/i.test(s)) return false;
+  if (/\b(?:attempts?|rolls?|makes?) an? (?:(?!flat)[A-Za-z]+ )?check\b/i.test(plainText(s))) return false;
+  return true;
+}
+
 /** Every degree of a spell read: { 3: readResult, 2: ..., 1: ..., 0: ... }. "As failure, but" reads the failure first. */
 export function readResults(html, { durationText = "", sustained = false, sustainEnds = true } = {}) {
   /* 0.13.2 (D8): a sustained spell's own duration is its longest ("1 minute"), marked sustained: the copy carries the cast's running
@@ -297,8 +375,15 @@ export function spellSaveWords(rows, { undone = false, gm = true, head = null } 
   for (const r of rows ?? []) {
     if (r.state === "damage")
       out.push(`${r.name} takes ${r.total} ${r.types?.length ? `${r.types.join(" and ")} ` : ""}damage (${r.formula}).`);
+    else if (r.state === "on" && r.add) out.push(`${r.name}: ${label(r)} (raised by ${r.add}).`); /* 0.14.0 (B2) */
     else if (r.state === "on") out.push(`${r.name}: ${label(r)}${when(r.duration)}.`);
     else if (gm && r.state === "already") out.push(`${r.name} already has ${label(r)}.`);
+    else if (r.state === "immune" && r.why === "temporary")
+      out.push(`${r.name} is still temporarily immune to ${r.source ?? "it"}: nothing goes on.`); /* 0.14.0 (C4, cm-15: everyone sees) */
+    else if (r.state === "immunity")
+      out.push(
+        `${r.name} is temporarily immune to ${r.source} for ${r.duration.value} ${r.duration.value === 1 ? r.duration.unit.replace(/s$/, "") : r.duration.unit}.`
+      );
     else if (gm && r.state === "immune" && r.why === "linguistic")
       out.push(`${r.name} doesn't understand the spell (no shared language): no ${r.cond.replace(/-/g, " ")}.`);
     else if (gm && r.state === "immune") out.push(`${r.name} is immune to ${r.why ? `${r.why} effects` : r.cond.replace(/-/g, " ")}.`);

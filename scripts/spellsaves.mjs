@@ -25,11 +25,22 @@ import { spellEndsOn } from "./spellend.mjs";
 import { readInteract } from "./helplogic.mjs";
 import { helpsOn } from "./helps.mjs";
 import { REROLL_WITHIN } from "./commonlogic.mjs";
+import { isSaveText } from "./spellsavelogic.mjs";
+import { triggerOf } from "./triggerlogic.mjs";
+import { immuneNow, immunityOf, putImmunity, tempImmunityOn } from "./immunity.mjs";
 
 const EB = "lythara-encounter-builder";
 export const spellSavesOn = () => {
   try {
     return game.settings.get(ID, "spellSaves");
+  } catch {
+    return false;
+  }
+};
+/* 0.14.0 (A2): saves against what isn't a spell (impulses, feats, actions, a hand-played monster's abilities, items, hazards) */
+export const otherSavesOn = () => {
+  try {
+    return game.settings.get(ID, "otherSaves");
   } catch {
     return false;
   }
@@ -62,7 +73,7 @@ const localized = html => String(html ?? "").replace(/@Localize\[([^\]]+)\]/g, (
     message: the card it was read from (the cast card for a Toolbelt row, PF2e's save card otherwise); slot: where its rows go on that
     card (a Toolbelt row's token id, or "save"). */
 export async function onSpellSave(saver, save, message, slot) {
-  if (!spellSavesOn() || save?.degree == null || !message) return null;
+  if (!(spellSavesOn() || otherSavesOn()) || save?.degree == null || !message) return null;
   const actor = saver?.actor ?? saver,
     token = saver?.actor ? saver : tokenOf(actor);
   if (!actor) return null;
@@ -74,17 +85,32 @@ export async function onSpellSave(saver, save, message, slot) {
   const had = message.flags?.[ID]?.spellSaves?.[slot];
   if (had && had.key === save.key && had.degree === save.degree && had.value === (save.value ?? null)) return null;
   const spell = (message.item?.type === "spell" ? message.item : null) ?? (await fromUuid(save.origin).catch(() => null));
-  if (spell?.type !== "spell") return null;
+  if (!spell) return null;
+  /* 0.14.0 (A2): anything else with a save, read by the same reader when its text is a save's (isSaveText); the module's own saves
+     (Retch, stages, damage abilities: acm: roll options) and a passive ability a blow fires (damage-abilities.md) are never read here */
+  const isSpell = spell.type === "spell";
+  if (isSpell && !spellSavesOn()) return null;
+  const rawHtml = String(spell.description ?? spell.system?.description?.value ?? "");
+  if (!isSpell) {
+    if (!otherSavesOn() || !["feat", "action", "consumable", "equipment", "weapon", "melee", "shield", "armor", "ammo"].includes(spell.type))
+      return null;
+    if ((message.flags?.pf2e?.context?.options ?? []).some(o => String(o).startsWith("acm:"))) return null;
+    const html0 = localized(rawHtml);
+    if (!isSaveText(html0)) return null;
+    if (triggerOf(html0, [spell.actor?.name ?? ""].filter(Boolean))) return null;
+  }
   const caster = spell.actor,
     casterToken = tokenOf(caster);
   /* cm-1: a card the Runner made, or a monster the Runner plays, is the Runner's, unless it hands this job over (0.13.7: the Runner rolls
      the save, this puts on what the degree gives and, for a save that isn't basic, its damage: Phantasmal Killer in play, 2026-12-12) */
   const handed = !!message.flags?.[ID]?.handled && handedOver(message, "spellSaves");
   if (!handed && (ownedElsewhere(message) || runnerPlays(casterToken))) return null;
+  /* 0.14.0 review F5: the Runner hands over only its save spells; anything else on its cards stays its own */
+  if (!isSpell && (handed || ownedElsewhere(message) || runnerPlays(casterToken))) return null;
   const html = localized(spell.description ?? spell.system?.description?.value);
   const results = readResults(html, {
-    durationText: spell.system?.duration?.value ?? "",
-    sustained: !!spell.system?.duration?.sustained,
+    durationText: isSpell ? (spell.system?.duration?.value ?? "") : "",
+    sustained: isSpell && !!spell.system?.duration?.sustained,
     sustainEnds: spellEndsOn(),
   }); /* review E6: with nothing to end them early, a sustained spell's results stay the GM's (live test: as sustained, not as a plain 1 minute) */
   const texts = degreeTexts(html);
@@ -101,13 +127,20 @@ export async function onSpellSave(saver, save, message, slot) {
     if (!(last.card === message.id && last.slot === slot) && old?.flags?.[ID]?.spellSaves?.[last.slot])
       await old.update({ [`flags.${ID}.spellSaves.${last.slot}.replaced`]: true }).catch(() => {});
   }
-  const r = results[save.degree];
+  let r = results[save.degree];
   const name = token?.name ?? actor.name,
     rows = [];
   const hidden =
     !!token?.hidden ||
     nameHidden(token) ||
     /* code review CM-1 (0.13.4) */ !!save.private; /* review 9: a name or a private save players can't see */
+  /* 0.14.0 (C4): still temporarily immune to this source (an earlier save against it): nothing goes on, and the card says why */
+  /* review F7: a hero point's reroll is never blocked by an immunity (the first result's comes off with it, or is its own) */
+  const still = save.reroll ? null : immuneNow(actor, spell, { card: message.id });
+  if (still) {
+    rows.push({ state: "immune", name, why: "temporary", source: spell.name, hidden });
+    r = null;
+  }
   if (r) {
     const text = texts[save.degree] ?? "";
     if (r.gm) rows.push({ state: "gm", name, text, hidden: true });
@@ -201,6 +234,17 @@ export async function onSpellSave(saver, save, message, slot) {
         rows.push({ state: "gm", name, text, hidden: true }); /* a linked effect by degree */
     }
   }
+  /* 0.14.0 (C4): the immunity this save gives ("temporarily immune to this monster's Frightful Presence for 1 minute"), at any degree
+     its text names, even when nothing else went on */
+  if (!still && tempImmunityOn()) {
+    try {
+      const imm = immunityOf(spell, html, save.degree);
+      const row = imm ? await putImmunity(actor, spell, imm, { name, hidden, card: message.id }) : null;
+      if (row) rows.push(row);
+    } catch (e) {
+      console.error(`${ID} | temporary immunity`, e);
+    }
+  }
   /* the card first (review: its line and Undo), as a whole slot (a reroll's rows replace the first ones, not merged) */
   const entry = {
     rows,
@@ -236,7 +280,9 @@ export async function onSpellSave(saver, save, message, slot) {
 
 /** A spell's cast rank for a save against it: the card's, else the spell's own (0.13.1, counteract). */
 const castRank = (spell, save) =>
-  Number(game.messages.get(save.card)?.flags?.pf2e?.origin?.castRank) || Number(save.castRank) || Number(spell?.rank) || null;
+  spell?.type !== "spell"
+    ? null
+    : Number(game.messages.get(save.card)?.flags?.pf2e?.origin?.castRank) || Number(save.castRank) || Number(spell?.rank) || null;
 
 /** Put one condition on: with a duration, the module's timed effect (Undo deletes it); without, the plain condition at that value. */
 async function putOn(actor, token, c, { caster, casterToken, spell, save, name, hidden }) {
@@ -253,7 +299,7 @@ async function putOn(actor, token, c, { caster, casterToken, spell, save, name, 
       source: spell.name,
       counter: {
         rank: castRank(spell, save),
-        spell: true,
+        spell: spell.type === "spell",
         item: spell.uuid ?? null,
         running: caster
           ? (runningOf(caster)
@@ -268,6 +314,14 @@ async function putOn(actor, token, c, { caster, casterToken, spell, save, name, 
   }
   const had = actor.getCondition?.(c.slug) ?? null,
     before = had ? Number(had.value ?? 1) || 1 : 0;
+  /* 0.14.0 (B2): "increases its slowed condition by 1, to a maximum of slowed 4": what it has plus the number, up to the maximum */
+  if (c.add) {
+    const to = Math.min(before + (Number(c.value) || 1), c.max ?? Infinity);
+    if (to <= before) return { ...row, value: before, state: "already" };
+    c = { ...c, value: to };
+    row.value = to;
+    row.add = Number(c.value) - before;
+  }
   if (had && (!c.value || before >= c.value)) return { ...row, state: "already" };
   if (had && c.value) {
     await game.pf2e.ConditionManager.updateConditionValue(had.id, actor, c.value);
@@ -311,7 +365,7 @@ async function degreeDamage(actor, token, base, html, save, { caster, casterToke
   const rank = castRank(base, save);
   let spell = base;
   try {
-    if (rank && Number(rank) !== Number(base.rank)) spell = base.loadVariant?.({ castRank: Number(rank) }) ?? base;
+    if (base.type === "spell" && rank && Number(rank) !== Number(base.rank)) spell = base.loadVariant?.({ castRank: Number(rank) }) ?? base;
   } catch {
     spell = base;
   }
@@ -384,6 +438,12 @@ async function undoRows(rows) {
       }
       continue;
     }
+    if (r.state === "immunity") {
+      /* 0.14.0 (C4): the immunity effect this save put on */
+      const a = await fromUuid(r.actor).catch(() => null);
+      if (a?.items.has(r.effect)) await a.deleteEmbeddedDocuments("Item", [r.effect]).catch(e => console.warn(`${ID} | undo`, e));
+      continue;
+    }
     if (r.state !== "on") continue;
     const actor = await fromUuid(r.actor).catch(() => null);
     if (!actor) continue;
@@ -438,7 +498,7 @@ export function renderSpellSaves(message, html) {
     p.style.margin = "0";
     p.textContent = words.join(" ");
     box.append(p);
-    if (game.user.isGM && !s.undone && (s.rows ?? []).some(r => r.state === "on" || (r.state === "damage" && r.taken))) {
+    if (game.user.isGM && !s.undone && (s.rows ?? []).some(r => r.state === "on" || r.state === "immunity" || (r.state === "damage" && r.taken))) {
       box.append(
         button("Undo", () => askUndo(message, "spellSaves", { slot }), {
           style: "margin:2px 0 4px;",

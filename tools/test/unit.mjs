@@ -2861,6 +2861,119 @@ t("0.13.11: spell damage for every caster (sd-1): degrees, multipliers, healing 
   assert.ok(OUTSIDE.some(e => e.feature === "spell-damage"));
 });
 
+import * as IML from "../../scripts/immunitylogic.mjs";
+t("0.14.0: saves that aren't spells (A2), the better reader (A1, B2), temporary immunity (C4)", () => {
+  const C = id => `@UUID[Compendium.pf2e.conditionitems.Item.${id}]`;
+  /* Frightful Presence, as PF2e's glossary localizes it (read live 2026-12-15) */
+  const fp = `<p>0 feet. @Check[will|dc:|options:area-effect,inflicts:frightened]</p>\n<hr />\n<p>A creature that first enters the area must attempt a Will save.</p>\n<p>Regardless of the result of the saving throw, the creature is temporarily immune to this monster's Frightful Presence for 1 minute.</p>\n<hr />\n<p><strong>Critical Success</strong> The creature is unaffected by the presence.</p>\n<p><strong>Success</strong> The creature is ${C("TBSHQspnbcqxsmjL")}{Frightened 1}.</p>\n<p><strong>Failure</strong> The creature is ${C("TBSHQspnbcqxsmjL")}{Frightened 2}.</p>\n<p><strong>Critical Failure</strong> The creature is ${C("TBSHQspnbcqxsmjL")}{Frightened 4}.</p>`;
+  assert.equal(SSL.isSaveText(fp), true);
+  const r = readResults(fp, {});
+  assert.deepEqual(r[2].conds, [{ slug: "frightened", value: 1, duration: null }]);
+  assert.deepEqual(r[0].conds, [{ slug: "frightened", value: 4, duration: null }]);
+  assert.equal(r[3].conds.length, 0);
+  const im = IML.readImmunity(fp);
+  assert.equal(im.length, 1);
+  assert.deepEqual(im[0].degrees, [0, 1, 2, 3]);
+  assert.deepEqual(im[0].duration, { value: 1, unit: "minutes" });
+  assert.equal(im[0].all, false);
+  assert.equal(im[0].gm, false);
+  assert.equal(IML.immunityFor(im, 3), im[0]);
+  /* Stench: the body's "must succeed ... or become" with a bracket: the GM's; immunity only on a success, to every stench aura */
+  const st = `<p>10 feet. @Check[fortitude|dc:14|options:area-effect,inflicts:sickened,inflicts:slowed]</p>\n<hr />\n<p>A creature entering the aura or starting its turn in the area must succeed at a Fortitude save or become ${C("fesd1n5eVhpCSS18")}{Sickened 1} (plus ${C("xYTAsEpcJE1Ccni3")}{Slowed 1} as long as it's sickened on a critical failure). A creature that succeeds at its save or recovers from being sickened is temporarily immune to all stench auras for 1 minute.</p>`;
+  assert.equal(SSL.isSaveText(st), true);
+  const sr = readResults(st, {});
+  assert.equal(sr[1].gm, true);
+  assert.equal(sr[0].gm, true); /* "On a failure" alone: a critical failure no better, so the same GM line */
+  const si = IML.readImmunity(st);
+  assert.deepEqual(si[0].degrees, [2, 3]);
+  assert.equal(si[0].all, true);
+  assert.equal(IML.immunityFor(si, 1), null);
+  /* a plain "must succeed ... or fall prone" */
+  const pr = `<p>The creature you hit must succeed at a @Check[reflex|dc:20] save or fall ${C("j91X7x0XSomq8d60")}{Prone}.</p>`;
+  const pt = degreeTexts(pr);
+  assert.equal(pt[1], "It fall Prone.");
+  const prr = readResults(pr, {});
+  assert.deepEqual(prr[1].conds, [{ slug: "prone", value: null, duration: null }]);
+  assert.deepEqual(prr[0].conds, prr[1].conds);
+  assert.deepEqual(
+    readResults(`<p>A creature struck by it must succeed at a @Check[fortitude|dc:18] save or become ${C("x")}{Dazzled} for 1 round.</p>`, {})[1].conds,
+    [{ slug: "dazzled", value: null, duration: { value: 1, unit: "rounds", expiry: "turn-start", whose: "caster" } }]
+  );
+  /* what isn't a save's text */
+  const scare = `<p>Attempt an @Check[intimidation|defense:will] check against the Will DC of a living creature. The creature is temporarily immune for 1 minute.</p><hr /><p><strong>Critical Success</strong> The target must attempt a @Check[fortitude|against:intimidation] save against your Intimidation DC.</p><p><strong>Success</strong> The target becomes frightened 2.</p>`;
+  assert.equal(SSL.isSaveText(scare), false);
+  assert.equal(SSL.isSaveText(`<p>Saving Throw @Check[fortitude|dc:17]</p><p><strong>Stage 1</strong> drained 1 (1 round)</p>`), false);
+  assert.equal(SSL.isSaveText(`<p>No check here. Critical Success unaffected.</p>`), false);
+  assert.equal(SSL.isSaveText(`<p>Attempt an Athletics check against its Fortitude DC, then @Check[reflex|dc:20].</p>`), false);
+  assert.equal(SSL.isSaveText(`<p>Attempt a DC 5 flat check, then the target makes a @Check[will|dc:20] save.</p>`), true);
+  /* Drain Life (an eidolon's Strike): read by degree; its extra damage and temporary HP stay the GM's (rest) */
+  const dl = `<p>Your eidolon Strikes a living enemy. If the Strike hits and deals damage, the target must attempt a @Check[fortitude|options:damaging-effect,inflicts:drained] save against your spell DC.</p><hr /><p><strong>Critical Success</strong> No effect.</p>\n<p><strong>Success</strong> Your eidolon drains a small amount of life force. The enemy takes additional void damage equal to half your level.</p>\n<p><strong>Failure</strong> Your eidolon drains enough life force to satisfy itself. The enemy takes additional void damage equal to half your level and is ${C("4D2KBtexWXa6oUMR")}{Drained 1}. Your eidolon gains temporary Hit Points equal to the enemy's level, which last for 1 minute.</p>\n<p><strong>Critical Failure</strong> As failure, but the enemy is ${C("4D2KBtexWXa6oUMR")}{Drained 2} and the temporary Hit Points are equal to double the enemy's level.</p>`;
+  assert.equal(SSL.isSaveText(dl), true);
+  const dr = readResults(dl, {});
+  assert.equal(dr[1].gm, true); /* "additional void damage equal to half your level and is Drained 1": too much for the plain reader */
+  /* B2: increases */
+  assert.deepEqual(SSL.increaseOf("The target increases its slowed condition by 1, to a maximum of Slowed 4."), {
+    slug: "slowed",
+    value: 1,
+    add: true,
+    max: 4,
+    duration: null,
+  });
+  assert.deepEqual(SSL.increaseOf("Its drained condition increases by 1.") ?? "none", "none"); /* the other word order: not read (left to the plain reader, which sends it to the GM) */
+  assert.equal(SSL.increaseOf("If it fails, it increases its slowed condition by 1."), false);
+  assert.equal(SSL.increaseOf("It increases its blinded condition by 1."), false);
+  assert.equal(SSL.increaseOf("It falls prone."), null);
+  const inc = readResults(
+    `<p>@Check[fortitude|dc:20]</p><p><strong>Success</strong> The target is unaffected.</p><p><strong>Failure</strong> The target increases its slowed condition by 1, to a maximum of slowed 4.</p><p><strong>Critical Failure</strong> The target increases its slowed condition by 2, to a maximum of Slowed 4.</p>`,
+    {}
+  );
+  assert.deepEqual(inc[1].conds, [{ slug: "slowed", value: 1, add: true, max: 4, duration: null }]);
+  assert.equal(inc[1].gm, false);
+  assert.equal(inc[0].conds[0].value, 2);
+  assert.deepEqual(
+    spellSaveWords([{ state: "on", name: "Goblin", cond: "slowed", value: 3, add: 1 }]),
+    ["Goblin: Slowed 3 (raised by 1)."]
+  );
+  /* immunity sentences */
+  const one = h => IML.readImmunity(h)[0];
+  assert.deepEqual(one(`<p><strong>Critical Success</strong> The target is unaffected and is temporarily immune for 24 hours.</p>`).degrees, [3]);
+  assert.deepEqual(one(`<p><strong>Critical Success</strong> The target is unaffected and is temporarily immune for 24 hours.</p>`).duration, { value: 24, unit: "hours" });
+  assert.deepEqual(one(`<p>Once it succeeds at this save, the animal is temporarily immune for 1 minute.</p>`).degrees, [2, 3]);
+  assert.equal(one(`<p>Once it succeeds at this save, the animal is temporarily immune for 1 minute.</p>`).gm, false);
+  assert.deepEqual(one(`<p>Once a creature attempts this save, it's temporarily immune for 1 hour.</p>`).degrees, [0, 1, 2, 3]);
+  assert.equal(one(`<p>A creature that critically fails is also blinded and is then temporarily immune to being blinded by poison fizz for 1 hour.</p>`).gm, true);
+  assert.equal(one(`<p>Regardless of the outcome, the enemy is then temporarily immune to any further damage from Cry Havoc!</p>`).gm, true);
+  assert.equal(one(`<p>The creature is then temporarily immune for 1 hour unless it is undead.</p>`).gm, true);
+  assert.equal(IML.readImmunity(`<p>Nothing.</p>`).length, 0);
+  /* review fixes: plurals, other forms, weeks, a critical failure's part, a flat check, a later save's sentence, "or be" */
+  assert.deepEqual(one(`<p>Creatures that succeed at their saves are temporarily immune for 1 minute.</p>`).degrees, [2, 3]);
+  assert.deepEqual(one(`<p>On a failed save, the creature is temporarily immune for 1 hour.</p>`).degrees, [0, 1]);
+  assert.deepEqual(one(`<p>The creature is then temporarily immune for 1 week.</p>`).duration, { value: 7, unit: "days" });
+  assert.deepEqual(one(`<p>A creature that critically fails is also blinded and is then temporarily immune to being blinded by poison fizz for 1 hour.</p>`).degrees, [0]);
+  assert.equal(IML.immunityFor(IML.readImmunity(`<p>A creature that critically fails is then temporarily immune for 1 hour.</p>`), 2), null);
+  assert.equal(SSL.isSaveText(`<p>@Check[flat|dc:5] then @Check[will|dc:20].</p>`), true);
+  assert.equal(SSL.isSaveText(`<p>@Check[flat|dc:5] only.</p>`), false);
+  assert.equal(readResults(`<p>If the creature moves, it must succeed at a @Check[reflex|dc:20] save or fall ${C("j")}{Prone}.</p>`, {})[1].gm, true);
+  assert.deepEqual(readResults(`<p>The target must succeed at a @Check[will|dc:20] save or be ${C("j")}{Dazzled} for 1 round.</p>`, {})[1].conds.map(c => c.slug), ["dazzled"]);
+  /* a degree's immunity sentence isn't left to the GM as "the rest" */
+  assert.equal(readResults(`<p>@Check[will|dc:20]</p><p><strong>Critical Success</strong> The target is unaffected and is temporarily immune for 24 hours.</p><p><strong>Failure</strong> The target is ${C("t")}{Frightened 1}.</p>`, {})[3].rest, false);
+  /* which sources an immunity covers */
+  const k = { name: "Frightful Presence", uuid: "A.x.Item.fp", by: "A.x", all: false };
+  assert.equal(IML.covers(k, { name: "Frightful Presence", uuid: "A.x.Item.fp", by: "A.x" }), true);
+  assert.equal(IML.covers(k, { name: "Frightful Presence", uuid: "A.y.Item.fp", by: "A.y" }), false); /* another dragon's */
+  assert.equal(IML.covers({ ...k, all: true, name: "Stench" }, { name: "stench", uuid: "A.z.Item.s", by: "A.z" }), true);
+  assert.equal(IML.covers(null, { name: "x" }), false);
+  assert.equal(IML.immunityName("Frightful Presence", "Goblin Boss"), "Immune: Frightful Presence (Goblin Boss)");
+  assert.equal(IML.immunityName("Stench", null), "Immune: Stench");
+  assert.deepEqual(
+    spellSaveWords([{ state: "immunity", name: "Test Hero", source: "Frightful Presence (Goblin Boss)", duration: { value: 1, unit: "minutes" } }], { gm: false }),
+    ["Test Hero is temporarily immune to Frightful Presence (Goblin Boss) for 1 minute."]
+  );
+  assert.deepEqual(spellSaveWords([{ state: "immune", why: "temporary", name: "Test Hero", source: "Stench" }], { gm: false }), [
+    "Test Hero is still temporarily immune to Stench: nothing goes on.",
+  ]);
+});
+
 n += await (
   await import("./fakes.mjs")
 ).fakeTests(); /* code review CM-16 (0.13.6): the Undo order and the clock, with a thin Foundry fake */

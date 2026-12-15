@@ -5,7 +5,7 @@ import { handedOver, ID } from "./effect.mjs";
 import { button as cardButton, askUndo, docSync, esc, isActiveGM, later, tokenOf, undoFor, undoOnce } from "./shared.mjs";
 import { lowerCondition, restoreLowered } from "./sources.mjs";
 import { asRaw } from "./lowering.mjs";
-import { onSpellSave, spellSavesOn } from "./spellsaves.mjs";
+import { onSpellSave, spellSavesOn, otherSavesOn } from "./spellsaves.mjs";
 import { afflictOn, afflictFromSave, handleStageSave, handleExposeSave, afflictedBy, afflictionOf } from "./afflict.mjs";
 import {
   SAVE_CONDITIONS,
@@ -598,12 +598,12 @@ export async function onSaveCard(message) {
 /** Wire the hooks (called from main.mjs at init). */
 export function dcHooks() {
   Hooks.on("createChatMessage", message => {
-    if (!isActiveGM() || !(on() || afflictOn() || spellSavesOn()) || message.flags?.[ID]?.dcCard || message.flags?.[ID]?.afflictCard)
+    if (!isActiveGM() || !(on() || afflictOn() || spellSavesOn() || otherSavesOn()) || message.flags?.[ID]?.dcCard || message.flags?.[ID]?.afflictCard)
       return;
     if (message.flags?.pf2e?.context?.type === "saving-throw") later(() => onSaveCard(message));
   });
   Hooks.on("updateChatMessage", (message, change) => {
-    if (!isActiveGM() || !(on() || afflictOn() || spellSavesOn()) || !foundry.utils.hasProperty(change, `flags.${TOOLBELT}.targetHelper`))
+    if (!isActiveGM() || !(on() || afflictOn() || spellSavesOn() || otherSavesOn()) || !foundry.utils.hasProperty(change, `flags.${TOOLBELT}.targetHelper`))
       return;
     later(() => onToolbeltSaves(message));
   });

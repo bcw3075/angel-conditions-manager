@@ -205,6 +205,22 @@ Hooks.once("init", () => {
     type: Boolean,
     default: true,
   });
+  game.settings.register(ID, "otherSaves", {
+    name: "Put on the conditions from saves against abilities, feats and items",
+    hint: "The same as the spell saves, for a save against something that isn't a spell: a kineticist's impulse, a feat or action, a monster ability the GM plays by hand (Frightful Presence), an alchemical item or talisman, a hazard. Read from the ability's own text when its inline checks are all saves; an affliction stays with the afflictions setting, a damage ability with its own. The Encounter Runner's monsters stay the Runner's.",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true,
+  });
+  game.settings.register(ID, "tempImmunity", {
+    name: "Temporary immunity after a save",
+    hint: "When a save's source says the creature becomes temporarily immune to it (Frightful Presence, Stench, many abilities and spells), it gets a visible effect \"Immune: <source> (<creature>)\" for that time, and a later save against the same source while it lasts puts nothing on. The card says so, with the GM's Undo.",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true,
+  });
   game.settings.register(ID, "mirrorImage", {
     name: "Track Mirror Image",
     hint: "An attack roll at a creature with Mirror Image rolls the images' chance on a hit (1 on 1d4 with three images, 1-2 on 1d6 with two, 1-3 on 1d6 with one): an image that is hit is destroyed and the attack's damage doesn't land; a miss that isn't a critical failure destroys an image; a critical hit that strikes an image destroys it and counts as a hit. The last image ends the spell. The card says what happened, with the GM's Undo; a hero point's reroll puts the images back first. The Encounter Runner asks for its monsters' attacks.",

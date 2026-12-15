@@ -1,0 +1,81 @@
+/* Temporary immunity (0.14.0, the audit's C4), pure logic: no Foundry globals, so the unit tests run it in plain Node. Reads what an
+   ability's, item's or spell's text says about a creature becoming temporarily immune to it after a save ("Regardless of the result of
+   the saving throw, the creature is temporarily immune to this monster's Frightful Presence for 1 minute."). */
+import { plainText } from "./dclogic.mjs";
+import { num } from "./commonlogic.mjs";
+
+const DEGREES = { "critical success": 3, success: 2, failure: 1, "critical failure": 0 };
+const ALL = [0, 1, 2, 3];
+const norm = html => String(html ?? "").replace(/&#39;|&rsquo;|’/g, "'");
+
+/** The duration in an immunity sentence: { value, unit } or null. */
+export function immunityDuration(words) {
+  const m = /\bfor (\d+|one|two|three|four|five|six|ten|twelve|twenty-four|a|an) (round|minute|hour|day|week)s?\b/i.exec(String(words ?? ""));
+  if (!m) return null;
+  const value = m[1].toLowerCase() === "twelve" ? 12 : m[1].toLowerCase() === "twenty-four" ? 24 : num(m[1].toLowerCase());
+  if (!value) return null;
+  /* review F6: PF2e's effects count no weeks */
+  return m[2].toLowerCase() === "week" ? { value: value * 7, unit: "days" } : { value, unit: `${m[2].toLowerCase()}s` };
+}
+
+/** Which degrees a body sentence's immunity follows: "regardless", "once it attempts", or none named: every degree; "that succeeds"
+    (or "successfully saves"): success and critical success; "that fails": failure and critical failure. null: one this can't tell
+    ("that critically fails ... immune to being blinded by": a part of the result, the GM's). */
+function degreesOf(s) {
+  if (/\bregardless\b|\bonce (?:a creature|it|the \w+) attempts\b|\bwhatever the\b/i.test(s)) return { degrees: ALL };
+  /* review F8: a part of one degree's result ("that critically fails is also blinded ... and then immune"): that degree, the GM's */
+  if (/\bcritical(?:ly)? fail/i.test(s)) return { degrees: [0], gm: true };
+  if (/\bcritical(?:ly)? succe/i.test(s)) return { degrees: [3], gm: true };
+  /* review F3: plurals and other forms ("Creatures that succeed at their saves", "on a failed save") */
+  const won = /\bsucce(?:ed|eds|eded|ss|ssful|ssfully)\b|\bsaves? successfully\b/i.test(s),
+    lost = /\bfail(?:s|ed|ure)?\b/i.test(s);
+  if (won && lost) return { degrees: ALL, gm: true };
+  if (won) return { degrees: [2, 3] };
+  if (lost) return { degrees: [0, 1] };
+  return { degrees: ALL };
+}
+
+/** Every temporary immunity a text gives: [{ degrees: [0..3], duration: { value, unit } | null, all, words, gm }]. all: "to all
+    stench auras" (any creature's source of that name), else only this source from this creature. gm: true when the sentence says more
+    than this reads (an "if", "unless", no duration): the GM's line, with its words. */
+export function readImmunity(html) {
+  const s = norm(html),
+    out = [];
+  const add = (words, { degrees, gm: unsure = false }) => {
+    const t = words.trim();
+    const duration = immunityDuration(t);
+    const gm = unsure || !duration || /\b(if|unless|until|while|as long as)\b/i.test(t.replace(/\bonce\b[^,]*,/i, ""));
+    out.push({ degrees, duration, all: /\bimmune to (?:all|any|every)\b/i.test(t), words: t, gm });
+  };
+  /* in a degree's paragraph: that degree only */
+  const paras = [...s.matchAll(/<p>\s*<strong>\s*(Critical Success|Success|Failure|Critical Failure)\s*<\/strong>([\s\S]*?)<\/p>/gi)];
+  for (const m of paras) {
+    const d = DEGREES[m[1].toLowerCase()];
+    for (const x of plainText(m[2]).split(/(?<=[.!])\s+/)) if (/temporarily immune/i.test(x)) add(x, { degrees: [d] });
+  }
+  const body = plainText(
+    s
+      .replace(/<p>\s*<strong>\s*(Critical Success|Success|Failure|Critical Failure|Heightened[^<]*)\s*<\/strong>[\s\S]*?<\/p>/gi, " ")
+      .replace(/<p>\s*<strong>\s*(?:Activate|Trigger|Requirements?|Frequency)\b[\s\S]*?<\/p>/gi, " ")
+  );
+  for (const x of body.split(/(?<=[.!])\s+/)) if (/temporarily immune/i.test(x)) add(x, degreesOf(x));
+  return out;
+}
+
+/** The immunity a degree gives (the first one readable for it), or a GM one for that degree, or null. */
+export function immunityFor(list, degree) {
+  const mine = (list ?? []).filter(x => x.degrees.includes(degree));
+  return mine.find(x => !x.gm) ?? mine[0] ?? null;
+}
+
+/** Does a kept immunity cover this source? kept: the effect's flag { name, uuid, by, all }; src: { name, uuid, by }. */
+export function covers(kept, src) {
+  if (!kept || !src) return false;
+  const same = String(kept.name ?? "").toLowerCase() === String(src.name ?? "").toLowerCase();
+  if (kept.all) return same;
+  if (kept.uuid && src.uuid && kept.uuid === src.uuid) return true;
+  return same && !!kept.by && kept.by === src.by;
+}
+
+/** The effect's name: "Immune: Frightful Presence (Goblin Boss)", or with no creature named when players can't see its name. */
+export const immunityName = (source, by) => `Immune: ${source}${by ? ` (${by})` : ""}`;
