@@ -139,9 +139,13 @@ function targetsOf(message, span, spell) {
     const ids = new Set(inside.map(t => t.id));
     const picked = tb.filter(t => ids.has(t.id));
     if (!picked.length) return { tokens: inside, from: "area", area };
-    /* found live (0.13.11): a creature hidden from the players is never one they could pick, so it stays in the area's list */
-    const pickedIds = new Set(picked.map(t => t.id));
-    return { tokens: [...picked, ...inside.filter(t => t.hidden && !pickedIds.has(t.id))], from: "toolbelt", area };
+    /* found live (0.13.11): a creature hidden from the players is never one a player could pick, so it stays in the area's list;
+       a GM's picks are the GM's (second review), except a hidden creature already answered on this card */
+    const pickedIds = new Set(picked.map(t => t.id)),
+      rows = message.flags?.[ID]?.spellDamage?.rows ?? {},
+      byPlayer = !message.author?.isGM;
+    const hiddenIn = inside.filter(t => t.hidden && !pickedIds.has(t.id) && (byPlayer || rows[t.id]));
+    return { tokens: [...picked, ...hiddenIn], from: "toolbelt", area };
   }
   if (tb.length) return { tokens: tb, from: "toolbelt" };
   const kept = fromList(message.flags?.[ID]?.targets ?? []);
@@ -405,7 +409,7 @@ async function undoRow(message, row) {
 export async function undoSpellDamage(message) {
   return undoOnce(message, "spellDamage", async rec => {
     const rows = Object.values(rec.rows ?? {});
-    if (!rows.some(r => r.state === "applied")) return false;
+    if (!rows.some(r => r.state === "applied" || r.state === "none")) return false;
     const more = {};
     for (const r of rows) {
       if (r.state !== "applied" && r.state !== "none") continue;
@@ -511,7 +515,8 @@ export function renderSpellDamage(message, html) {
   p.style.margin = "0";
   p.textContent = words.join(" ");
   box.append(p);
-  if (gm && !rec.undone && rows.some(r => r.state === "applied"))
+  /* second review: a card where every row came to nothing keeps an Undo too, so the GM can get Toolbelt's buttons back */
+  if (gm && !rec.undone && rows.some(r => r.state === "applied" || r.state === "none"))
     box.append(button("Undo", () => askUndo(message, "spellDamage"), { style: "margin:2px 0 4px;", what: "undo", data: { acmUndoSpelldamage: 1 } }));
   const content = html.querySelector(".message-content");
   if (content) content.after(box);

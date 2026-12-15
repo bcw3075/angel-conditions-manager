@@ -600,7 +600,9 @@ export async function hostileAct(message) {
     if (!ad || ad.isHealing || !actor) return null;
     /* code review CM-18 (0.13.11): PF2e's card names who dealt it when it was applied from a card (an always-hit spell such as Force
        Barrage, an area's damage): that creature did it, whose turn it is doesn't matter */
-    const src = message.flags.pf2e.origin?.actor ? await fromUuid(message.flags.pf2e.origin.actor).catch(() => null) : null;
+    /* second review: persistent damage names the creature that caused the condition, but taking it is no one's action */
+    const origin = message.flags.pf2e.origin;
+    const src = origin?.actor && origin.type !== "condition" ? await fromUuid(origin.actor).catch(() => null) : null;
     if (src && src.uuid !== actor.uuid) return { by: src.uuid, against: [who(actor)] };
     const own = game.combats?.some(c => c.started && c.combatant?.actor === actor);
     return own ? null : { by: null, against: [who(actor)] };
