@@ -32,6 +32,7 @@ Conditions that add up and fade by themselves: a creature's ability with no save
 
 ## Traps
 - PF2e's Requirements and Effect are one paragraph of plain text after `plainText`: the requirement's "hit ... Strike on its previous action" is read before the word "Effect".
+- An Undo that puts back a fade record must start its period again from now: the old record's next drop has already passed, and the next clock move would drop it again (review 0.14.2 R1, seen live fixed). A fade lowers only by its own share's drop, never to the record's value, or a raise from elsewhere is lost (R2).
 
 ## Open items
 - A passive ability that adds up when a Strike hits (a roper's strand, a haunt's reflective ripple) isn't a card of its own: not read (the damage-abilities feature's kind; later if it comes up).

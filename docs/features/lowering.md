@@ -41,6 +41,7 @@ Feats, actions and items that lower conditions: a creature's own abilities as a 
 - In a test, a token moved by script is at its old place until its move animation ends (Foundry 14): move with `animate: false` and wait before a cast that reads the area (0.13.0 live test).
 - An Undo's restore must pass `{ [ID]: { raw: true } }` on its writes: the would-gain check is queued, so a page-local `asRaw` guard is gone by the time it runs (review 0.13.0, A2).
 - A preCreateItem handler that returns false cancels the item: B5 returns false only when the condition arrives at 0.
+- A swap (`insteadArrive`) is queued before every other feature's job for the same new condition (the lowering hooks are registered first), so those later jobs can find the condition gone: each queued condition job checks the item is still on the creature (seen live in 0.14.2's test build 1: the DC feature's update threw).
 
 ## Open items
 - Coin of Comfort and other worn equipment with an Activate post the same card as showing the item in chat: not read (the GM's). Face Your Fears' +1 bonus effect at 0 isn't put on (its effect link is the GM's to drag).
