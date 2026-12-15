@@ -1,0 +1,199 @@
+/* Hit boons (0.13.10): a feat whose own Strike, when it hits, gives its user or allies an effect (Rallying Charge, Revitalizing
+   Finisher). On the active GM's page: the feat's card starts a wait on the user (actor flag `hitBoon`), the next Strike decides,
+   and for "hits and damages" the damage-taken card on the Strike's target does. The effect goes on with the user as its origin (so
+   its numbers, like the Charisma modifier, are the user's), with a line on the card and the GM's Undo. */
+import { ID, applyEffect, restoreCopies, nameHidden } from "./effect.mjs";
+import { askUndo, button, undoFor, undoOnce, isActiveGM } from "./shared.mjs";
+import { feetBetween, spaceOf } from "./logic.mjs";
+import { strikeStep } from "./onestrikelogic.mjs";
+import { serverNow } from "./clock.mjs";
+import { HIT_BOONS, boonOfOrigin, boonStep, boonInTime, boonWords } from "./hitboonlogic.mjs";
+
+const on = () => game.settings.get(ID, "afterEffects");
+const isDead = actor => !!actor?.isDead || (actor?.hitPoints?.value === 0 && actor?.hasCondition?.("dead"));
+const pendingOf = actor => actor?.flags?.[ID]?.hitBoon ?? null;
+const tokenFor = (message, actor) => message?.token ?? actor?.token ?? actor?.getActiveTokens?.(false, true)?.[0] ?? null;
+/* the feat itself, so a Strike right after the feat's card is looked at even before the card's own job has run (the queue keeps order) */
+const hasBoonFeat = actor => (actor?.items ?? []).some(i => ["feat", "action"].includes(i.type) && HIT_BOONS[i.slug]);
+
+/** A waiting boon whose hit still waits for its damage, on this scene, aimed at this token. */
+function waitingFor(scene, targetUuid) {
+  for (const t of scene?.tokens ?? []) {
+    const p = pendingOf(t.actor);
+    if (p?.stage === "hit" && (!p.target || p.target === targetUuid)) return t.actor;
+  }
+  return null;
+}
+
+/** Which step of a hit boon a card is (a cheap look, for the hook): "feat" (the feat's own card), "attack" (a Strike by a creature
+    with a waiting boon), "damage" (damage dealt while a hit waits for it), or null. Cards stamped `handled` are the Runner's (cm-1). */
+export function hitBoonKind(message) {
+  if (!on() || message?.flags?.[ID]?.handled) return null;
+  if (boonOfOrigin(message.flags?.pf2e?.origin) && !message.flags?.pf2e?.context) return "feat";
+  const ctx = message.flags?.pf2e?.context;
+  if (!ctx) return null;
+  if (ctx.type === "attack-roll" && strikeStep(ctx) && (pendingOf(message.actor) || hasBoonFeat(message.actor))) return "attack";
+  if (ctx.type === "damage-taken") {
+    const ad = message.flags.pf2e.appliedDamage;
+    if (!ad || ad.isHealing) return null;
+    const scene = message.token?.parent ?? game.scenes.get(message.speaker?.scene);
+    if (waitingFor(scene, message.token?.uuid ?? null)) return "damage";
+  }
+  return null;
+}
+
+async function setPending(actor, next) {
+  const op = foundry.data.operators;
+  await actor
+    .update({ [`flags.${ID}.hitBoon`]: next ? new op.ForcedReplacement(next) : new op.ForcedDeletion() })
+    .catch(e => console.warn(`${ID} | hit boon`, e));
+}
+
+/** Put the boon on: the user and/or its allies in range. Answers the card's rows. */
+async function give(user, userTok, slug, which, card) {
+  const def = HIT_BOONS[slug],
+    spec = def?.[which];
+  if (!spec) return [];
+  const rows = [];
+  const put = async (t, actor, self) => {
+    let r;
+    try {
+      r = await applyEffect(actor, def.effect, { caster: user, token: userTok, self, cast: card });
+    } catch (e) {
+      console.error(`${ID} | hit boon`, e);
+      r = { state: "error" };
+    }
+    rows.push({
+      name: t?.name ?? actor.name,
+      token: t?.uuid ?? null,
+      actor: actor.uuid,
+      hidden: !!t?.hidden || nameHidden(t),
+      state: r.state,
+      immune: r.immune ?? null,
+      effect: r.effect?.id ?? null,
+      old: r.old?.length ? r.old : null,
+    });
+  };
+  if (spec.self) await put(userTok, user, true);
+  const scene = userTok?.parent;
+  if (spec.allies > 0 && scene) {
+    const grid = scene.grid?.size ?? 100,
+      sq = scene.grid?.distance ?? 5,
+      here = spaceOf(userTok, grid);
+    const allies = scene.tokens.contents.filter(
+      t =>
+        t.id !== userTok.id &&
+        t.actor &&
+        t.actor !== user &&
+        t.actor.isOfType?.("creature") &&
+        t.actor.isAllyOf?.(user) &&
+        !isDead(t.actor) &&
+        feetBetween(here, spaceOf(t, grid), sq) <= spec.allies
+    );
+    for (const t of allies) {
+      const blind = spec.see && ["blinded", "unconscious"].find(c => t.actor.hasCondition?.(c));
+      if (blind) {
+        rows.push({ name: t.name, token: t.uuid, actor: t.actor.uuid, hidden: !!t.hidden || nameHidden(t), state: "unseen", why: blind });
+        continue;
+      }
+      await put(t, t.actor, false);
+    }
+  }
+  return rows;
+}
+
+/** Take off what rows put on, and put back what they replaced. */
+async function undoRows(rows) {
+  for (const r of rows ?? []) {
+    const doc = await fromUuid(r.token ?? r.actor).catch(() => null),
+      actor = doc?.actor ?? doc;
+    if (!actor) continue;
+    if (r.effect && actor.items.has(r.effect)) await actor.deleteEmbeddedDocuments("Item", [r.effect]);
+    if (r.old?.length && r.effect) await restoreCopies(actor, r.old).catch(e => console.warn(`${ID} | undo`, e));
+  }
+}
+
+/** Act on a hit boon's card (in the module's queue). lost: its flat check lost the Strike (a miss). */
+export async function handleHitBoon(message, kind, { lost = false } = {}) {
+  if (!isActiveGM() || !on()) return null;
+  const now = serverNow();
+  if (kind === "feat") {
+    const actor = message.actor;
+    const slug = boonOfOrigin(message.flags?.pf2e?.origin);
+    if (!actor || !slug) return null;
+    await setPending(actor, { slug, card: message.id, at: now, stage: "wait" });
+    return null;
+  }
+  let user, ev;
+  if (kind === "attack") {
+    user = message.actor;
+    const ctx = message.flags.pf2e.context;
+    ev = {
+      kind: "attack",
+      outcome: lost && ["success", "criticalSuccess"].includes(ctx.outcome) ? "failure" : ctx.outcome,
+      reroll: !!ctx.isReroll,
+      card: message.id,
+      target: ctx.target?.token ?? null,
+    };
+  } else if (kind === "damage") {
+    const scene = message.token?.parent ?? game.scenes.get(message.speaker?.scene);
+    const o = message.flags?.pf2e?.origin?.actor ? await fromUuid(message.flags.pf2e.origin.actor).catch(() => null) : null;
+    user = o && pendingOf(o)?.stage === "hit" ? o : waitingFor(scene, message.token?.uuid ?? null);
+    /* PF2e's appliedDamage is null when the blow was brought to nothing (resisted, immune, a shield took it all): no damage dealt */
+    ev = { kind: "damage", dealt: message.flags.pf2e.appliedDamage ? 1 : 0, target: message.token?.uuid ?? null };
+  } else return null;
+  const pending = pendingOf(user);
+  if (!user || !pending) return null;
+  if (!boonInTime(pending, now)) {
+    await setPending(user, null);
+    return null;
+  }
+  const r = boonStep(pending, ev);
+  if (r.redo) await undoRows(pending.rows);
+  let rows = [];
+  if (r.give) {
+    const userTok = tokenFor(kind === "attack" ? message : null, user);
+    rows = await give(user, userTok, pending.slug, r.give, message.id);
+    const eff = await fromUuid(HIT_BOONS[pending.slug].effect).catch(() => null);
+    const why = kind === "damage" ? "damage" : r.give;
+    if (rows.length)
+      await message.update({
+        [`flags.${ID}.hitBoon`]: { slug: pending.slug, effect: eff?.name ?? pending.slug, why, rows, undone: false, at: now },
+      });
+  }
+  if (!r.keep) {
+    const next = r.next ? { ...r.next, ...(r.next.stage === "hit" ? { hitAt: now } : {}), ...(r.give ? { rows } : {}) } : null;
+    await setPending(user, next);
+  }
+  return rows;
+}
+
+/** The GM's Undo. */
+export async function undoHitBoon(message) {
+  return undoOnce(message, "hitBoon", async hb => {
+    await undoRows(hb.rows);
+  });
+}
+undoFor("hitBoon", undoHitBoon);
+
+export function renderHitBoon(message, html) {
+  const hb = message?.flags?.[ID]?.hitBoon;
+  if (!hb?.rows || !html?.querySelector) return;
+  html.querySelector(".acm-hitboon")?.remove();
+  if (!game.user.isGM && message.isContentVisible === false) return;
+  const words = boonWords(hb.effect, hb.rows, { why: hb.why, undone: hb.undone, gm: game.user.isGM });
+  if (!words.length) return;
+  const box = document.createElement("div");
+  box.className = "acm-hitboon";
+  box.style.cssText =
+    "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
+  const p = document.createElement("p");
+  p.style.margin = "0";
+  p.textContent = words.join(" ");
+  box.append(p);
+  if (game.user.isGM && !hb.undone && hb.rows.some(r => r.effect))
+    box.append(button("Undo", () => askUndo(message, "hitBoon"), { style: "margin-top:4px;", what: "undo", data: { acmUndoHitboon: "1" } }));
+  const content = html.querySelector(".message-content");
+  if (content) content.after(box);
+  else html.append(box);
+}

@@ -172,7 +172,10 @@ undoFor("smiteCard", undoSmite);
 
 export function smiteHooks() {
   Hooks.on("createChatMessage", message => {
-    if (isActiveGM() && on() && !message.flags?.[ID]?.handled && message.flags?.pf2e?.context?.type) {
+    /* 0.13.10 (found in play 2026-12-12): a card the Encounter Runner stamps `handled` still shows a hostile act. Reading it applies
+       nothing of the Runner's (cm-1 is about applying), and skipping it ended a champion's Smite after the Runner's monster had
+       attacked twice. Only this module's own cards are left out (smiteHostile and hostileEndsEffects skip their smiteCard). */
+    if (isActiveGM() && on() && message.flags?.pf2e?.context?.type) {
       later(() => smiteHostile(message));
       later(() => hostileEndsEffects(message));
     }

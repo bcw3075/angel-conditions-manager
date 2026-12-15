@@ -26,7 +26,7 @@ Since 0.13.6 a GitHub Action runs the unit tests (and doccheck) on every push to
 | Feature | Doc | Owns | Checks |
 |---|---|---|---|
 | afflictions | `docs/features/afflictions.md` | scripts/afflict.mjs, scripts/afflictlogic.mjs | 12 |
-| after-effects | `docs/features/after-effects.md` | scripts/after.mjs, scripts/afterlogic.mjs | 11 |
+| after-effects | `docs/features/after-effects.md` | scripts/after.mjs, scripts/afterlogic.mjs | 12 |
 | buffs | `docs/features/buffs.md` | scripts/buffs.mjs, scripts/logic.mjs, scripts/bardgaps.mjs, scripts/bardgaplogic.mjs | 18 |
 | champion | `docs/features/champion.md` | scripts/champion.mjs, scripts/championlogic.mjs | 3 |
 | counteract | `docs/features/counteract.md` | scripts/counteract.mjs, scripts/counteractlogic.mjs | 9 |
@@ -36,13 +36,14 @@ Since 0.13.6 a GitHub Action runs the unit tests (and doccheck) on every push to
 | effects | `docs/features/effects.md` | scripts/effect.mjs | 10 |
 | flat-checks | `docs/features/flat-checks.md` | scripts/flat.mjs, scripts/flatlogic.mjs | 12 |
 | helps | `docs/features/helps.md` | scripts/helps.mjs, scripts/helplogic.mjs | 6 |
+| hit-boons | `docs/features/hit-boons.md` | scripts/hitboons.mjs, scripts/hitboonlogic.mjs | 4 |
 | lowering | `docs/features/lowering.md` | scripts/lowering.mjs, scripts/lowerlogic.mjs | 7 |
 | maneuvers | `docs/features/maneuvers.md` | scripts/maneuvers.mjs, scripts/maneuverlogic.mjs | 10 |
 | mirror-image | `docs/features/mirror-image.md` | scripts/mirror.mjs, scripts/mirrorlogic.mjs | 7 |
 | module | `docs/features/module.md` | scripts/main.mjs, scripts/clock.mjs, scripts/guardlogic.mjs, scripts/guard.mjs, scripts/shared.mjs, scripts/commonlogic.mjs, scripts/outside.mjs, scripts/outsidelogic.mjs, module.json, tools/test/unit.mjs, tools/test/fakes.mjs, .github/workflows/tests.yml, tools/setup/calendar-off.js | 13 |
 | one-strike | `docs/features/one-strike.md` | scripts/onestrike.mjs, scripts/onestrikelogic.mjs | 4 |
 | restoration | `docs/features/restoration.md` | scripts/relief.mjs, scripts/relieflogic.mjs | 8 |
-| smite | `docs/features/smite.md` | scripts/smite.mjs, scripts/smitelogic.mjs | 5 |
+| smite | `docs/features/smite.md` | scripts/smite.mjs, scripts/smitelogic.mjs | 6 |
 | sources | `docs/features/sources.md` | scripts/sources.mjs, scripts/sourcelogic.mjs | 7 |
 | spell-ending | `docs/features/spell-ending.md` | scripts/spellend.mjs, scripts/spellendlogic.mjs | 6 |
 | spell-saves | `docs/features/spell-saves.md` | scripts/spellsaves.mjs, scripts/spellsavelogic.mjs | 15 |

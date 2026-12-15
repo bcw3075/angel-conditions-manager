@@ -40,7 +40,7 @@ export const wantsTargets = data => ["medicine", "treat-poison", "treat-disease"
 /** Was this Treat Wounds check really Battle Medicine? PF2e's Battle Medicine feat has no action of its own: its card links Treat
     Wounds' check. So: the healer has the feat, and either their last card before this one (within 2 minutes) is the feat's card, or
     they are in a started encounter (Treat Wounds takes 10 minutes; Battle Medicine is one action). */
-function isBattleMedicine(message, healer) {
+function isBattleMedicine(message, healer, { own = false } = {}) {
   if (!healer?.itemTypes?.feat?.some(f => f.slug === "battle-medicine")) return false;
   const all = game.messages.contents,
     at = all.findIndex(m => m.id === message.id),
@@ -57,9 +57,39 @@ function isBattleMedicine(message, healer) {
       return true;
     break;
   }
+  if (own) return false; /* 0.13.10: the roller's own Battle Medicine card only */
   return game.combats.some(
     c => c.started && c.combatants.some(x => x.actorId === healer.id || x.actor === healer)
   ); /* review: any started encounter, not only the one viewed */
+}
+
+/** A Treat Wounds check rolled on the wrong sheet for someone else's Battle Medicine (0.13.10, found in play 2026-12-12: the GM
+    pressed the check on the Encounter Runner's Battle Medicine card with the patient's token selected, so the patient "rolled" it and
+    got Treat Wounds' 1-hour immunity). The healer is the creature whose Battle Medicine card (a feat, or an NPC's action, with the
+    slug battle-medicine) came in the last 2 minutes, named one of this check's patients, and has no Treat Wounds check after it; never
+    the roller itself. Answers { healer, token } or null. */
+async function battleMedicineFor(message, roller, patients) {
+  const want = new Set(patients.map(t => t.uuid));
+  if (!want.size) return null;
+  const all = game.messages.contents,
+    at = all.findIndex(m => m.id === message.id),
+    end = at < 0 ? all.length : at;
+  const named = m =>
+    [...(m.flags?.[ID]?.targets ?? []), ...(m.flags?.["pf2e-toolbelt"]?.targetHelper?.targets ?? []), m.flags?.pf2e?.context?.target?.token]
+      .filter(Boolean)
+      .some(u => want.has(u));
+  for (let i = end - 1; i >= Math.max(0, end - 30); i--) {
+    const m = all[i];
+    if (ageOf(m) > 120000) break;
+    if (afterKind(m) === "medicine" && named(m)) return null; /* that card's check was already rolled */
+    const ro = m.flags?.pf2e?.origin?.rollOptions ?? [];
+    if (!["feat", "action"].includes(m.flags?.pf2e?.origin?.type) || !ro.includes("origin:item:slug:battle-medicine")) continue;
+    if (!named(m)) continue;
+    const healer = m.actor ?? (m.flags.pf2e.origin.actor ? await fromUuid(m.flags.pf2e.origin.actor).catch(() => null) : null);
+    if (!healer || healer === roller || healer.uuid === roller?.uuid) return null;
+    return { healer, token: m.token ?? tokenOf(m, healer) };
+  }
+  return null;
 }
 
 /** The patients a check card names: its context target and the targets kept when it was made. */
@@ -385,7 +415,18 @@ export async function handleAfter(message, kind = afterCardKind(message), { lost
         ? (await Promise.all(same.map(u => fromUuid(u).catch(() => null)))).filter(t => t?.actor)
         : await patientsOf(message);
       bm = kind === "medicine" && isBattleMedicine(message, actor);
-      if (kind === "medicine") await medicine(message, rows, { healer: actor, healerToken: token, bm, patients, degree });
+      /* 0.13.10: someone else's Battle Medicine rolled on this sheet counts as theirs */
+      const other =
+        kind === "medicine" &&
+        !isBattleMedicine(message, actor, { own: true }) &&
+        (!slugsOf(actor).includes("battle-medicine") || patients.some(t => t.actor === actor || t.actor?.uuid === actor.uuid))
+          ? await battleMedicineFor(message, actor, patients)
+          : null;
+      if (other) {
+        bm = true;
+        await medicine(message, rows, { healer: other.healer, healerToken: other.token, bm, patients, degree });
+        rows.push({ name: other.token?.name ?? other.healer.name, state: "rolledBy", what: "battle-medicine", roller: token?.name ?? actor.name });
+      } else if (kind === "medicine") await medicine(message, rows, { healer: actor, healerToken: token, bm, patients, degree });
       else if (kind === "demoralize") await demoralize(message, rows, { actor, token, degree, patients });
       else await treat(message, rows, { kind, healer: actor, healerToken: token, degree, patients });
       roller = actor;

@@ -17,6 +17,7 @@ import { OUTSIDE, outsideWords } from "../../scripts/outsidelogic.mjs";
 import * as COMMON from "../../scripts/commonlogic.mjs";
 import { degreeTexts, durationOf, spellDuration, readResult, readResults, spellSaveWords } from "../../scripts/spellsavelogic.mjs";
 import { ONE_STRIKE, strikeStep, weaponOf, oneStrikeAction, oneStrikeWords } from "../../scripts/onestrikelogic.mjs";
+import { HIT_BOONS, BOON_WINDOW, boonOfOrigin, boonStep, boonInTime, boonWords } from "../../scripts/hitboonlogic.mjs";
 import { understands } from "../../scripts/logic.mjs";
 import { restorationOptions, restoredToday, reliefWords, reliefOptions, RELIEF } from "../../scripts/relieflogic.mjs";
 import {
@@ -377,6 +378,75 @@ t("one-Strike buffs (0.12.1, Weapon Surge)", () => {
     "(Undone by the GM.)",
   ]);
   assert.deepEqual(oneStrikeWords([]), []);
+});
+t("hit boons: Rallying Charge and Revitalizing Finisher (0.13.10)", () => {
+  const o = slug => ({ type: "feat", rollOptions: ["origin:item:type:feat", `origin:item:slug:${slug}`] });
+  assert.equal(boonOfOrigin(o("rallying-charge-marshal")), "rallying-charge-marshal");
+  assert.equal(boonOfOrigin(o("revitalizing-finisher")), "revitalizing-finisher");
+  assert.equal(boonOfOrigin({ ...o("revitalizing-finisher"), type: "action" }), "revitalizing-finisher");
+  assert.equal(boonOfOrigin(o("power-attack")), null);
+  assert.equal(boonOfOrigin({ ...o("rallying-charge-marshal"), type: "spell" }), null);
+  assert.equal(boonOfOrigin(null), null);
+  for (const d of Object.values(HIT_BOONS)) assert.match(d.effect, /^Compendium\.pf2e\.feat-effects\.Item\.\w{16}$/);
+  const rc = { slug: "rallying-charge-marshal", card: "f", at: 0, stage: "wait" };
+  /* needs damage: a hit waits, the damage on the same target gives */
+  let r = boonStep(rc, { kind: "attack", outcome: "success", card: "a", target: "T" });
+  assert.equal(r.give, null);
+  assert.equal(r.next.stage, "hit");
+  assert.equal(r.next.target, "T");
+  const hit = r.next;
+  assert.equal(boonStep(hit, { kind: "damage", dealt: 0, target: "T" }).give, null); /* brought to nothing */
+  assert.equal(boonStep(hit, { kind: "damage", dealt: 1, target: "U" }).give, null); /* someone else */
+  r = boonStep(hit, { kind: "damage", dealt: 1, target: "T" });
+  assert.equal(r.give, "hit");
+  assert.equal(r.next.stage, "done");
+  /* a second Strike while the damage waits keeps waiting; a miss gives nothing */
+  assert.equal(boonStep(hit, { kind: "attack", outcome: "failure", card: "b" }).keep, true);
+  r = boonStep(rc, { kind: "attack", outcome: "criticalFailure", card: "a", target: "T" });
+  assert.equal(r.give, null);
+  assert.equal(r.next.stage, "missed");
+  /* a reroll of the miss into a hit waits for damage again */
+  r = boonStep(r.next, { kind: "attack", outcome: "success", reroll: true, card: "a2", target: "T" });
+  assert.equal(r.next.stage, "hit");
+  /* a later plain Strike clears a spent boon */
+  assert.equal(boonStep({ ...rc, stage: "missed", strike: "a" }, { kind: "attack", outcome: "success", card: "c" }).keep, false);
+  assert.equal(boonStep({ ...rc, stage: "missed", strike: "a" }, { kind: "attack", outcome: "success", card: "c" }).next, null);
+  /* Revitalizing Finisher: the attack decides */
+  const rf = { slug: "revitalizing-finisher", card: "f", at: 0, stage: "wait" };
+  assert.equal(boonStep(rf, { kind: "attack", outcome: "criticalSuccess", card: "a" }).give, "hit");
+  assert.equal(boonStep(rf, { kind: "attack", outcome: "failure", card: "a" }).give, "fail");
+  assert.equal(boonStep(rf, { kind: "attack", outcome: "criticalFailure", card: "a" }).give, null);
+  r = boonStep(rf, { kind: "attack", outcome: "failure", card: "a" });
+  assert.equal(r.next.gave, true);
+  r = boonStep(r.next, { kind: "attack", outcome: "success", reroll: true, card: "a2" });
+  assert.equal(r.redo, true);
+  assert.equal(r.give, "hit");
+  assert.equal(boonStep(null, { kind: "attack", outcome: "success" }).give, null);
+  assert.equal(boonStep(rf, { kind: "damage", dealt: 1 }).give, null);
+  /* the window */
+  assert.equal(boonInTime({ stage: "wait", at: 0 }, BOON_WINDOW), true);
+  assert.equal(boonInTime({ stage: "wait", at: 0 }, BOON_WINDOW + 1), false);
+  assert.equal(boonInTime({ stage: "hit", at: 0, hitAt: 1000 }, BOON_WINDOW + 500), true);
+  assert.equal(boonInTime(null, 0), false);
+  /* words */
+  const rows = [
+    { name: "Ally A", state: "on" },
+    { name: "Ally B", state: "on" },
+    { name: "Scout", state: "on", hidden: true },
+    { name: "Ally C", state: "unseen", why: "blinded" },
+  ];
+  assert.deepEqual(boonWords("Effect: Rallying Charge (Marshal)", rows, { why: "damage", gm: false }), [
+    "Rallying Charge (Marshal): the Strike hit and dealt damage, so Ally A and Ally B get its effect.",
+  ]);
+  assert.deepEqual(boonWords("Effect: Rallying Charge (Marshal)", rows, { why: "damage" }), [
+    "Rallying Charge (Marshal): the Strike hit and dealt damage, so Ally A, Ally B and Scout get its effect.",
+    "Ally C gets nothing: they couldn't see the hit (blinded).",
+  ]);
+  assert.deepEqual(boonWords("Effect: Revitalizing Finisher", [{ name: "Fencer", state: "on" }], { why: "fail", undone: true }), [
+    "Revitalizing Finisher: the Strike failed, so Fencer gets its effect.",
+    "(Undone by the GM.)",
+  ]);
+  assert.deepEqual(boonWords("X", [], {}), []);
 });
 t("linguistic: a shared language (0.12.1, an animal companion)", () => {
   assert.equal(understands(["common", "elven"], []), false);

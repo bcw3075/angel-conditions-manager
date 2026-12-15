@@ -174,6 +174,9 @@ export function afterWords(rows, { undone = false, gm = true } = {}) {
           `No patient was targeted: put ${what}${["treat-wounds", "battle-medicine"].includes(r.what) ? " immunity" : "'s effect"} on by hand.`
         );
         break;
+      case "rolledBy":
+        out.push(`Counted as ${r.name}'s Battle Medicine (its card came just before), though the check was rolled on ${r.roller}'s sheet: the GM may reroll it with ${r.name}'s Medicine.`);
+        break;
       case "nodegree":
         out.push(`${r.what} was rolled with no DC, so its result isn't known: put its effect on by hand.`);
         break;

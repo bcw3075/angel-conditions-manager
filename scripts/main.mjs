@@ -31,6 +31,7 @@ import { dcHooks, renderDcs, dcsOf, setDC, rollReduce, handleReduce, recordOf } 
 import { renderSpellSaves, renderAreaSave } from "./spellsaves.mjs";
 import { mirrorHooks, renderMirror, resolveMirror, mirrorOf, wrapMirrorDamage } from "./mirror.mjs";
 import { oneStrikeKind, handleOneStrike, renderOneStrike } from "./onestrike.mjs";
+import { hitBoonKind, handleHitBoon, renderHitBoon } from "./hitboons.mjs";
 import { bardCardKind, onBardCard, bardGapHooks, renderBardGap } from "./bardgaps.mjs";
 import { reliefCardKind, handleRelief, reliefHooks, renderRelief, pick as reliefPick } from "./relief.mjs";
 import { championCardKind, handleChampion, renderChampion, championAfterDamage, championOn } from "./champion.mjs";
@@ -317,6 +318,12 @@ Hooks.on("createChatMessage", message => {
   const after = game.settings.get(ID, "afterEffects") ? afterCardKind(message) : null,
     move = maneuverCardKind(message);
   const strike = game.settings.get(ID, "afterEffects") ? oneStrikeKind(message) : null; /* 0.12.1: Weapon Surge ends with its Strike */
+  let boon = null;
+  try {
+    boon = hitBoonKind(message); /* 0.13.10: Rallying Charge and the like, when their Strike hits */
+  } catch (e) {
+    console.error(`${ID} | hit boon`, e);
+  }
   let bard = null;
   try {
     bard = bardCardKind(message);
@@ -339,7 +346,7 @@ Hooks.on("createChatMessage", message => {
   if (champion) later(() => handleChampion(message, champion), "champion");
   else if (championOn() && message.flags?.pf2e?.context?.type === "damage-taken")
     later(() => championAfterDamage(message), "champion after damage");
-  if (!flats && !buffs && !after && !move && !strike && !relief) return;
+  if (!flats && !buffs && !after && !move && !strike && !relief && !boon) return;
   const at = move
     ? (game.combats?.find(c => c.started && c.combatants.some(x => x.tokenId === message.speaker?.token))?.combatant?.tokenId ?? null)
     : null; /* the turn as the card posted (0.10.0 review 9) */
@@ -366,6 +373,12 @@ Hooks.on("createChatMessage", message => {
       } catch (e) {
         console.error(`${ID} | one strike`, e);
       }
+    if (boon)
+      try {
+        await handleHitBoon(message, boon, { lost: !!f?.lost || !!message.flags?.[ID]?.flat?.lost });
+      } catch (e) {
+        console.error(`${ID} | hit boon`, e);
+      }
     if (move && !f?.lost && !message.flags?.[ID]?.flat?.lost)
       await handleManeuver(message, move, { at, blocked: message.flags?.[ID]?.flat?.blocked ?? f?.blocked ?? [] });
   });
@@ -379,6 +392,7 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
   renderManeuver(message, html);
   renderTrigger(message, html);
   renderOneStrike(message, html);
+  renderHitBoon(message, html);
   renderSpellSaves(message, html);
   renderAreaSave(message, html); /* 0.13.9: a damage line says the save behind it */
   renderChampion(message, html);
