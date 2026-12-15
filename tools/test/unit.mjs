@@ -2980,6 +2980,154 @@ t("0.14.0: saves that aren't spells (A2), the better reader (A1, B2), temporary 
   ]);
 });
 
+t("0.14.1: Escape, linked effects by degree, a critical-failure bracket, build-ups, degree-bound new saves and DC drops, walking saves", () => {
+  const C = (id, l) => `@UUID[Compendium.pf2e.conditionitems.Item.${id}]{${l}}`;
+  const R = o => [0, 1, 2, 3].map(i => o?.[i] ?? null);
+  /* part 1: Escape (Grasping Snare, Stitching Strike, Binding Snare, Returning Starknife wordings) */
+  assert.deepEqual(SSL.escapeOf("The creature is immobilized for 1 minute or until it Escapes (DC 26)."), {
+    text: "The creature is immobilized for 1 minute.",
+    at: 40,
+    dc: 26,
+    other: null,
+  });
+  assert.equal(SSL.escapeOf("The target is also immobilized for 1 round or until it Escapes against your spell DC.").dc, "save");
+  assert.equal(SSL.escapeOf("It is restrained until it Escapes (the DC is your spell DC).").dc, "save");
+  assert.equal(SSL.escapeOf("The creature is Restrained for 1 round (Escape DC 28).").dc, 28);
+  assert.equal(SSL.escapeOf("The creature takes full damage and is Restrained with an Escape DC of 24.").dc, 24);
+  assert.equal(SSL.escapeOf("The target is restrained or until the spell ends.") , null);
+  assert.deepEqual(SSL.escapeSentence("It can attempt to Escape (the DC is your spell DC)."), { dc: "save", slug: null });
+  assert.deepEqual(SSL.escapeSentence("The creature can attempt to Escape against your spell DC to remove the restrained condition."), {
+    dc: "save",
+    slug: "restrained",
+  });
+  assert.equal(SSL.escapeSentence("It runs away."), null);
+  const grasp = R(
+    readResults(
+      `<p>@Check[reflex|dc:20]</p><p><strong>Success</strong> Unaffected.</p><p><strong>Failure</strong> The target is ${C("a", "Immobilized")} for 1 round or until it Escapes.</p><p><strong>Critical Failure</strong> The target is ${C("r", "Restrained")} for 1 minute or until it Escapes (the DC is your spell DC).</p>`,
+      { durationText: "1 minute" }
+    )
+  );
+  assert.deepEqual(grasp[1].conds.map(c => [c.slug, c.escape, c.duration?.value, c.duration?.unit]), [["immobilized", { dc: "save" }, 1, "rounds"]]);
+  assert.deepEqual(grasp[0].conds.map(c => [c.slug, c.escape, c.duration?.value, c.duration?.unit]), [["restrained", { dc: "save" }, 1, "minutes"]]);
+  assert.equal(grasp[1].gm, false);
+  assert.deepEqual(DCL.newSaveResult(3, "escape"), { remove: true });
+  assert.deepEqual(DCL.newSaveResult(2, "escape"), { remove: true });
+  assert.equal(DCL.newSaveResult(1, "escape"), null);
+  assert.deepEqual(DCL.newSaveResult(0, "escape"), { noEscape: true });
+  assert.equal(DCL.escapeWords({ escape: { dc: 26 } }), "Escape (Athletics or Acrobatics, DC 26) ends it.");
+  assert.equal(DCL.escapeWords({ escape: { dc: 26 } }, false), "Escape (Athletics or Acrobatics) ends it.");
+  assert.equal(
+    DCL.resultWords({ name: "Test Hero", slug: "immobilized", noEscape: true }),
+    "Test Hero stays immobilized and can't try to Escape again until its next turn."
+  );
+  /* part 2: linked spell effects by degree */
+  const links = SSL.effectLinks(
+    `<p>@Check[will|dc:20]</p><p><strong>Failure</strong> @UUID[Compendium.pf2e.spell-effects.Item.abc]{Spell Effect: Leaden Steps}</p><p>@UUID[Compendium.pf2e.spell-effects.Item.def]{Spell Effect: X (Critical Failure)}</p><p>@UUID[Compendium.pf2e.spell-effects.Item.ghi]{Spell Effect: Y}</p>`
+  );
+  assert.deepEqual(
+    links.map(l => [l.name, l.degrees, l.inDegree]),
+    [
+      ["Spell Effect: Leaden Steps", [1], 1],
+      ["Spell Effect: X (Critical Failure)", [0], null],
+      ["Spell Effect: Y", null, null],
+    ]
+  );
+  assert.deepEqual(SSL.effectLinks(`<p>@UUID[Compendium.pf2e.spell-effects.Item.q]{Spell Effect: Z (Failure or Critical Failure)}</p>`)[0].degrees, [1, 0]);
+  const deg = v => ({ label: `PF2E.Check.Result.Degree.Check.${v}`, value: v });
+  assert.deepEqual(SSL.degreeChoiceOf([{ key: "FlatModifier" }, { key: "ChoiceSet", choices: [deg("failure"), deg("criticalFailure")] }], 0), { 1: "criticalFailure" });
+  assert.equal(SSL.degreeChoiceOf([{ key: "ChoiceSet", choices: [deg("failure")] }], 2), null); /* not this degree's */
+  assert.equal(SSL.degreeChoiceOf([{ key: "ChoiceSet", choices: [{ label: "Fire", value: "fire" }] }], 1), false);
+  assert.equal(SSL.degreeChoiceOf([], 1), false);
+  assert.equal(SSL.degreeChoiceOf([{ key: "ChoiceSet", choices: "{item|flags.x}" }], 1), false); /* a choice from a path isn't the degree's */
+  /* part 3: a failure's bracket for the critical failure */
+  assert.deepEqual(SSL.critBracket("The target is Sickened 1 (Sickened 2 on a critical failure)."), {
+    fail: "The target is Sickened 1.",
+    crit: "The target is Sickened 2.",
+  });
+  assert.equal(SSL.critBracket("The target is frightened 1."), null);
+  const fr = R(readResults(`<p>@Check[will|dc:20]</p><p><strong>Failure</strong> The target is ${C("f", "Frightened 1")} (${C("f", "Frightened 2")} on a critical failure).</p>`, {}));
+  assert.deepEqual(fr[1].conds.map(c => c.value), [1]);
+  assert.deepEqual(fr[0].conds.map(c => c.value), [2]);
+  /* a critical failure of its own keeps its own words */
+  const own = R(
+    readResults(
+      `<p>@Check[will|dc:20]</p><p><strong>Failure</strong> The target is ${C("f", "Frightened 1")} (${C("f", "Frightened 2")} on a critical failure).</p><p><strong>Critical Failure</strong> The target is ${C("f", "Frightened 3")}.</p>`,
+      {}
+    )
+  );
+  assert.deepEqual(own[0].conds.map(c => c.value), [3]);
+  /* part 4: build-ups (Drain Life's wording, the inline bracket, "Further failed saves") */
+  const drain = `<p>When the wight damages a living creature with its claw, the target must succeed at a @Check[fortitude|dc:20] save or become ${C("d", "Drained 1")}. Further damage dealt by the wight increases the drained condition value by 1 on a failed save, to a maximum of drained 4.</p>`;
+  const dr = R(readResults(drain, {}));
+  assert.deepEqual(dr[1].conds.map(c => [c.slug, c.value, c.stack]), [["drained", 1, { by: 1, max: 4, any: false }]]);
+  assert.equal(dr[1].gm, false);
+  assert.deepEqual(SSL.stackOf("The target is drained 1 (or its drained value increases by 1, to a maximum of drained 3)."), {
+    text: "The target is drained 1.",
+    slug: "drained",
+    by: 1,
+    max: 3,
+    any: true,
+  });
+  assert.deepEqual(SSL.stackOf("Further failed saves against crystallize increase the slowed condition."), { text: "", slug: "slowed", by: 1, max: null, any: false });
+  assert.equal(SSL.stackOf("The target is drained 1."), null);
+  /* part 5: a new save bound to its degree, and a DC that drops (a ghoul's Paralysis, Paralyze) */
+  assert.deepEqual(SSL.newSaveClause("It can attempt a new save at the end of each of its turns, and the DC cumulatively decreases by 1 on each attempt."), {
+    text: "",
+    how: "end",
+    dcDrop: 1,
+  });
+  assert.deepEqual(SSL.newSaveClause("The target is frightened, but can attempt a DC 25 Will save at the end of each of its turns to end the effect."), {
+    text: "The target is frightened.",
+    how: "end",
+    dcDrop: 0,
+  });
+  assert.equal(SSL.newSaveClause("The target is frightened."), null);
+  const ghoul = `<p>Any living, non-elf creature hit by a ghoul's attack must succeed at a @Check[fortitude|dc:25|options:inflicts:paralyzed] save or become @UUID[Compendium.pf2e.conditionitems.Item.Paralyzed]. The creature can attempt a new save at the end of each of its turns, and the DC cumulatively decreases by 1 on each such save.</p>`;
+  const gh = R(readResults(ghoul, {}));
+  assert.equal(gh[1].gm, false);
+  assert.deepEqual(gh[1].conds.map(c => [c.slug, c.how, c.dcDrop]), [["paralyzed", "end", 1]]);
+  const paralyze = `<p>@Check[will|dc:20]</p><p><strong>Success</strong> The target is ${C("z", "Stunned 1")}.</p><p><strong>Failure</strong> The target is ${C("p", "Paralyzed")} for 1 round.</p><p><strong>Critical Failure</strong> The target is ${C("p", "Paralyzed")} for 4 rounds. At the end of each of its turns, it can attempt a new Will save to reduce the remaining duration by 1 round, or end it entirely on a critical success.</p>`;
+  assert.equal(SSL.newSaveRuleFor(paralyze, 0), "duration");
+  assert.equal(SSL.newSaveRuleFor(paralyze, 1), null); /* the old u-5: only the critical failure allows it */
+  /* an untimed condition with no way to end it stays the GM's */
+  assert.equal(R(readResults(`<p>The target must succeed at a @Check[will|dc:20] save or be ${C("p", "Paralyzed")}.</p>`, {}))[1].gm, true);
+  /* part 6: walking saves (Petrify) */
+  assert.deepEqual(SSL.walkPart("On a failed save, the slowed condition increases by 1 (or 2 on a critical failure).", "slowed"), { up: 1, upCrit: 2, max: null });
+  assert.deepEqual(SSL.walkPart("A successful save reduces the slowed condition by 1.", "slowed"), { down: 1, downCrit: null });
+  assert.deepEqual(SSL.walkPart("If the slowed condition is reduced to 0, the spell ends.", "slowed"), { zero: true });
+  assert.deepEqual(SSL.walkPart("When a creature is unable to act due to the slowed condition from Petrify, it's permanently petrified.", "slowed"), {
+    end: "petrified",
+  });
+  assert.equal(SSL.walkPart("On a failed save, the clumsy condition increases by 1.", "slowed"), null);
+  const petrify = `<p>@Check[fortitude|dc:30]</p><p><strong>Success</strong> The target is ${C("s", "Slowed 1")} for 1 round.</p><p><strong>Failure</strong> The target is ${C("s", "Slowed 1")} and must attempt a Fortitude save at the end of each of its turns; this ongoing save has the incapacitation trait. On a failed save, the slowed condition increases by 1 (or 2 on a critical failure). A successful save reduces the slowed condition by 1. When a creature is unable to act due to the slowed condition from Petrify, it's permanently petrified. If the slowed condition is reduced to 0, the spell ends.</p><p><strong>Critical Failure</strong> The target is ${C("x", "Petrified")} permanently.</p>`;
+  const pe = R(readResults(petrify, {}));
+  assert.equal(pe[1].gm, false);
+  assert.deepEqual(pe[1].conds[0].walk, { stat: "fortitude", incapacitation: true, up: 1, upCrit: 2, max: null, down: 1, downCrit: null, end: "petrified" });
+  assert.equal(SSL.newSaveRuleFor(petrify, 1), "walk");
+  assert.deepEqual(DCL.newSaveResult(0, "walk", { up: 1, upCrit: 2 }), { raise: 2 });
+  assert.deepEqual(DCL.newSaveResult(1, "walk", { up: 1, upCrit: 2 }), { raise: 1 });
+  assert.deepEqual(DCL.newSaveResult(2, "walk", { down: 1 }), { drop: 1 });
+  assert.deepEqual(DCL.newSaveResult(3, "walk", { down: 1, downCrit: 2 }), { drop: 2 });
+  assert.equal(DCL.walkSteps({ up: 1, upCrit: 2, down: 1 }), "a failure raises it by 1 (2 on a critical failure); a success lowers it by 1");
+  assert.equal(
+    DCL.dcCardWords("retry", { name: "Test Hero", slug: "slowed", value: 1, dc: 30, stat: "fortitude", how: "walk", walk: { up: 1, down: 1, incapacitation: true } }),
+    "End of Test Hero's turn: a new DC 30 Fortitude save (incapacitation) against slowed 1: a failure raises it by 1; a success lowers it by 1."
+  );
+  assert.equal(
+    DCL.resultWords({ name: "Test Hero", slug: "slowed", raised: { from: 2, to: 3 }, petrified: true }),
+    "Test Hero is now slowed 3 (was 2). Test Hero can no longer act: petrified."
+  );
+  assert.equal(
+    DCL.resultWords({ name: "Test Hero", slug: "paralyzed", failed: true, from: null, dcDropped: { from: 25, to: 24 } }),
+    "Test Hero stays paralyzed. The DC is now 24."
+  );
+  /* the card's line */
+  assert.deepEqual(
+    spellSaveWords([{ state: "on", name: "Test Hero", cond: "immobilized", value: null, duration: { value: 1, unit: "rounds" }, escape: { dc: 20 } }], { gm: false }),
+    ["Test Hero: Immobilized for 1 round or until it Escapes."]
+  );
+});
+
 n += await (
   await import("./fakes.mjs")
 ).fakeTests(); /* code review CM-16 (0.13.6): the Undo order and the clock, with a thin Foundry fake */

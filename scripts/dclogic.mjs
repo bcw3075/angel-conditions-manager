@@ -270,9 +270,9 @@ export function resultWords(res, { gm = true } = {}) {
   if (res.noEscape) return `${res.name} stays ${what} and can't try to Escape again until its next turn.`;
   if (res.raised) return `${res.name} is now ${what} ${res.raised.to} (was ${res.raised.from}).${tail}`;
   if (res.failed && res.dcDropped)
-    return `${res.left != null ? `${res.name} stays ${what} (${rounds(res.left)} left).` : `${res.name} stays ${what} ${res.from}.`}${tail}`;
+    return `${res.left != null ? `${res.name} stays ${what} (${rounds(res.left)} left).` : `${res.name} stays ${what}${res.from ? ` ${res.from}` : ""}.`}${tail}`;
   if (res.failed)
-    return res.left != null ? `${res.name} stays ${what} (${rounds(res.left)} left).` : `${res.name} stays ${what} ${res.from}.`;
+    return res.left != null ? `${res.name} stays ${what} (${rounds(res.left)} left).` : `${res.name} stays ${what}${res.from ? ` ${res.from}` : ""}.`;
   if (res.gone) return `${res.name}'s ${what} had already ended.`;
   if (res.shorter)
     return res.left != null

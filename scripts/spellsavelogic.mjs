@@ -54,7 +54,7 @@ export function degreeTexts(html) {
     if (d == null) continue;
     out[d] = plainText(m[2]);
   }
-  if (Object.keys(out).length) return out; /* review 3: the body's sentences only when there are no result paragraphs */
+  if (Object.keys(out).length) return bracketed(out); /* review 3: the body's sentences only when there are no result paragraphs */
   const body = plainText(s.replace(/<p>\s*<strong>\s*Heightened[^<]*<\/strong>[\s\S]*?<\/p>/gi, " "));
   for (const m of body.matchAll(
     /(?:^|[.!]\s+)(?:On a (critical failure|failure)|If the (?:target|creature) (critically )?fails(?: (?:the|its) save)?),\s*([^.]*\.)/gi
@@ -85,13 +85,22 @@ export function degreeTexts(html) {
     const after = body.slice(must.index + must[0].length).trim();
     const further = /^(Further [^.]*\bincreas[^.]*\.)/i.exec(after);
     if (further) result += ` ${further[1]}`;
+    /* 0.14.1 (part 5): "The creature can attempt a new save at the end of each of its turns, and the DC cumulatively decreases by 1 on
+       each such save." right after it (a ghoul's Paralysis) is this result's new save */
+    const next = /^([^.]*\.)/.exec(further ? after.slice(further[0].length).trim() : after);
+    if (next && newSaveClause(next[1])?.text === "") result += ` ${next[1]}`;
     out[1] =
       saves !== 1 && /\b(if|each|every|whenever|when|at the (?:start|end)|after|until|while|later)\b/i.test(head)
         ? `If ${must[0].trim()}` /* an "if" sends the whole degree to the GM */
         : result;
     out.fail = true;
   }
-  /* 0.14.1 (part 3): a failure with a bracket for the critical failure, and no critical failure of its own */
+  return bracketed(out);
+}
+
+/** 0.14.1 (part 3): a failure with a bracket for the critical failure, and no critical failure of its own (a result paragraph or a
+    body sentence alike) */
+function bracketed(out) {
   if (out[1] != null && out[0] == null) {
     const b = critBracket(out[1]);
     if (b) {
