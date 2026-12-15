@@ -340,7 +340,7 @@ export async function handleSpellDamage(message) {
       continue;
     }
     /* review 7: a hidden creature in an area has no Toolbelt row: its save is rolled here, for the GMs only, once */
-    if (needsSave && !saveRes && hidden && from === "area" && !now?.rolled) {
+    if (needsSave && !saveRes && hidden && area && !now?.rolled) {
       const rolled = await rollHiddenSave(t, spell, message).catch(e => (console.warn(`${ID} | hidden save`, e), false));
       if (rolled) {
         saveRes = saveOf(message, t, spanOf(message));
