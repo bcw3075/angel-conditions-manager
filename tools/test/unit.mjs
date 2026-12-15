@@ -3228,6 +3228,25 @@ t("0.14.2: another condition instead (B7), raised instead, a creature's own swap
     "Test Hero: enfeebled from Steal Shadow drops to 2 (was 3; 1 hour passed).",
   ]);
   assert.equal(ACL.everyWords(28800), "every 8 hours");
+  /* review fixes (0.14.2) */
+  const st = readResults(`<p>The target must succeed at a @Check[will|dc:20] save or become ${C("Stupefied 1")}. If it's already stupefied, its stupefied value instead increases by 1 (by 2 on a critical failure), to a maximum of Stupefied 4.</p>`, {});
+  assert.equal(st[1].already.raise.by, 1);
+  assert.equal(st[0].already.raise.by, 2); /* review 4 */
+  assert.equal(SSL.alreadyOf("If the creature is already enfeebled by another effect, it becomes Drained 1 instead.").own, false); /* review 12 */
+  assert.equal(SSL.alreadyOf("If the creature is already enfeebled by Steal Shadow, it becomes Drained 1 instead.").own, true);
+  assert.equal(SSL.alreadyOf("If the creature is already frightened, it\u2019s instead Stunned 1.").then, "It is Stunned 1."); /* review 13 */
+  const one = ACL.readAbilityCond(`<p>The target becomes ${C("Drained 1")}; this is cumulative, to a maximum of drained 4.</p>`); /* review 10 */
+  assert.equal(one?.slug, "drained");
+  assert.equal(one?.cum?.max, 4);
+  const fd = ACL.readAbilityCond(`<p>The creature is ${C("Drained 1")}, which decreases by 1 every hour.</p>`);
+  assert.deepEqual([fd?.slug, fd?.fade?.every], ["drained", 3600]);
+  const two = ACL.readAbilityCond(`<p>A creature that is ${C("Frightened 2")} or more can't use reactions. The creature is ${C("Enfeebled 1")}. This is cumulative with other enfeebled conditions from this ability, to a maximum of Enfeebled 4.</p>`);
+  assert.equal(two?.slug, "enfeebled");
+  assert.equal(two.rest.length, 1);
+  const dmg = ACL.readAbilityCond(`<p>The target takes 2d6 void damage and is ${C("Drained 1")}. This is cumulative, to a maximum of drained 4.</p>`);
+  assert.ok(dmg.rest.some(x => /damage/.test(x)));
+  const fq = ACL.readAbilityCond(`<p><strong>Frequency</strong> once per round; <strong>Requirements</strong> The shadow hit a creature with a Strike on its previous action. <strong>Effect</strong> The target is ${C("Enfeebled 1")}. This is cumulative with other enfeebled conditions from shadows, to a maximum of Enfeebled 4.</p>`); /* review 11 */
+  assert.equal(fq?.needsHit, true);
 });
 
 n += await (

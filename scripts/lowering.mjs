@@ -15,6 +15,7 @@ import {
   later,
   onAsk,
   tokenOf,
+  trusted,
   undoFor,
   undoOnce,
 } from "./shared.mjs";
@@ -244,7 +245,15 @@ export async function wouldGain(item) {
 /** The condition's time if this module timed it ({ value, unit, expiry }), else null. */
 const timeOf = giver => {
   const d = giver?.system?.duration;
-  return d && Number(d.value) > 0 && d.unit && d.unit !== "unlimited" ? { value: Number(d.value), unit: d.unit, expiry: d.expiry ?? "turn-start" } : null;
+  if (!(d && Number(d.value) > 0 && d.unit && d.unit !== "unlimited")) return null;
+  const expiry = d.expiry ?? "turn-start";
+  /* review 15: what is left of it (a reaction pressed later in the fight), in minutes when whole ones, else rounds */
+  const left = Number(giver.remainingDuration?.remaining);
+  if (Number.isFinite(left) && left > 0) {
+    if (left >= 60 && left % 60 === 0) return { value: left / 60, unit: "minutes", expiry };
+    return { value: Math.max(1, Math.ceil(left / 6)), unit: "rounds", expiry };
+  }
+  return { value: Number(d.value), unit: d.unit, expiry };
 };
 
 /** Swap an arrived condition for the rule's: take it off (a timed copy's effect with it), put the other on for the same time, and lower
@@ -282,6 +291,7 @@ async function swapInstead(actor, item, rule) {
       const id = m?.id ?? actor.getCondition?.(rule.to)?.id ?? null;
       if (id) made.push({ actor: actor.uuid, item: id, to });
     }
+    if (!(had && (!to || before >= to))) said += " (with no end time: yours to end)"; /* review 15 */
   }
   const lowered = [];
   for (const l of rule.lower ?? []) {
@@ -331,6 +341,7 @@ export async function insteadArrive(item) {
 export async function pickInstead(message) {
   const rec = message?.flags?.[ID]?.lowering;
   if (!isActiveGM() || rec?.kind !== "instead" || !rec.offer || rec.offer.done || rec.undone) return null;
+  if (!trusted(message)) return null; /* review 14: only a card the active GM's page wrote */
   const actor = await fromUuid(rec.actor).catch(() => null),
     item = actor?.items.get(rec.offer.item);
   const name = tokenOf(actor)?.name ?? actor?.name ?? "";

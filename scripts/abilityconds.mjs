@@ -75,6 +75,7 @@ export async function handleAbility(message, kind = abilityCardKind(message)) {
   }
   const crit = same && strike.outcome === "criticalSuccess" && read.crit != null;
   if (read.crit != null && !same) rec.gm.push(`no Strike at ${rec.name} found before it, so its critical hit value (${read.crit}) wasn't judged`);
+  else if (read.needsHit && !same) rec.gm.push(`no Strike at ${rec.name} found before it, so the hit it needs wasn't checked`); /* review 11 */
   const value = crit ? read.crit : read.value;
   rec.crit = crit;
   if ((target.attributes?.immunities ?? []).some(i => i.type === read.slug)) {
@@ -85,9 +86,11 @@ export async function handleAbility(message, kind = abilityCardKind(message)) {
   const copies = (target.itemTypes?.condition ?? []).filter(c => c.slug === read.slug);
   const base = copies.find(c => !c.flags?.pf2e?.grantedBy?.id && !c.isLocked) ?? null;
   const fadeWas = base?.flags?.[ID]?.fade ?? null;
-  const had = base ? Number(base.value ?? 1) || 1 : 0;
+  /* review 8: a timed or granted copy counts too (PF2e shows the highest), so "adds to any" adds to it */
+  const had = copies.reduce((m, c) => Math.max(m, Number(c.value ?? 1) || 1), 0);
   const res = cumulate({ had, rec: fadeWas, value, cum: read.cum, source: item.name });
-  const fade = fadeRecord({
+  /* review 9: a use that doesn't fade keeps another source's fade record */
+  const fade = !read.fade && fadeWas && fadeWas.source !== item.name ? fadeWas : fadeRecord({
     source: item.name,
     value: res.S,
     other: res.O,
@@ -140,24 +143,56 @@ undoFor("abilityCond", undoAbility);
 /* ---------- fading ---------- */
 
 /** Every creature in the world and on its scenes (unlinked tokens have their own copy). */
+/* review 7: only creatures whose conditions carry a fade record; an unlinked token's own copy is read from its delta's source first, so
+   no synthetic actor is built for the many that have none */
+const hasFade = items => (items ?? []).some(i => i?.type === "condition" && i.flags?.[ID]?.fade);
 function everyActor() {
-  const out = new Set(game.actors?.contents ?? []);
-  for (const s of game.scenes ?? []) for (const t of s.tokens ?? []) if (!t.actorLink && t.actor) out.add(t.actor);
+  const out = new Set((game.actors?.contents ?? []).filter(a => hasFade(a._source?.items)));
+  for (const s of game.scenes ?? [])
+    for (const t of s.tokens ?? []) if (!t.actorLink && hasFade(t.delta?._source?.items) && t.actor) out.add(t.actor);
   return [...out];
 }
+let ticking = null,
+  again = false;
 
 /** At a change of the world clock: every condition with a fade record that is due drops (active GM, queued), with a card and Undo. */
 export async function fadeTick() {
   if (!isActiveGM() || !abilityCondsOn()) return 0;
+  /* review 7: one tick at a time; a clock change during one runs one more after it */
+  if (ticking) {
+    again = true;
+    return ticking;
+  }
+  let n = 0;
+  try {
+    do {
+      again = false;
+      ticking = fadeOnce();
+      n += await ticking;
+    } while (again);
+  } finally {
+    ticking = null;
+  }
+  return n;
+}
+
+async function fadeOnce() {
   const now = game.time.worldTime;
   let n = 0;
   for (const a of everyActor())
     for (const c of [...(a.itemTypes?.condition ?? [])]) {
-      const rec = c.flags?.[ID]?.fade,
-        st = fadeStep(rec, now);
+      const rec = c.flags?.[ID]?.fade;
+      /* review 16: a clock set back moves the next drop back with it (never more than one period away) */
+      if (rec?.every && Number(rec.next) > now + rec.every) {
+        await c.update({ [`flags.${ID}.fade.next`]: now + rec.every });
+        continue;
+      }
+      const st = fadeStep(rec, now);
       if (!st) continue;
+      /* review 2: it drops only by what this source's share drops (a raise from elsewhere since is kept) */
       const from = Number(c.value ?? 1) || 1,
-        to = Math.min(from, st.to);
+        drop = Math.max(rec.S ?? 0, rec.O ?? 0) - st.to,
+        to = Math.max(0, Math.min(from, from - drop));
       const kept = c.toObject();
       if (to <= 0) await a.deleteEmbeddedDocuments("Item", [c.id]);
       else
@@ -185,6 +220,9 @@ export async function fadeTick() {
   return n;
 }
 
+/* review 1: the record put back starts its period again from now, or the next clock change drops it at once */
+const restart = f => (f ? { ...f, next: f.every ? game.time.worldTime + f.every : f.next } : null);
+
 /** The GM's Undo of a fade: the condition back as it was, with its record. */
 export async function undoFade(message) {
   return undoOnce(message, "faded", async rec => {
@@ -193,8 +231,12 @@ export async function undoFade(message) {
     const it = a.items.get(rec.item);
     if (it) {
       if (Number(it.value) !== Number(rec.to)) return false;
-      await it.update({ "system.value.value": rec.from, [`flags.${ID}.fade`]: rec.kept?.flags?.[ID]?.fade ?? null });
-    } else await a.createEmbeddedDocuments("Item", [rec.kept], { keepId: true, [ID]: { raw: true } });
+      await it.update({ "system.value.value": rec.from, [`flags.${ID}.fade`]: restart(rec.kept?.flags?.[ID]?.fade) ?? new foundry.data.operators.ForcedDeletion() });
+    } else {
+      const kept = foundry.utils.deepClone(rec.kept);
+      if (kept.flags?.[ID]?.fade) kept.flags[ID].fade = restart(kept.flags[ID].fade);
+      await a.createEmbeddedDocuments("Item", [kept], { keepId: true, [ID]: { raw: true } });
+    }
   });
 }
 undoFor("faded", undoFade);

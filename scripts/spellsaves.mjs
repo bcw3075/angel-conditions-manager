@@ -174,16 +174,18 @@ export async function onSpellSave(saver, save, message, slot) {
       let conds = r.conds;
       const al = r.already;
       if (al?.slug && alreadyHas(actor, al, spell)) {
+        /* review 5 (the plan): another condition instead takes the degree's place, the others with it; when it can't be read, nothing
+           of the degree goes on */
         if (al.gm) {
           rows.push({ state: "gm", name, text: `already ${al.slug.replace(/-/g, " ")}: ${al.text}`, hidden: true });
-          conds = conds.filter(c => c.slug !== al.slug);
+          conds = [];
         } else if (al.raise) {
           const had = conds.find(c => c.slug === al.slug);
           conds = [
             ...conds.filter(c => c.slug !== al.slug),
             { ...(had ?? { slug: al.slug, duration: null }), raiseBy: al.raise.by, max: al.raise.max, instead: al.slug },
           ];
-        } else conds = [...conds.filter(c => c.slug !== al.slug), ...al.conds.map(c => ({ ...c, instead: al.slug }))];
+        } else conds = al.conds.map(c => ({ ...c, instead: al.slug }));
       } else if (al?.gm && !al.slug) rows.push({ state: "gm", name, text: `if it was already affected: ${al.text}`, hidden: true });
       for (let c of conds) {
         if (granted.has(c.slug)) continue; /* 0.14.1 (part 2): the effect gives it */
@@ -195,7 +197,7 @@ export async function onSpellSave(saver, save, message, slot) {
             rows.push({ state: "already", name, cond: c.slug, value: before, hidden });
             continue;
           }
-          const { raiseBy, max, ...rest } = c;
+          const { raiseBy, max, add, stack, ...rest } = c; /* review 16: the raise is the whole sum; B2's add and a stack would add again */
           c = { ...rest, value: to, raisedFrom: before };
         }
         if (traitImm || imm.has(c.slug)) {
@@ -421,13 +423,14 @@ async function putOn(actor, token, c, { caster, casterToken, spell, save, name, 
     await game.pf2e.ConditionManager.updateConditionValue(had.id, actor, c.value);
     /* 0.14.2 (part 4): a raised condition that fades keeps (or starts) its fade record; the Undo puts the old one back */
     const fadeWas = had.flags?.[ID]?.fade ?? null;
-    if (c.fade)
+    /* review 16: never on a copy an effect grants (the effect keeps it; a fade would fight it) */
+    if (c.fade && !had.flags?.pf2e?.grantedBy?.id && !had.isLocked)
       await had
         .update({
           [`flags.${ID}.fade`]: fadeRecord({
             source: spell?.name ?? "",
             value: Number(c.value),
-            other: fadeWas ? (fadeWas.other ?? 0) : c.stack ? 0 : before,
+            other: fadeWas ? (fadeWas.O ?? 0) : c.stack ? 0 : before, /* review 3 */
             every: c.fade.every,
             once: c.fade.once,
             now: game.time.worldTime,
@@ -464,7 +467,7 @@ async function putOn(actor, token, c, { caster, casterToken, spell, save, name, 
       })
       .catch(e => console.warn(`${ID} | source`, e));
   /* 0.14.2 (part 4): a condition that fades by itself ("This condition value decreases by 1 every 24 hours"): the fade record */
-  if (cond && c.fade) {
+  if (cond && c.fade && !cond.flags?.pf2e?.grantedBy?.id && !cond.isLocked) {
     const now = actor.items.get(cond.id) ?? cond;
     await now
       .update({
@@ -597,6 +600,20 @@ async function degreeDamage(actor, token, base, html, save, { caster, casterToke
   };
 }
 
+/** The swap card (lowering.mjs, kind "instead") that took the item `id` off this creature, undone. */
+async function unswap(actor, id) {
+  const card = game.messages.contents
+    .slice(-60)
+    .reverse()
+    .find(m => {
+      const l = m.flags?.[ID]?.lowering;
+      return l?.kind === "instead" && !l.undone && l.actor === actor.uuid && (l.changes ?? []).some(c => (c.changes ?? []).some(x => x.kept?._id === id));
+    });
+  if (!card) return false;
+  const { undoLowering } = await import("./lowering.mjs");
+  return undoLowering(card);
+}
+
 /** Take back what rows put on (the GM's Undo, a reroll). */
 async function undoRows(rows) {
   for (const r of rows ?? []) {
@@ -632,6 +649,10 @@ async function undoRows(rows) {
     if (r.state !== "on") continue;
     const actor = await fromUuid(r.actor).catch(() => null);
     if (!actor) continue;
+    /* review 6 (0.14.2): a creature's own rule swapped what this put on (No Retreat: slowed instead of fleeing): that swap is taken back
+       first (it puts the original back without swapping again), then the original comes off below */
+    const mine = r.effect ?? r.made;
+    if (mine && !actor.items.has(mine)) await unswap(actor, mine).catch(e => console.warn(`${ID} | undo`, e));
     if (r.effect && actor.items.has(r.effect))
       await actor.deleteEmbeddedDocuments("Item", [r.effect]).catch(e => console.warn(`${ID} | undo`, e));
     /* review 7: only while the condition is still as this put it (another source may have raised it since) */ else if (

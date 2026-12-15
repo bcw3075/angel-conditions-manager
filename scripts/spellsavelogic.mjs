@@ -745,8 +745,11 @@ export function cumulativeOf(sentence) {
     Answers { slug, min, own, raise: { by, max } } or { slug, min, own, then: words to read as the result } or { gm: true, text } (two
     conditions at once, a swap this can't read), or null for a sentence that isn't one. crit: the critical failure's reading. */
 export function alreadyOf(sentence, { crit = false } = {}) {
-  const t = String(sentence ?? "").trim();
+  const t = String(sentence ?? "")
+    .replace(/\u2019/g, "'")
+    .trim(); /* review 13 */
   if (!/\balready\b/i.test(t) || !/\binstead\b/i.test(t)) return null;
+  /* review 12: "by Name" is this source's; "by another effect" is not (own below) */
   const OWN = "(?: by this effect| by this ability| in this way| by [A-Z][\\w' -]*?| due to [\\w' -]+?| from [\\w' -]+?)?";
   const heads = [
     new RegExp(`^If (?:the (?:creature|target|victim)|it|they)(?:'s| is| was| are| were) already ([a-z-]+)(?: (\\d+))?(${OWN}),\\s*(.*)$`, "i"),
@@ -760,7 +763,7 @@ export function alreadyOf(sentence, { crit = false } = {}) {
   const slug = h[1].toLowerCase();
   if (!RESULT_CONDITIONS.includes(slug)) return { gm: true, text: t };
   const min = h[2] ? Number(h[2]) : 1,
-    own = !!(h[3] ?? "").trim();
+    own = !!(h[3] ?? "").trim() && !/^\s*by (?:another|an?|other|any|some|the)\b/i.test(h[3]);
   let tail = h[4].trim();
   /* raised instead */
   const mx = /,?\s*\(?(?:to|up to) a maximum of (?:([a-z-]+) )?(\d+)\)?/i.exec(tail);
@@ -794,7 +797,8 @@ export function alreadyOf(sentence, { crit = false } = {}) {
       w = last ? before.slice(0, last.index) + b[1] + before.slice(last.index + last[0].length) + w.slice(b.index + b[0].length) : w;
     } else w = w.slice(0, b.index) + w.slice(b.index + b[0].length);
   }
-  const then = /^(?:it |they |the target |the creature )?(?:becomes?|is|are|falls?)\s+(.*)$/i.exec(w.replace(/\s+/g, " ").trim());
+  /* review 13: "it's instead Stunned 1" */
+  const then = /^(?:(?:it's|they're)\s+|(?:it |they |the target |the creature )?(?:becomes?|is|are|falls?)\s+)(.*)$/i.exec(w.replace(/\s+/g, " ").trim());
   if (!then) return { gm: true, text: t };
   return { slug, min, own, then: `It is ${then[1].replace(/\s+([,.])/g, "$1").trim()}`.replace(/([^.])$/, "$1.") };
 }
@@ -834,7 +838,9 @@ export function readResults(html, { durationText = "", sustained = false, sustai
       const base = ref ? (out[DEGREES[ref[1].toLowerCase()]] ?? null) : null;
       out[d] = readResult(texts[d], { base, spellDur, crit: d === 0 });
     }
-  if (texts.fail && out[0] == null && out[1]) out[0] = { ...out[1], conds: out[1].conds.map(c => ({ ...c })) };
+  /* review 4 (0.14.2): an "already ... (by 2 on a critical failure)" is read again for the critical failure */
+  if (texts.fail && out[0] == null && out[1])
+    out[0] = out[1].already ? readResult(texts[1], { base: null, spellDur, crit: true }) : { ...out[1], conds: out[1].conds.map(c => ({ ...c })) };
   return out;
 }
 

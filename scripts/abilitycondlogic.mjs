@@ -21,27 +21,30 @@ export function readAbilityCond(html) {
   const text = plainText(raw).replace(/&#39;|&rsquo;|’/g, "'");
   let req = "",
     body = text;
+  /* review 11: the Requirements or Trigger may come after a Frequency line */
   const em = /\bEffect\b\s+/.exec(text);
-  if (/^\s*(?:Requirements?|Trigger)\b/i.test(text) && em) {
+  if (em && /\b(?:Requirements?|Trigger)\b/i.test(text.slice(0, em.index))) {
     req = text.slice(0, em.index);
     body = text.slice(em.index + em[0].length);
   }
   const condRe = new RegExp(`\\b(${COND()}) (\\d+)\\b`, "i");
-  let cond = null,
-    cum = null,
+  let cum = null,
     fade = null,
     needsHit = /\bhits?\b[^.]*\bStrike\b|\bStrike on its previous action\b/i.test(req);
-  const rest = [];
+  const rest = [],
+    found = []; /* review 10: every sentence that gives a valued condition; the one the add-up or fade names wins */
   for (const x of sentencesOf(body)) {
-    const f = fadeOf(x);
+    let used = false;
+    const tail = /[,;]\s*(?:which|this)\s+(.*)$/i.exec(x); /* "is Drained 1, which decreases by 1 every hour" */
+    const f = fadeOf(x) ?? (tail ? fadeOf(`This ${tail[1]}`) : null);
     if (f && !fade) {
       fade = { every: f.every, once: f.once, slug: f.slug };
-      continue;
+      used = true;
     }
     const c = cumulativeOf(x);
     if (c && !cum) {
       cum = { max: c.max, kin: c.kin, by: null, slug: c.slug };
-      continue;
+      used = true;
     }
     /* "... a creature that's already drained, but the creature's drained value increases by 1, killing them when they reach Drained 5."
        (a strangleroot): it adds up with any drained; the rest of the sentence is the GM's */
@@ -51,18 +54,23 @@ export function readAbilityCond(html) {
       if (/\b(?:kill|dies|die|death)\w*\b/i.test(x)) rest.push(x);
       continue;
     }
-    if (!cond) {
-      const m = condRe.exec(x);
-      const slug = m?.[1].toLowerCase().replace(/ /g, "-");
-      if (m && VALUED.has(slug) && /\b(?:creature|target|victim)\b/i.test(x)) {
-        const cr = new RegExp(`\\(\\s*(?:or )?${m[1]} (\\d+) on a critical hit\\s*\\)`, "i").exec(x);
-        cond = { slug, value: Number(m[2]), crit: cr ? Number(cr[1]) : null };
-        if (/\bhits?\b[^.]*\bStrike\b[^.]*\bprevious action\b/i.test(x)) needsHit = true;
-        continue;
-      }
+    /* the condition itself, also in the sentence that says it adds up or fades ("is Drained 1, which decreases by 1 every hour") */
+    const m = condRe.exec(x);
+    const slug = m?.[1].toLowerCase().replace(/ /g, "-");
+    if (m && VALUED.has(slug) && /\b(?:creature|target|victim)\b/i.test(x) && !/\bor more\b/i.test(x)) {
+      const cr = new RegExp(`\\(\\s*(?:or )?${m[1]} (\\d+) on a critical hit\\s*\\)`, "i").exec(x);
+      found.push({ cond: { slug, value: Number(m[2]), crit: cr ? Number(cr[1]) : null }, x, hit: /\bhits?\b[^.]*\bStrike\b[^.]*\bprevious action\b/i.test(x) });
+      continue;
     }
-    rest.push(x);
+    if (!used) rest.push(x);
   }
+  const want = cum?.slug ?? fade?.slug ?? null;
+  const pick = (want && found.find(f => f.cond.slug === want)) || found[0];
+  for (const f of found) if (f !== pick) rest.push(f.x);
+  const cond = pick?.cond ?? null;
+  if (pick?.hit) needsHit = true;
+  /* review 10: damage in the condition's sentence is the GM's */
+  if (pick && /\bdamage\b/i.test(pick.x)) rest.push(pick.x);
   if (!cond || !(cum || fade)) return null;
   if (cum?.slug && cum.slug !== cond.slug) return null;
   if (fade?.slug && fade.slug !== cond.slug) return null;
