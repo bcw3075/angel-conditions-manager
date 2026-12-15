@@ -45,6 +45,7 @@ Since 0.13.6 a GitHub Action runs the unit tests (and doccheck) on every push to
 | restoration | `docs/features/restoration.md` | scripts/relief.mjs, scripts/relieflogic.mjs | 8 |
 | smite | `docs/features/smite.md` | scripts/smite.mjs, scripts/smitelogic.mjs | 7 |
 | sources | `docs/features/sources.md` | scripts/sources.mjs, scripts/sourcelogic.mjs | 7 |
+| spell-damage | `docs/features/spell-damage.md` | scripts/spelldamage.mjs, scripts/spelldamagelogic.mjs | 7 |
 | spell-ending | `docs/features/spell-ending.md` | scripts/spellend.mjs, scripts/spellendlogic.mjs | 6 |
 | spell-saves | `docs/features/spell-saves.md` | scripts/spellsaves.mjs, scripts/spellsavelogic.mjs | 15 |
 | timers | `docs/features/timers.md` | scripts/timers.mjs, scripts/timerlogic.mjs | 11 |

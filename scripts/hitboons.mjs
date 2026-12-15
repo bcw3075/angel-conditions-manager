@@ -136,9 +136,15 @@ export async function handleHitBoon(message, kind, { lost = false } = {}) {
   if (kind === "attack") {
     user = message.actor;
     const ctx = message.flags.pf2e.context;
+    /* code review CM-20 (0.13.11): a boon that needs the Strike to damage an enemy (Rallying Charge) gets nothing from a Strike at an
+       ally or a creature on the user's own side */
+    const tgt = ctx.target?.actor ? await fromUuid(ctx.target.actor).catch(() => null) : null;
+    const slug = pendingOf(user)?.slug;
+    const notEnemy =
+      !!tgt && HIT_BOONS[slug]?.needs === "damage" && (tgt.uuid === user?.uuid || !!user?.isAllyOf?.(tgt) || (!!tgt.alliance && tgt.alliance === user?.alliance));
     ev = {
       kind: "attack",
-      outcome: lost && ["success", "criticalSuccess"].includes(ctx.outcome) ? "failure" : ctx.outcome,
+      outcome: (lost || notEnemy) && ["success", "criticalSuccess"].includes(ctx.outcome) ? "failure" : ctx.outcome,
       reroll: !!ctx.isReroll,
       card: message.id,
       target: ctx.target?.token ?? null,
@@ -219,4 +225,13 @@ export function renderHitBoon(message, html) {
   const content = html.querySelector(".message-content");
   if (content) content.after(box);
   else html.append(box);
+}
+
+/** Code review CM-19 (0.13.11): a boon whose Strike never came (posted by mistake, or the user couldn't reach anyone) ends with its
+    user's turn, so a later, unrelated Strike doesn't give it. A hit still waiting for its damage is left (the damage may follow). */
+export async function hitBoonTurnEnd(combatant) {
+  const actor = combatant?.actor;
+  const p = pendingOf(actor);
+  if (!isActiveGM() || !p || !["wait", "missed"].includes(p.stage)) return;
+  await setPending(actor, null);
 }

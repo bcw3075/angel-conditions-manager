@@ -29,9 +29,10 @@ import { maneuverKind } from "./maneuverlogic.mjs";
 import { maneuverHooks, maneuverCardKind, handleManeuver, renderManeuver, grip, turnEdge, holdersOf } from "./maneuvers.mjs";
 import { dcHooks, renderDcs, dcsOf, setDC, rollReduce, handleReduce, recordOf } from "./dcs.mjs";
 import { renderSpellSaves, renderAreaSave } from "./spellsaves.mjs";
+import { spellDamageHooks, stampDamageTargets, renderSpellDamage, handleSpellDamage, spellDamageKind } from "./spelldamage.mjs";
 import { mirrorHooks, renderMirror, resolveMirror, mirrorOf, wrapMirrorDamage } from "./mirror.mjs";
 import { oneStrikeKind, handleOneStrike, renderOneStrike } from "./onestrike.mjs";
-import { hitBoonKind, handleHitBoon, renderHitBoon } from "./hitboons.mjs";
+import { hitBoonKind, handleHitBoon, renderHitBoon, hitBoonTurnEnd } from "./hitboons.mjs";
 import { bardCardKind, onBardCard, bardGapHooks, renderBardGap } from "./bardgaps.mjs";
 import { reliefCardKind, handleRelief, reliefHooks, renderRelief, pick as reliefPick } from "./relief.mjs";
 import { championCardKind, handleChampion, renderChampion, championAfterDamage, championOn } from "./champion.mjs";
@@ -276,6 +277,18 @@ Hooks.once("init", () => {
     type: Boolean,
     default: true,
   });
+  game.settings.register(ID, "spellDamage", {
+    name: "Apply spell damage and healing for every caster",
+    hint: "When a spell the party or the GM cast rolls its damage or healing, it is applied to each of its targets by that target's own result: a basic save's degree (waiting for each save to be rolled), a spell attack's hit or critical hit (doubled even when the damage was rolled from the cast card), healing to the living and harm to undead by the spell's nature. An area's creatures are found from the placed area and get PF2e Toolbelt's save rows without picking targets by hand. Toolbelt's own buttons stand down for every target applied, so nothing is applied twice. The damage card says who got what, with the GM's Undo. The Encounter Runner's monsters stay the Runner's.",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true,
+  });
+  spellDamageHooks();
+  Hooks.on("pf2e.endTurn", combatant => {
+    if (isActiveGM()) later(() => hitBoonTurnEnd(combatant), "hit boon turn end"); /* code review CM-19 (0.13.11) */
+  });
   sourceHooks();
   counterHooks();
   helpHooks();
@@ -296,6 +309,7 @@ Hooks.once("init", () => {
 
 Hooks.on("preCreateChatMessage", (message, data, options, userId) => {
   stampTargets(message, data, userId);
+  stampDamageTargets(message, data, userId); /* 0.13.11: a spell's damage card keeps the roller's targets */
   stampDealt(message, data); /* 0.12.0: a damage-taken card gets what its blow dealt, on the page that applied it */
   stampUse(message, data, userId); /* 0.13.0: a feat, action or consumable card keeps who it was aimed at */
   /* a Treat Wounds, Treat Poison or Treat Disease check names no patient: keep the roller's targets (0.3.0) */
@@ -395,6 +409,7 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
   renderHitBoon(message, html);
   renderSpellSaves(message, html);
   renderAreaSave(message, html); /* 0.13.9: a damage line says the save behind it */
+  renderSpellDamage(message, html); /* 0.13.11: who a spell's damage was applied to */
   renderChampion(message, html);
   renderMirror(message, html);
   renderBardGap(message, html);
@@ -724,6 +739,12 @@ Hooks.once("ready", () => {
     },
     undoHelp: async id => undoById(id, "help"),
     undoTrigger: async id => undoById(id, "trigger"),
+    /* 0.13.11: a spell's damage card applied to its targets by their results (spell-damage.md) */
+    handleSpellDamage: async id => {
+      const m = game.messages.get(id);
+      return m && isActiveGM() && spellDamageKind(m) ? later(() => handleSpellDamage(m)) : null;
+    },
+    undoSpellDamage: async id => undoById(id, "spellDamage"),
   };
   /* Code review CMS-5 (0.13.6): the API is two parts. At the top, what other modules and macros may rely on (the Encounter Builder
      uses HANDLED, stunReductionOf, dcsOf, handOvers, retch, holdersOf and grip); kept stable. Under `api.test`, every entry, the

@@ -26,6 +26,8 @@ Basic actions' results and fascinated: Grapple, Trip, Shove, Disarm, Feint and E
 - **Cards** (as after-effects): the result line goes under the action's own card, every page; hidden creatures' lines are the GM's only. What ends on a turn, a move or a hostile action gets its own small card. Every card that changed something has the GM's Undo (only a GM's click counts); a non-active GM's click is asked of the active GM's page through the card. A hero point's reroll puts back what the first card did, then counts its own result (as after-effects, 0.6.1).
 - **Fascination's check on cards that can be hostile only** (0.13.6, code review CM-11): a card with no check, damage or save context is not looked at (it could never be a hostile act).
 
+- **Who a damage-taken card's blow came from** (0.13.11, code review CM-18): `hostileAct` takes the card's `origin.actor` as who did it when PF2e names one (applied from a card); fascination and Smite both read it.
+
 ## How it works
 - **Which creatures it looks through** (0.13.5, code review CM-10, kept on purpose): grips, Feint's off-guard and fascinated are found among every started fight's combatants and the viewed scene's tokens, not shared.mjs's `actorsAround`: they are about who is in the fight or on the scene, and the fascination check runs on every chat card.
 - Pure logic in `maneuverlogic.mjs` (`maneuverKind`, `maneuverResult`, `endsOn`, `turnEdgeEnds`, `fascinationEnds`, `hostileCheck`, `maneuverWords`), the unit tests run it.

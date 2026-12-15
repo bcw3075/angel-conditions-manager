@@ -43,6 +43,18 @@ export const OUTSIDE = Object.freeze([
     what: "PF2e's condition manager",
   },
   {
+    kind: "api",
+    id: "CONFIG.Actor.documentClass.prototype.getContextualClone",
+    feature: "spell-damage",
+    what: "PF2e's contextual clone of a creature (damage applied as PF2e's own buttons do)",
+  },
+  {
+    kind: "api",
+    id: "foundry.documents.RegionDocument.prototype.testPoint",
+    feature: "spell-damage",
+    what: "Foundry's test of a point inside a region (an area's creatures)",
+  },
+  {
     kind: "source",
     id: "finePowder",
     path: "CONFIG.Actor.documentClass.prototype.applyDamage",

@@ -14,6 +14,7 @@ import {
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { OUTSIDE, outsideWords } from "../../scripts/outsidelogic.mjs";
+import * as SD from "../../scripts/spelldamagelogic.mjs";
 import * as COMMON from "../../scripts/commonlogic.mjs";
 import { degreeTexts, durationOf, spellDuration, readResult, readResults, spellSaveWords } from "../../scripts/spellsavelogic.mjs";
 import { ONE_STRIKE, strikeStep, weaponOf, oneStrikeAction, oneStrikeWords } from "../../scripts/onestrikelogic.mjs";
@@ -2773,6 +2774,87 @@ t("0.13.7: Mirror Image's chance, outcomes, words and damage marks", () => {
   assert.equal(MI.mirrorDamage({ ...mark, why: "crit" }, { item: "Actor.a.Item.w", at: 5000 }), null);
   assert.equal(MI.mirrorDamage({ ...mark, why: "you" }, { item: "Actor.a.Item.w", at: 5000 }), null);
   assert.ok(ACTOR_KEYS.includes("lastMirror"));
+});
+
+t("0.13.11: spell damage for every caster (sd-1): degrees, multipliers, healing and undead, the plan, the words, squares", () => {
+  assert.equal(SD.degreeOf("criticalSuccess"), 3);
+  assert.equal(SD.degreeOf("failure"), 1);
+  assert.equal(SD.degreeOf("critical-failure"), 0);
+  assert.equal(SD.degreeOf(2), 2);
+  assert.equal(SD.degreeOf("maybe"), null);
+  assert.deepEqual([0, 1, 2, 3].map(SD.basicMultiplier), [2, 1, 0.5, 0]);
+  assert.equal(SD.attackMultiplier(3), 2);
+  assert.equal(SD.attackMultiplier(3, true), 1);
+  assert.equal(SD.attackMultiplier(2), 1);
+  assert.equal(SD.attackMultiplier(2, true), 0.5);
+  assert.equal(SD.attackMultiplier(1), 0);
+  assert.equal(SD.attackMultiplier(null), null);
+  /* Heal: the living healed, undead harmed (with its save), a construct untouched; Harm: undead healed; Soothe heals anyone */
+  const heal = { healing: true, types: ["vitality"] },
+    harm = { healing: false, types: ["void"] },
+    soothe = { healing: true, types: ["untyped"] };
+  assert.equal(SD.meets(heal, { mode: "living" }), "heal");
+  assert.equal(SD.meets(heal, { mode: "undead", undeadHealing: true }), "harm");
+  assert.equal(SD.meets(heal, { mode: "construct" }), "none");
+  assert.equal(SD.meets(harm, { mode: "living" }), "harm");
+  assert.equal(SD.meets(harm, { mode: "undead", undeadHealing: true }), "heal");
+  assert.equal(SD.meets(soothe, { mode: "construct" }), "heal");
+  assert.equal(SD.meets({ healing: false, types: ["fire"] }, { undeadHealing: true }), "harm");
+  assert.equal(SD.meets({ healing: true, types: ["void"] }, { mode: "living" }), "harm"); /* review 3 */
+  assert.equal(SD.meets({ healing: true, types: ["void"] }, { mode: "undead", undeadHealing: true }), "heal");
+  assert.deepEqual(SD.damageWords([{ name: "W", state: "gm", why: "x" }], { gm: false }), []); /* review 12 */
+  /* the plan */
+  assert.deepEqual(SD.planTarget({ meets: "harm", basic: true, save: null }), { state: "wait", why: "waiting on its save" });
+  assert.deepEqual(SD.planTarget({ meets: "harm", basic: true, save: 2 }), { state: "apply", multiplier: 0.5, why: "success, half damage" });
+  assert.deepEqual(SD.planTarget({ meets: "harm", basic: true, save: 0 }), {
+    state: "apply",
+    multiplier: 2,
+    why: "critical failure, double damage",
+  });
+  assert.equal(SD.planTarget({ meets: "harm", basic: true, save: 3 }).state, "none");
+  assert.equal(SD.planTarget({ meets: "harm", basic: true, save: 1, done: "cm" }).state, "skip");
+  assert.equal(SD.planTarget({ meets: "harm", basic: true, save: 1, done: "hand" }).state, "hand");
+  assert.deepEqual(SD.planTarget({ meets: "heal", basic: true, save: null }), { state: "apply", multiplier: -1, why: "healed" });
+  assert.equal(SD.planTarget({ meets: "none" }).state, "none");
+  assert.equal(SD.planTarget({ meets: "harm", otherSave: true }).state, "gm");
+  assert.deepEqual(SD.planTarget({ meets: "harm", attack: true, attackDegree: 3 }), {
+    state: "apply",
+    multiplier: 2,
+    why: "critical hit, double damage",
+  });
+  assert.equal(SD.planTarget({ meets: "harm", attack: true, attackDegree: 3, rolledCrit: true }).multiplier, 1);
+  assert.equal(SD.planTarget({ meets: "harm", attack: true, attackDegree: 2, rolledCrit: true }).multiplier, 0.5);
+  assert.equal(SD.planTarget({ meets: "harm", attack: true, attackDegree: 1 }).state, "none");
+  assert.equal(SD.planTarget({ meets: "harm", attack: true, attackDegree: null }).state, "gm");
+  assert.deepEqual(SD.planTarget({ meets: "harm" }), { state: "apply", multiplier: 1, why: "full damage" });
+  /* the words: players never see hidden rows or the GM's */
+  const rows = [
+    { name: "Goblin", state: "applied", why: "success, half damage" },
+    { name: "Hidden One", state: "applied", why: "failure, full damage", hidden: true },
+    { name: "Orc", state: "wait", why: "waiting on its save" },
+    { name: "Wight", state: "gm", why: "no attack roll at it was found: left to you" },
+    { name: "Cleric", state: "applied", why: "healed", healed: true },
+  ];
+  assert.deepEqual(SD.damageWords(rows), [
+    "Spell damage: Goblin: success, half damage, applied; Hidden One: failure, full damage, applied; Orc: waiting on its save; Wight: no attack roll at it was found: left to you; Cleric: healed.",
+  ]);
+  assert.deepEqual(SD.damageWords(rows, { gm: false }), [
+    "Spell damage: Goblin: success, half damage, applied; Orc: waiting on its save; Cleric: healed.",
+  ]);
+  assert.match(SD.damageWords(rows, { undone: true })[0], /^Spell damage: undone by the GM/);
+  assert.deepEqual(SD.damageWords([]), []);
+  /* squares: a large creature covers four, a small one shares one */
+  assert.deepEqual(SD.squareCentres(0, 0, 2, 2, 100), [
+    { x: 50, y: 50 },
+    { x: 50, y: 150 },
+    { x: 150, y: 50 },
+    { x: 150, y: 150 },
+  ]);
+  assert.deepEqual(SD.squareCentres(100, 100, 0.5, 0.5, 100), [{ x: 125, y: 125 }]);
+  assert.equal(SD.casterCounts("burst"), true);
+  assert.equal(SD.casterCounts("emanation"), false);
+  assert.equal(SD.casterCounts("cone"), false);
+  assert.ok(OUTSIDE.some(e => e.feature === "spell-damage"));
 });
 
 n += await (

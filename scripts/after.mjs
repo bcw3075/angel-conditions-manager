@@ -78,15 +78,21 @@ async function battleMedicineFor(message, roller, patients) {
     [...(m.flags?.[ID]?.targets ?? []), ...(m.flags?.["pf2e-toolbelt"]?.targetHelper?.targets ?? []), m.flags?.pf2e?.context?.target?.token]
       .filter(Boolean)
       .some(u => want.has(u));
+  const checked = new Set(); /* code review CM-22 (0.13.11): who rolled a Medicine check after the card, named or not */
   for (let i = end - 1; i >= Math.max(0, end - 30); i--) {
     const m = all[i];
     if (ageOf(m) > 120000) break;
-    if (afterKind(m) === "medicine" && named(m)) return null; /* that card's check was already rolled */
+    if (afterKind(m) === "medicine") {
+      if (named(m)) return null; /* that card's check was already rolled */
+      if (m.actor?.uuid) checked.add(m.actor.uuid);
+      continue;
+    }
     const ro = m.flags?.pf2e?.origin?.rollOptions ?? [];
     if (!["feat", "action"].includes(m.flags?.pf2e?.origin?.type) || !ro.includes("origin:item:slug:battle-medicine")) continue;
     if (!named(m)) continue;
     const healer = m.actor ?? (m.flags.pf2e.origin.actor ? await fromUuid(m.flags.pf2e.origin.actor).catch(() => null) : null);
     if (!healer || healer === roller || healer.uuid === roller?.uuid) return null;
+    if (checked.has(healer.uuid)) return null; /* CM-22: the healer rolled its own check (with nobody targeted) after its card */
     return { healer, token: m.token ?? tokenOf(m, healer) };
   }
   return null;

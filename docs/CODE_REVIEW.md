@@ -225,7 +225,7 @@ Rhea asked for a review of the night's releases, and added: "Make sure Fable isn
 
 ### CM-18 (Medium): Smite misses hostile acts that have no attack roll or save card
 
-- **Status:** open. Read in the code; not seen live.
+- **Status:** fixed in 0.13.11 (`hostileAct` takes a damage-taken card's `origin.actor` as who did it; the own-turn guard stays for a card with no origin). Live check in the 0.13.11 record.
 - **Where:** `hostileAct` in `scripts/maneuvers.mjs` (about lines 588 to 609); `smiteHostile` in `scripts/smite.mjs`.
 - **What is wrong:** 0.13.10's goal was that a Runner-run enemy's hostile act keeps the champion's Smite going. It now does for a Strike (the case from the 2026-12-12 game). But `hostileAct` only names who acted for an attack roll, a hostile skill check, or a saving throw whose origin is the enemy. For a damage-taken card it answers `by: null` ("the card names no source"), and a spell's cast card is not read at all. `smiteHostile` stops when `by` is empty. So a marked enemy that hurts the champion's side with something that always hits (Force Barrage), or with area damage whose saves were not posted as save cards naming the enemy, takes a hostile action by the rules (AoN, Smite: https://2e.aonprd.com/Feats.aspx?ID=5901) and Smite still ends at its turn end.
 - **Why it matters:** the same complaint as Saturday ("Smite ended while the boss was still attacking"), for a caster boss.
@@ -234,7 +234,7 @@ Rhea asked for a review of the night's releases, and added: "Make sure Fable isn
 
 ### CM-19 (Low): a boon that never got its Strike stays armed
 
-- **Status:** open. Read in the code; not run.
+- **Status:** fixed in 0.13.11 (`hitBoonTurnEnd`: a boon still waiting for its Strike, or whose Strike missed, is cleared at its user's turn end).
 - **Where:** `handleHitBoon` and `boonInTime` in `scripts/hitboons.mjs` and `scripts/hitboonlogic.mjs` (`BOON_WINDOW`).
 - **What is wrong:** the feat's card writes a wait on the user, and only two things clear it: the user's next Strike, or 5 minutes of real time. Nothing clears it when the user's turn ends. If the marshal posts Rallying Charge, Strides and can't reach anyone (or the card was posted by mistake), the wait is still there next round: an ordinary Strike, or a Reactive Strike on someone else's turn, then gives every ally the temporary HP.
 - **Suggested fix:** clear a wait still at stage "wait" when the user's turn ends (the module already listens to `pf2e.endTurn`), or keep the round and turn in the wait and ignore a Strike from a later turn.
@@ -242,7 +242,7 @@ Rhea asked for a review of the night's releases, and added: "Make sure Fable isn
 
 ### CM-20 (Low): "damages an enemy" is not checked
 
-- **Status:** open.
+- **Status:** fixed in 0.13.11 (`handleHitBoon`: for a boon that needs damage to an enemy, a Strike whose target is the user, an ally or its own side counts as no hit).
 - **Where:** `HIT_BOONS` in `scripts/hitboonlogic.mjs`, `handleHitBoon` in `scripts/hitboons.mjs`.
 - **What is wrong:** Rallying Charge says "If your Strike hits and damages an enemy" (AoN: https://2e.aonprd.com/Feats.aspx?ID=6357). The code checks the hit and the damage but not that the target is an enemy, so a Strike at an ally, a neutral creature or an object's token gives the boon too. Rare, and the GM has Undo.
 - **Suggested fix:** when the Strike's target is known, require `isAllyOf` to be false for it.
@@ -250,14 +250,14 @@ Rhea asked for a review of the night's releases, and added: "Make sure Fable isn
 
 ### CM-21 (Low): the fixes depend on how the cards were posted
 
-- **Status:** open, to check in the world where it happened.
+- **Status:** open. Part (a) and (b) need Saturday's cards in the friend's world, which runs only during its game; carried to the next game review. Nothing to change in code until then.
 - **What:** (a) Hit boons start from the feat's own card in chat. A player who just Strides and Strikes without posting Rallying Charge gets nothing, as before. The change record does not say whether the marshal's feat card was in Saturday's chat, so it is not proved that 0.13.10 would have fired that day (`docs/unverified.md` u-27 says the same more softly). (b) The wrong-sheet Battle Medicine rule finds the healer only when the Battle Medicine card names the patient (`named` in `battleMedicineFor`, `scripts/after.mjs`: this module's kept targets, Toolbelt's targets, or a context target). A card posted with nobody targeted is not found, and the check still counts as Treat Wounds for the roller.
 - **Suggested step:** read Saturday's cards for (a) a Rallying Charge card before the GM put the effect on by hand at 1:36 PM and (b) targets on the Battle Medicine card at 2:01 PM. If (a) is missing, decide whether a Strike by a creature that has the feat should ask the GM.
 - **Note:** since Encounter Builder 0.65.0 the Runner rolls Battle Medicine itself for a creature it plays (its own check, its own immunity effect, cards stamped handled), so (b) now matters only for a healer played by hand. No double immunity was found between the two modules: this module leaves the Runner's stamped check alone.
 
 ### CM-22 (Low): a real Treat Wounds can be taken for someone else's Battle Medicine
 
-- **Status:** open. Read in the code; not run.
+- **Status:** fixed in 0.13.11 (`battleMedicineFor` stops at a Medicine check rolled by the card's own healer after the card, named or not).
 - **Where:** `handleAfter` and `battleMedicineFor` in `scripts/after.mjs`.
 - **What is wrong:** a Medicine check is handed to another creature's Battle Medicine when that creature's card, in the last 2 minutes, named the same patient and no check naming the patient followed it. If the first healer's own check was rolled with nobody targeted (so it named no patient), the scan walks past it. A second person who then rolls Treat Wounds or their own Battle Medicine on that patient within 2 minutes (the roller has no Battle Medicine feat, or is the patient) has it counted as the first healer's, and their own immunity is not put on. The card says so and the GM can Undo.
 - **Suggested fix:** stop the scan at any Medicine check by the card's healer after the card, named or not.

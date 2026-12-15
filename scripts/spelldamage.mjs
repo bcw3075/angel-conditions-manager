@@ -1,0 +1,486 @@
+/* Spell damage and healing for every caster (0.13.11; the 2026-12-12 game review's item 8, Rhea 2026-12-14: "Whatever makes them work
+   more reliable"). One damage system: when a spell the party or the GM cast rolls its damage (or healing), this module applies it to each
+   of the spell's targets by that target's own result, on the active GM's page:
+   - the targets: PF2e Toolbelt's targets on the damage card, else the roller's targets, else the creatures inside the spell's area (its
+     PF2e area region, placed from the cast card), else the cast card's targets; an area's creatures are written on the card as Toolbelt's
+     targets too, so every player gets a save row without picking anyone by hand;
+   - a basic save: each target's own save (Toolbelt's row on this card or the cast card, or PF2e's own save card), waited for when it
+     isn't rolled yet; a spell attack: each target's own attack roll, so a critical hit is doubled even when the damage was rolled from the
+     cast card; healing and vitality/void by each creature's nature (Heal harms undead with its save, Harm heals them);
+   - each application is PF2e's own (resistances, weaknesses, its damage-taken card, its revert), Toolbelt's row for that target is marked
+     applied (its buttons stand down: nothing applies twice), and the card's line says who got what, with the GM's Undo.
+   The Encounter Runner's cards and monsters stay the Runner's (cm-1). */
+import { ID, nameHidden } from "./effect.mjs";
+import { askUndo, button, damageCardAfter, isActiveGM, later, undoFor, undoOnce } from "./shared.mjs";
+import { ownedElsewhere } from "./buffs.mjs";
+import { degreeOf, planTarget, damageWords, meets, squareCentres, casterCounts } from "./spelldamagelogic.mjs";
+
+const TB = "pf2e-toolbelt",
+  EB = "lythara-encounter-builder";
+const WINDOW = 3 * 60 * 1000; /* with no cast card found: the cards of a cast are this close to its damage */
+const LONG = 30 * 60 * 1000; /* review 4: a cast, its saves and its damage belong together this long at most (a slow table) */
+
+export const spellDamageOn = () => {
+  try {
+    return !!game.settings.get(ID, "spellDamage");
+  } catch {
+    return false;
+  }
+};
+const toolbeltOn = () => !!game.modules.get(TB)?.active;
+const runnerPlays = token => {
+  if (!game.modules.get(EB)?.active) return false;
+  try {
+    return (token?.document ?? token)?.flags?.[EB]?.run === true;
+  } catch {
+    return false;
+  }
+};
+const docOf = uuid => {
+  try {
+    return uuid ? fromUuidSync(uuid) : null;
+  } catch {
+    return null;
+  }
+};
+const casterToken = message => {
+  const s = message?.speaker ?? {};
+  const scene = game.scenes.get(s.scene) ?? canvas?.scene;
+  return (s.token && scene?.tokens?.get(s.token)) || message?.actor?.getActiveTokens?.(false, true)?.[0] || null;
+};
+const isDamageRoll = r => r?.constructor?.name === "DamageRoll";
+
+/** A spell's damage-roll card this feature answers: a real spell's damage or healing roll from the party or the GM. */
+export function spellDamageKind(message) {
+  if (!spellDamageOn() || !message) return false;
+  const pf2e = message.flags?.pf2e;
+  if (pf2e?.context?.type !== "damage-roll" || pf2e?.origin?.type !== "spell") return false;
+  if (!isDamageRoll(message.rolls?.[0])) return false;
+  if (message.flags?.[ID]?.degreeDamage) return false; /* the spell saves feature's own degree damage card, already applied */
+  if (pf2e.context.isReroll) return false;
+  if (ownedElsewhere(message) || runnerPlays(casterToken(message))) return false; /* cm-1: the Runner's */
+  return true;
+}
+
+/** The roller's targets, kept on a spell's damage card as it is made (the page that rolls it). */
+export function stampDamageTargets(message, data, userId) {
+  if (userId !== game.user.id) return;
+  const pf2e = data?.flags?.pf2e;
+  if (pf2e?.context?.type !== "damage-roll" || pf2e?.origin?.type !== "spell") return;
+  const targets = [...(game.user.targets ?? [])].map(t => t.document?.uuid).filter(Boolean);
+  if (targets.length) message.updateSource({ [`flags.${ID}.targets`]: targets });
+}
+
+/* ---------- this cast: its card and the cards that belong to it ---------- */
+
+/** The cards of this cast: its cast card (the newest of that spell before the damage card), and the span of the chat that belongs to it,
+    from the cast card to the next cast of the same spell (review 1: a second cast of Electric Arc never lends the first its saves). With
+    no cast card found (deleted, or older than LONG), the span starts WINDOW before the damage card. */
+function spanOf(message) {
+  const origin = message.flags?.pf2e?.origin?.uuid;
+  const all = game.messages.contents;
+  const at = all.indexOf(message);
+  let cast = null,
+    from = at;
+  for (let i = at - 1; i >= 0 && i > at - 400; i--) {
+    const m = all[i];
+    if (message.timestamp - m.timestamp > LONG) break;
+    if (m.flags?.pf2e?.origin?.uuid === origin && m.flags?.pf2e?.casting) {
+      cast = m;
+      from = i;
+      break;
+    }
+    if (message.timestamp - m.timestamp <= WINDOW) from = i;
+  }
+  let to = all.length;
+  for (let i = at + 1; i < all.length; i++)
+    if (all[i].flags?.pf2e?.origin?.uuid === origin && all[i].flags?.pf2e?.casting) {
+      to = i;
+      break;
+    }
+  return { all, at, cast, from, to, origin };
+}
+
+/* ---------- where the targets come from ---------- */
+
+/** This cast's area: the PF2e effect-area region placed from its cast card (review 5: never another cast's). */
+function areaOf(message, span) {
+  if (!span.cast) return null;
+  const scene = game.scenes.get(message.speaker?.scene) ?? canvas?.scene;
+  return (scene?.regions ?? []).find(r => r.flags?.pf2e?.messageId === span.cast.id && r.flags?.pf2e?.origin?.uuid === span.origin) ?? null;
+}
+
+/** The creatures inside an area: any square of the creature's space inside it, creatures only, the caster by the area's kind. */
+function tokensIn(region, message) {
+  const scene = region.parent;
+  const size = scene?.grid?.size ?? 100;
+  const shape = region.flags?.pf2e?.areaShape ?? null;
+  const caster = casterToken(message);
+  const out = [];
+  for (const t of scene?.tokens ?? []) {
+    const a = t.actor;
+    if (!a || !a.isOfType?.("creature")) continue;
+    if (caster && t.id === caster.id && !casterCounts(shape)) continue;
+    const pts = squareCentres(t.x, t.y, t.width, t.height, size);
+    if (pts.some(p => region.testPoint({ x: p.x, y: p.y, elevation: t.elevation ?? 0 }))) out.push(t);
+  }
+  return out;
+}
+
+/** The damage card's targets, as token documents, and where they came from. An area spell whose area was placed takes the creatures in
+    it (review 6: a target left over from an earlier turn is not the Fireball's), narrowed to the card's Toolbelt targets inside it when
+    someone picked (Toolbelt's template helper). */
+function targetsOf(message, span, spell) {
+  const fromList = list => [...new Set(list)].map(docOf).filter(t => t?.actor);
+  const tb = fromList(message.flags?.[TB]?.targetHelper?.targets ?? []);
+  const area = spell?.system?.area ? areaOf(message, span) : null;
+  if (area) {
+    const inside = tokensIn(area, message);
+    const ids = new Set(inside.map(t => t.id));
+    const picked = tb.filter(t => ids.has(t.id));
+    return picked.length ? { tokens: picked, from: "toolbelt", area } : { tokens: inside, from: "area", area };
+  }
+  if (tb.length) return { tokens: tb, from: "toolbelt" };
+  const kept = fromList(message.flags?.[ID]?.targets ?? []);
+  if (kept.length) return { tokens: kept, from: "roller" };
+  const one = message.flags?.pf2e?.context?.target?.token;
+  if (one) return { tokens: fromList([one]), from: "roller" };
+  const cast = span.cast;
+  const castTargets = [...(cast?.flags?.[ID]?.targets ?? []), ...(cast?.flags?.[TB]?.targetHelper?.targets ?? [])];
+  if (castTargets.length) return { tokens: fromList(castTargets), from: "cast" };
+  return { tokens: [], from: null };
+}
+
+/* ---------- each target's result ---------- */
+
+const rowOn = (m, token) => {
+  for (const v of Object.values(m?.flags?.[TB]?.targetHelper?.saveVariants ?? {})) {
+    const d = degreeOf(v?.saves?.[token.id]?.success);
+    if (d != null) return { degree: d, card: m.id };
+  }
+  return null;
+};
+
+/** The target's save against this cast: Toolbelt's row on this damage card, else the newest in this cast's span (a Toolbelt row on the
+    cast card or another card of it, or PF2e's own save card for that creature). { degree, card, reroll } or null. */
+function saveOf(message, token, span) {
+  const here = rowOn(message, token);
+  if (here) return here;
+  for (let i = span.to - 1; i >= span.from; i--) {
+    const m = span.all[i];
+    if (m === message || m.flags?.pf2e?.origin?.uuid !== span.origin) continue;
+    const r = rowOn(m, token);
+    if (r) return r;
+    const ctx = m.flags?.pf2e?.context;
+    if (ctx?.type !== "saving-throw") continue;
+    const same = m.speaker?.token === token.id || (!!m.actor && m.actor.uuid === token.actor?.uuid);
+    const d = degreeOf(ctx.outcome);
+    if (same && d != null) return { degree: d, card: m.id, reroll: !!ctx.isReroll };
+  }
+  return null;
+}
+
+/** The caster's attack roll at this target in this cast, the newest before the damage: its degree, -1 when a targeting flat check this
+    module rolled for it failed, or null. */
+function attackOf(message, token, span) {
+  const ctx = message.flags?.pf2e?.context;
+  for (let i = span.at - 1; i >= span.from; i--) {
+    const m = span.all[i];
+    const c = m.flags?.pf2e?.context;
+    if (!/attack-roll$/.test(c?.type ?? "")) continue;
+    if (m.flags?.pf2e?.origin?.uuid !== span.origin || c.target?.token !== token.uuid) continue;
+    if ((m.flags?.[ID]?.flat?.blocked ?? []).includes(token.uuid) || m.flags?.[ID]?.flat?.lost) return -1;
+    return degreeOf(c.outcome);
+  }
+  /* the damage rolled from the attack card itself names its target and outcome */
+  if (ctx?.target?.token === token.uuid) return degreeOf(ctx.outcome);
+  return null;
+}
+
+/** Whether this creature already took this cast's damage from an earlier damage card of it (review 8: a second roll by mistake). */
+function takenBefore(token, span) {
+  for (let i = span.at - 1; i >= span.from; i--) {
+    const r = span.all[i].flags?.[ID]?.spellDamage;
+    if (!r || r.undone || span.all[i].flags?.pf2e?.origin?.uuid !== span.origin) continue;
+    if (r.rows?.[token.id]?.state === "applied") return true;
+  }
+  return false;
+}
+
+/** A hidden creature caught by an area gets no Toolbelt row (review 7: the row would show it to the players), so its basic save is
+    rolled here, for the GMs only, as PF2e's own save card (which the spell saves feature reads as well). */
+async function rollHiddenSave(token, spell, message) {
+  const save = spell.system?.defense?.save;
+  const stat = token.actor?.saves?.[save?.statistic];
+  const dc =
+    Number(Object.values(message.flags?.[TB]?.targetHelper?.saveVariants ?? {})[0]?.dc) ||
+    Number(spell.spellcasting?.statistic?.dc?.value) ||
+    null;
+  if (!stat || !dc) return false;
+  await stat.roll({ dc: { value: dc }, item: spell, origin: message.actor ?? undefined, skipDialog: true, rollMode: "gmroll" });
+  return true;
+}
+
+/* ---------- applying ---------- */
+
+/** PF2e's own application of a damage card's roll to one creature (as its applyDamageFromMessage does for a selected token), with a
+    multiplier: 2 double, 1 full, 0.5 half, -1 healing. Returns the damage-taken card. */
+async function applyTo(message, token, multiplier, outcome = null) {
+  const roll = message.rolls[0];
+  const ctx = message.flags?.pf2e?.context ?? {};
+  const damage = multiplier < 0 ? multiplier * roll.total : roll.alter(multiplier, 0);
+  const options = [...(ctx.options ?? [])];
+  const originOpts = options.filter(o => o.startsWith("self:")).map(o => o.replace(/^self\b/, "origin"));
+  const actor = token.actor;
+  if (actor.alliance && message.actor) options.push(`origin:${actor.alliance === message.actor.alliance ? "ally" : "enemy"}`);
+  if (!options.some(o => o.startsWith("target"))) options.push(...actor.getSelfRollOptions("target"));
+  const clone = actor.getContextualClone?.(originOpts, []) ?? actor;
+  const rollOptions = new Set([
+    ...options.filter(o => !/^(?:self|target)(?::|$)/.test(o)),
+    ...originOpts,
+    ...(clone.getSelfRollOptions?.() ?? []),
+  ]);
+  const before = new Set(game.messages.keys());
+  await clone.applyDamage({
+    damage,
+    token,
+    item: message.item ?? null,
+    skipIWR: multiplier <= 0,
+    rollOptions,
+    shieldBlockRequest: false,
+    outcome, /* review 9: this target's own attack result, not the card's */
+  });
+  return damageCardAfter(before, actor);
+}
+
+const OUTCOME = ["criticalFailure", "failure", "success", "criticalSuccess"];
+
+/** One damage card: apply to every target whose result is known, wait for the rest. Run in the queue, on the active GM's page. */
+export async function handleSpellDamage(message) {
+  if (!isActiveGM() || !spellDamageKind(message)) return null;
+  message = game.messages.get(message.id) ?? message;
+  const rec = message.flags?.[ID]?.spellDamage ?? {};
+  if (rec.undone || rec.undoing) return rec;
+  const spell = message.item;
+  if (spell?.type !== "spell") return null;
+  const roll = message.rolls[0];
+  const span = spanOf(message);
+  const { tokens, from, area } = targetsOf(message, span, spell);
+  if (!tokens.length) return null;
+  const save = spell.system?.defense?.save ?? null;
+  const attack = (spell.system?.traits?.value ?? []).includes("attack") || spell.system?.defense?.passive?.statistic === "ac";
+  const ctx = message.flags?.pf2e?.context ?? {};
+  const rolledCrit = ctx.outcome === "criticalSuccess" || roll.options?.degreeOfSuccess === 3;
+  const rollFacts = {
+    healing: !!roll.kinds?.has?.("healing"),
+    types: [...new Set((roll.instances ?? []).map(i => i.type).filter(Boolean))],
+  };
+  /* the flat checks (flat.mjs): a spell lost to its caster's flat check does nothing; a target its targeting check failed against is
+     untouched by it */
+  const castFlat = span.cast?.flags?.[ID]?.flat ?? null;
+  if (castFlat?.lost) return null;
+  const blocked = new Set(castFlat?.blocked ?? []);
+  const applied = message.flags?.[TB]?.targetHelper?.applied ?? {};
+  const tbCard = toolbeltOn() && !!message.flags?.[TB]?.targetHelper;
+  const rows = { ...(rec.rows ?? {}) };
+  const tail = {}; /* Toolbelt changes written with the record at the end */
+  const write = async (id, row, more = {}) => {
+    rows[id] = row;
+    await message.update({ ...more, [`flags.${ID}.spellDamage.rows.${id}`]: row }); /* review 11: each target kept as it is done */
+  };
+  for (const t of tokens) {
+    const actor = t.actor;
+    const old = rows[t.id];
+    const hidden = !!t.hidden || nameHidden(t);
+    const base = { name: t.name, token: t.id, actor: actor.uuid, hidden };
+    const nature = meets(rollFacts, { undeadHealing: !!actor.attributes?.hp?.negativeHealing, mode: actor.modeOfBeing ?? null });
+    const needsSave = nature === "harm" && !!save?.basic;
+    let saveRes = needsSave ? saveOf(message, t, span) : null;
+    /* a hero point's reroll of the save after this module applied: the first application is taken back, then the new result applied
+       (review 15: the same Toolbelt row rewritten, or PF2e's reroll card) */
+    let redo = false;
+    if (
+      old &&
+      (old.state === "applied" || old.state === "none") &&
+      old.degree != null &&
+      saveRes &&
+      saveRes.degree !== old.degree &&
+      (saveRes.card === old.saveCard || saveRes.reroll)
+    ) {
+      await undoRow(message, old);
+      if (applied?.[t.id]) tail[`flags.${TB}.targetHelper.applied.${t.id}`] = new foundry.data.operators.ForcedDeletion();
+      delete rows[t.id];
+      redo = true;
+    }
+    const now = rows[t.id];
+    if (now && (now.state === "applied" || now.state === "none" || now.state === "hand")) continue;
+    if (blocked.has(t.uuid)) {
+      await write(t.id, { ...base, state: "none", why: "its flat check failed, no effect" });
+      continue;
+    }
+    const attackDegree = attack && nature === "harm" ? attackOf(message, t, span) : null;
+    if (attackDegree === -1) {
+      await write(t.id, { ...base, state: "none", why: "its flat check failed, no effect" });
+      continue;
+    }
+    /* review 2: Toolbelt's own button pressed for it (also while it waited here) */
+    if (applied?.[t.id]?.[0] && !redo) {
+      await write(t.id, { ...base, state: "hand", why: "applied by hand" });
+      continue;
+    }
+    if (takenBefore(t, span)) {
+      if (now?.state !== "gm") await write(t.id, { ...base, state: "gm", why: "already took this cast's damage from an earlier roll: left to you" });
+      continue;
+    }
+    /* review 7: a hidden creature in an area has no Toolbelt row: its save is rolled here, for the GMs only, once */
+    if (needsSave && !saveRes && hidden && from === "area" && !now?.rolled) {
+      const rolled = await rollHiddenSave(t, spell, message).catch(e => (console.warn(`${ID} | hidden save`, e), false));
+      if (rolled) {
+        saveRes = saveOf(message, t, spanOf(message));
+        if (!saveRes) {
+          await write(t.id, { ...base, state: "wait", why: "waiting on its save", rolled: true });
+          continue;
+        }
+      }
+    }
+    const plan = planTarget({
+      meets: nature,
+      basic: !!save?.basic,
+      save: saveRes?.degree ?? null,
+      otherSave: !!save && !save.basic,
+      attack,
+      attackDegree,
+      rolledCrit,
+    });
+    const row = { ...base, why: plan.why, degree: saveRes?.degree ?? null, saveCard: saveRes?.card ?? null, rolled: now?.rolled ?? false };
+    if (plan.state === "apply") {
+      try {
+        const outcome = attack && attackDegree != null ? OUTCOME[attackDegree] : null;
+        const taken = await applyTo(message, t, plan.multiplier, outcome);
+        Object.assign(row, { state: "applied", multiplier: plan.multiplier, healed: plan.multiplier < 0, taken: taken?.id ?? null });
+        const more = {};
+        if (tbCard) {
+          delete tail[`flags.${TB}.targetHelper.applied.${t.id}`]; /* a reroll's new result: the row is applied again */
+          more[`flags.${TB}.targetHelper.applied.${t.id}.0`] = true;
+        }
+        await write(t.id, row, more);
+      } catch (e) {
+        console.error(`${ID} | spell damage`, e);
+        await write(t.id, { ...row, state: "gm", why: "an error, see the console: left to you" });
+      }
+      continue;
+    }
+    row.state = plan.state;
+    if (old && old.state === row.state && old.why === row.why) continue;
+    await write(t.id, row);
+  }
+  /* an area's creatures become Toolbelt's targets, so each gets its save row (no picking by hand); hidden ones stay off (review 7) */
+  if (from === "area" && tbCard) {
+    const want = tokens.filter(t => !t.hidden).map(t => t.uuid);
+    const have = message.flags[TB].targetHelper.targets ?? [];
+    if (want.join() !== have.join()) tail[`flags.${TB}.targetHelper.targets`] = want;
+  }
+  const next = { ...(message.flags?.[ID]?.spellDamage ?? {}), rows, from, area: area?.id ?? rec.area ?? null, at: rec.at ?? Date.now() };
+  if (JSON.stringify(next) === JSON.stringify(rec) && !Object.keys(tail).length) return rec;
+  await message.update({ ...tail, [`flags.${ID}.spellDamage`]: new foundry.data.operators.ForcedReplacement(next) });
+  return next;
+}
+
+/** Take back one applied row (PF2e's own revert of its damage-taken card, once). */
+async function undoRow(message, row) {
+  if (row?.state !== "applied" || !row.taken) return;
+  const m = game.messages.get(row.taken),
+    a = await fromUuid(row.actor).catch(() => null),
+    applied = m?.flags?.pf2e?.appliedDamage;
+  if (a && applied && !applied.isReverted) {
+    await a.undoDamage(applied).catch(e => console.warn(`${ID} | undo`, e));
+    await m.update({ "flags.pf2e.appliedDamage.isReverted": true }).catch(() => {});
+  }
+}
+
+export async function undoSpellDamage(message) {
+  return undoOnce(message, "spellDamage", async rec => {
+    const rows = Object.values(rec.rows ?? {});
+    if (!rows.some(r => r.state === "applied")) return false;
+    const more = {};
+    for (const r of rows) {
+      if (r.state !== "applied") continue;
+      await undoRow(message, r);
+      if (message.flags?.[TB]?.targetHelper?.applied?.[r.token])
+        more[`flags.${TB}.targetHelper.applied.${r.token}`] = new foundry.data.operators.ForcedDeletion();
+    }
+    return more;
+  });
+}
+undoFor("spellDamage", message => undoSpellDamage(message));
+
+/* ---------- what wakes a damage card again ---------- */
+
+/** Damage cards of this spell still waiting (a save rolled, an area placed): the newest few within the window. */
+function waitingFor(origin, { area = false } = {}) {
+  const now = Date.now();
+  return game.messages.contents
+    .slice(-150)
+    .filter(m => now - m.timestamp < LONG && m.flags?.pf2e?.origin?.uuid === origin && spellDamageKind(m))
+    .filter(m => {
+      const rec = m.flags?.[ID]?.spellDamage;
+      if (rec?.undone) return false;
+      if (area) return !rec || !rec.area;
+      return Object.values(rec?.rows ?? {}).some(r => r.state === "wait");
+    });
+}
+
+export function spellDamageHooks() {
+  Hooks.on("createChatMessage", message => {
+    if (!isActiveGM() || !spellDamageOn()) return;
+    if (spellDamageKind(message)) {
+      later(() => handleSpellDamage(message), "spell damage");
+      return;
+    }
+    /* PF2e's own save card (no Toolbelt row): wake that spell's waiting damage */
+    const pf2e = message.flags?.pf2e;
+    if (pf2e?.context?.type === "saving-throw" && pf2e.origin?.uuid)
+      for (const m of waitingFor(pf2e.origin.uuid)) later(() => handleSpellDamage(m), "spell damage (a save)");
+  });
+  Hooks.on("updateChatMessage", (message, change) => {
+    if (!isActiveGM() || !spellDamageOn()) return;
+    const tb = foundry.utils.getProperty(change, `flags.${TB}.targetHelper`);
+    if (!tb || !(tb.saveVariants || tb.targets)) return;
+    if (spellDamageKind(message)) later(() => handleSpellDamage(message), "spell damage (a save row)");
+    else if (message.flags?.pf2e?.origin?.uuid && tb.saveVariants)
+      for (const m of waitingFor(message.flags.pf2e.origin.uuid)) later(() => handleSpellDamage(m), "spell damage (a cast card's row)");
+  });
+  Hooks.on("createRegion", region => {
+    if (!isActiveGM() || !spellDamageOn()) return;
+    const o = region.flags?.pf2e?.origin;
+    if (o?.type !== "spell" || !o.uuid) return;
+    /* the damage was rolled before the area was placed */
+    for (const m of waitingFor(o.uuid, { area: true })) later(() => handleSpellDamage(m), "spell damage (its area)");
+  });
+}
+
+/* ---------- the card's line ---------- */
+
+export function renderSpellDamage(message, html) {
+  const rec = message?.flags?.[ID]?.spellDamage;
+  if (!rec || !html?.querySelector) return;
+  html.querySelector(".acm-spelldamage")?.remove();
+  const gm = !!game.user.isGM;
+  if (!gm && message.isContentVisible === false) return;
+  const rows = Object.values(rec.rows ?? {});
+  const words = damageWords(rows, { gm, undone: !!rec.undone });
+  if (!words.length) return;
+  const box = document.createElement("div");
+  box.className = "acm-spelldamage";
+  box.style.cssText =
+    "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
+  const p = document.createElement("p");
+  p.style.margin = "0";
+  p.textContent = words.join(" ");
+  box.append(p);
+  if (gm && !rec.undone && rows.some(r => r.state === "applied"))
+    box.append(button("Undo", () => askUndo(message, "spellDamage"), { style: "margin:2px 0 4px;", what: "undo", data: { acmUndoSpelldamage: 1 } }));
+  const content = html.querySelector(".message-content");
+  if (content) content.after(box);
+  else html.append(box);
+}
