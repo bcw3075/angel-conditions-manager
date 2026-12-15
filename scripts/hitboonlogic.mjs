@@ -38,7 +38,8 @@ export function boonOfOrigin(origin) {
 const HIT = new Set(["success", "criticalSuccess"]);
 
 /** What a Strike step does to a waiting boon. pending: { slug, stage: "wait" | "hit" | "missed" | "done", strike, target, gave }
-    (null: nothing waits); ev: { kind: "attack", outcome, reroll, card, target } or { kind: "damage", dealt, target }.
+    (null: nothing waits); ev: { kind: "attack", outcome, reroll, card, target, userTok } or { kind: "damage", dealt, target, by (true: the card's
+    origin is the user, false: someone else, null: not known) }.
     Answers { give: null | "hit" | "fail", redo (take off what the card a reroll replaces gave), next (the new pending, or null to
     clear it), keep (leave pending as it is) }. */
 export function boonStep(pending, ev) {
@@ -48,12 +49,21 @@ export function boonStep(pending, ev) {
   if (ev.kind === "attack") {
     const fresh = pending.stage === "wait";
     /* a hero point's reroll of the Strike this boon already followed: decide again from its new result */
-    const again = !fresh && !!ev.reroll && !!pending.strike;
+    /* only when no later Strike came after it (review 3: a reroll of a later Strike must not decide this one again) */
+    const again = !fresh && !!ev.reroll && !!pending.strike && !pending.later;
     if (!fresh && !again) {
-      if (pending.stage === "hit") return none; /* a later Strike while the hit's damage is still to come: keep waiting */
+      /* a later Strike while the hit's damage is still to come: keep waiting, and remember a later Strike came */
+      if (pending.stage === "hit") return { give: null, redo: false, next: { ...pending, later: true }, keep: false };
       return { ...none, keep: false };
     }
-    const base = { slug: pending.slug, card: pending.card, at: pending.at, strike: ev.card ?? null, target: ev.target ?? null };
+    const base = {
+      slug: pending.slug,
+      card: pending.card,
+      at: pending.at,
+      strike: ev.card ?? null,
+      target: ev.target ?? null,
+      userTok: ev.userTok ?? pending.userTok ?? null,
+    };
     const redo = again && !!pending.gave;
     const hit = HIT.has(ev.outcome);
     if (def.needs === "damage") {
@@ -64,8 +74,12 @@ export function boonStep(pending, ev) {
     return { give, redo, next: { ...base, stage: "done", gave: !!give }, keep: false };
   }
   if (ev.kind === "damage") {
-    if (pending.stage !== "hit" || !(ev.dealt > 0)) return none;
+    if (pending.stage !== "hit") return none;
     if (pending.target && ev.target && pending.target !== ev.target) return none; /* damage to someone else */
+    /* review 2: only the user's own blow (the card's origin) counts; with no target kept, the origin must say so */
+    if (ev.by === false || (!pending.target && ev.by !== true)) return none;
+    /* the user's own blow brought to nothing: the hit dealt no damage, so the boon is spent */
+    if (!(ev.dealt > 0)) return ev.by === true ? { give: null, redo: false, next: { ...pending, stage: "done", gave: false }, keep: false } : none;
     return { give: "hit", redo: false, next: { ...pending, stage: "done", gave: true }, keep: false };
   }
   return none;

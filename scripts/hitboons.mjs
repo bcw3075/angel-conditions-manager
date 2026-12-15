@@ -16,28 +16,34 @@ const tokenFor = (message, actor) => message?.token ?? actor?.token ?? actor?.ge
 /* the feat itself, so a Strike right after the feat's card is looked at even before the card's own job has run (the queue keeps order) */
 const hasBoonFeat = actor => (actor?.items ?? []).some(i => ["feat", "action"].includes(i.type) && HIT_BOONS[i.slug]);
 
-/** A waiting boon whose hit still waits for its damage, on this scene, aimed at this token. */
+/** A waiting boon whose hit still waits for its damage, on this scene, aimed at this token (review 2: one with no target kept
+    is found only through the card's origin). */
 function waitingFor(scene, targetUuid) {
   for (const t of scene?.tokens ?? []) {
     const p = pendingOf(t.actor);
-    if (p?.stage === "hit" && (!p.target || p.target === targetUuid)) return t.actor;
+    if (p?.stage === "hit" && p.target && p.target === targetUuid) return t.actor;
   }
   return null;
 }
+/* review 4: at hook time a hit's flag may not be written yet (the queue): any creature here with a boon in play */
+const boonsHere = scene => (scene?.tokens ?? []).some(t => pendingOf(t.actor) || hasBoonFeat(t.actor));
 
 /** Which step of a hit boon a card is (a cheap look, for the hook): "feat" (the feat's own card), "attack" (a Strike by a creature
     with a waiting boon), "damage" (damage dealt while a hit waits for it), or null. Cards stamped `handled` are the Runner's (cm-1). */
 export function hitBoonKind(message) {
-  if (!on() || message?.flags?.[ID]?.handled) return null;
+  if (!on()) return null;
+  const ctx0 = message?.flags?.pf2e?.context;
+  /* cm-1: the Runner's cards are its own, but a damage card only tells what was dealt (review 8) */
+  if (message?.flags?.[ID]?.handled && ctx0?.type !== "damage-taken") return null;
   if (boonOfOrigin(message.flags?.pf2e?.origin) && !message.flags?.pf2e?.context) return "feat";
   const ctx = message.flags?.pf2e?.context;
   if (!ctx) return null;
   if (ctx.type === "attack-roll" && strikeStep(ctx) && (pendingOf(message.actor) || hasBoonFeat(message.actor))) return "attack";
   if (ctx.type === "damage-taken") {
     const ad = message.flags.pf2e.appliedDamage;
-    if (!ad || ad.isHealing) return null;
+    if (ad?.isHealing || message.flags.pf2e.origin?.type === "condition") return null; /* healing, persistent damage */
     const scene = message.token?.parent ?? game.scenes.get(message.speaker?.scene);
-    if (waitingFor(scene, message.token?.uuid ?? null)) return "damage";
+    if (boonsHere(scene)) return "damage";
   }
   return null;
 }
@@ -108,8 +114,10 @@ async function undoRows(rows) {
     const doc = await fromUuid(r.token ?? r.actor).catch(() => null),
       actor = doc?.actor ?? doc;
     if (!actor) continue;
-    if (r.effect && actor.items.has(r.effect)) await actor.deleteEmbeddedDocuments("Item", [r.effect]);
-    if (r.old?.length && r.effect) await restoreCopies(actor, r.old).catch(e => console.warn(`${ID} | undo`, e));
+    /* review 1: put back what it replaced only when its own copy was still there to take off */
+    if (!r.effect || !actor.items.has(r.effect)) continue;
+    await actor.deleteEmbeddedDocuments("Item", [r.effect]);
+    if (r.old?.length) await restoreCopies(actor, r.old).catch(e => console.warn(`${ID} | undo`, e));
   }
 }
 
@@ -134,13 +142,15 @@ export async function handleHitBoon(message, kind, { lost = false } = {}) {
       reroll: !!ctx.isReroll,
       card: message.id,
       target: ctx.target?.token ?? null,
+      userTok: message.token?.uuid ?? null,
     };
   } else if (kind === "damage") {
     const scene = message.token?.parent ?? game.scenes.get(message.speaker?.scene);
     const o = message.flags?.pf2e?.origin?.actor ? await fromUuid(message.flags.pf2e.origin.actor).catch(() => null) : null;
     user = o && pendingOf(o)?.stage === "hit" ? o : waitingFor(scene, message.token?.uuid ?? null);
+    const by = !o ? null : o === user || o.uuid === user?.uuid;
     /* PF2e's appliedDamage is null when the blow was brought to nothing (resisted, immune, a shield took it all): no damage dealt */
-    ev = { kind: "damage", dealt: message.flags.pf2e.appliedDamage ? 1 : 0, target: message.token?.uuid ?? null };
+    ev = { kind: "damage", dealt: message.flags.pf2e.appliedDamage ? 1 : 0, target: message.token?.uuid ?? null, by };
   } else return null;
   const pending = pendingOf(user);
   if (!user || !pending) return null;
@@ -149,10 +159,17 @@ export async function handleHitBoon(message, kind, { lost = false } = {}) {
     return null;
   }
   const r = boonStep(pending, ev);
-  if (r.redo) await undoRows(pending.rows);
+  if (r.redo) {
+    /* review 1: through the card's own Undo, so it is marked undone and its button can't put copies back again */
+    const was = pending.rowsCard ? game.messages.get(pending.rowsCard) : null;
+    if (was?.flags?.[ID]?.hitBoon && !was.flags[ID].hitBoon.undone) await undoOnce(was, "hitBoon", async hb => undoRows(hb.rows));
+    else if (!was && !pending.undone) await undoRows(pending.rows); /* PF2e deleted the rerolled card */
+  }
   let rows = [];
   if (r.give) {
-    const userTok = tokenFor(kind === "attack" ? message : null, user);
+    /* review 5: the user's token as its Strike card named it, not whichever scene is viewed */
+    const kept = pending.userTok ? await fromUuid(pending.userTok).catch(() => null) : null;
+    const userTok = (kind === "attack" ? message.token : null) ?? kept ?? tokenFor(null, user);
     rows = await give(user, userTok, pending.slug, r.give, message.id);
     const eff = await fromUuid(HIT_BOONS[pending.slug].effect).catch(() => null);
     const why = kind === "damage" ? "damage" : r.give;
@@ -162,7 +179,13 @@ export async function handleHitBoon(message, kind, { lost = false } = {}) {
       });
   }
   if (!r.keep) {
-    const next = r.next ? { ...r.next, ...(r.next.stage === "hit" ? { hitAt: now } : {}), ...(r.give ? { rows } : {}) } : null;
+    const next = r.next
+      ? {
+          ...r.next,
+          ...(r.next.stage === "hit" && pending.stage !== "hit" ? { hitAt: now } : {}),
+          ...(r.give ? { rows, rowsCard: message.id } : {}),
+        }
+      : null;
     await setPending(user, next);
   }
   return rows;

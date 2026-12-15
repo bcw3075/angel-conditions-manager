@@ -2,7 +2,7 @@
    line on the card and the GM's Undo. Treat Wounds and Battle Medicine immunity (PF2e's own action and PF2e Workbench's macro),
    Shield Immunity after a Shield Block with the Shield spell (the spell ends), Demoralize's frightened and its 10-minute immunity,
    Treat Poison's and Treat Disease's bonus. Guidance's and Shield's own cooldowns on a cast are in buffs.mjs. */
-import { ID, restoreCopies } from "./effect.mjs";
+import { ID, restoreCopies, nameHidden } from "./effect.mjs";
 import { askUndo, button, undoFor, undoOnce } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { treatWoundsEnds, putWoundedBack } from "./dying.mjs";
@@ -425,7 +425,13 @@ export async function handleAfter(message, kind = afterCardKind(message), { lost
       if (other) {
         bm = true;
         await medicine(message, rows, { healer: other.healer, healerToken: other.token, bm, patients, degree });
-        rows.push({ name: other.token?.name ?? other.healer.name, state: "rolledBy", what: "battle-medicine", roller: token?.name ?? actor.name });
+        rows.push({
+          name: other.token?.name ?? other.healer.name,
+          state: "rolledBy",
+          what: "battle-medicine",
+          roller: token?.name ?? actor.name,
+          hidden: !!other.token?.hidden || nameHidden(other.token), /* review 10 */
+        });
       } else if (kind === "medicine") await medicine(message, rows, { healer: actor, healerToken: token, bm, patients, degree });
       else if (kind === "demoralize") await demoralize(message, rows, { actor, token, degree, patients });
       else await treat(message, rows, { kind, healer: actor, healerToken: token, degree, patients });

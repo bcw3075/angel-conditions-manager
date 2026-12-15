@@ -401,7 +401,18 @@ t("hit boons: Rallying Charge and Revitalizing Finisher (0.13.10)", () => {
   assert.equal(r.give, "hit");
   assert.equal(r.next.stage, "done");
   /* a second Strike while the damage waits keeps waiting; a miss gives nothing */
-  assert.equal(boonStep(hit, { kind: "attack", outcome: "failure", card: "b" }).keep, true);
+  r = boonStep(hit, { kind: "attack", outcome: "failure", card: "b" });
+  assert.equal(r.next.stage, "hit");
+  assert.equal(r.next.later, true);
+  /* review 3: a reroll after a later Strike doesn't decide this boon again */
+  assert.equal(boonStep(r.next, { kind: "attack", outcome: "failure", reroll: true, card: "b2" }).next.stage, "hit");
+  /* review 2: someone else's blow, the user's blow with no target kept, the user's blow brought to nothing */
+  assert.equal(boonStep(hit, { kind: "damage", dealt: 1, target: "T", by: false }).give, null);
+  assert.equal(boonStep({ ...hit, target: null }, { kind: "damage", dealt: 1, target: "T" }).give, null);
+  assert.equal(boonStep({ ...hit, target: null }, { kind: "damage", dealt: 1, target: "T", by: true }).give, "hit");
+  r = boonStep(hit, { kind: "damage", dealt: 0, target: "T", by: true });
+  assert.equal(r.give, null);
+  assert.equal(r.next.stage, "done");
   r = boonStep(rc, { kind: "attack", outcome: "criticalFailure", card: "a", target: "T" });
   assert.equal(r.give, null);
   assert.equal(r.next.stage, "missed");
