@@ -224,7 +224,7 @@ async function rollHiddenSave(token, spell, message) {
     Number(spell.spellcasting?.statistic?.dc?.value) ||
     null;
   if (!stat || !dc) return false;
-  await stat.roll({ dc: { value: dc }, item: spell, origin: message.actor ?? undefined, skipDialog: true, rollMode: "gmroll" });
+  await stat.roll({ dc: { value: dc }, item: spell, origin: message.actor ?? undefined, skipDialog: true, messageMode: "gm" }); /* PF2e checks take messageMode, not rollMode (traps; found live in 0.13.11) */
   return true;
 }
 
