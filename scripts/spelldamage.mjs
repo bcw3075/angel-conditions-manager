@@ -138,7 +138,10 @@ function targetsOf(message, span, spell) {
     const inside = tokensIn(area, message);
     const ids = new Set(inside.map(t => t.id));
     const picked = tb.filter(t => ids.has(t.id));
-    return picked.length ? { tokens: picked, from: "toolbelt", area } : { tokens: inside, from: "area", area };
+    if (!picked.length) return { tokens: inside, from: "area", area };
+    /* found live (0.13.11): a creature hidden from the players is never one they could pick, so it stays in the area's list */
+    const pickedIds = new Set(picked.map(t => t.id));
+    return { tokens: [...picked, ...inside.filter(t => t.hidden && !pickedIds.has(t.id))], from: "toolbelt", area };
   }
   if (tb.length) return { tokens: tb, from: "toolbelt" };
   const kept = fromList(message.flags?.[ID]?.targets ?? []);
