@@ -54,5 +54,6 @@ The module itself: its settings, its hooks (who acts where), the API other modul
 - A test cast made from the Bridge's page does nothing: the Bridge's account is the one Encounter Builder's `runner` setting names, and a card that account writes is the Runner's (cm-1). Cast test spells from the hidden Angel or Test Player session (0.12.1 live test: twenty minutes went on a "bug" that was this rule working).
 
 ## Open items
+- The clock gap (`clock.mjs`) on a GM computer whose clock is off from the server's has only its fake test (a 60 s gap): every live test page runs on the server PC, where the gap is near 0.
 - The guard's record (`gmWrote`) grows with the chat (pruned on card delete and at load): watch its size in a long campaign (25 bytes in PF2 Test on 2026-12-12).
 - A GM page reloaded in the instant after a GM write may not have saved that card's fingerprint; at the next load the card's module data would be taken off.
