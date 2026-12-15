@@ -124,7 +124,9 @@ export function afterWhat(row) {
     error. gm: false keeps hidden creatures and immunity details to the GM. */
 export function afterWords(rows, { undone = false, gm = true } = {}) {
   if (undone) return ["After-effects: undone by the GM."];
-  const list = gm ? rows : rows.filter(r => !r.hidden && r.state !== "already" && r.state !== "error");
+  const list = gm
+    ? rows
+    : rows.filter(r => !r.hidden && r.state !== "already" && r.state !== "error").map(r => (r.byHidden ? { ...r, by: null } : r)); /* CM-24 */
   const out = [];
   for (const r of list) {
     const what = afterWhat(r),

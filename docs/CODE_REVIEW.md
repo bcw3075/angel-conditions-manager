@@ -291,7 +291,7 @@ An earlier review of the same release was stopped before it could check its own 
 
 ### CM-23 (Medium): an NPC's own Battle Medicine counts as Treat Wounds
 
-- **Status:** open.
+- **Status:** fixed in 0.13.11 (`slugsOf` and `isBattleMedicine` read action items too, and the Battle Medicine card may be an action's).
 - **Where:** `slugsOf` and `isBattleMedicine` in `scripts/after.mjs` (both read only `itemTypes.feat`, and the card looked for must have origin type `feat`), then `handleAfter` and `battleMedicineFor`.
 - **What is wrong:** an NPC has no feats: its Battle Medicine is an `action` item (the Encounter Builder reads it that way, and `battleMedicineFor` itself accepts an `action` card). So when the GM rolls an NPC's Battle Medicine by hand, `isBattleMedicine` says no. `battleMedicineFor` then finds the NPC's own card and returns nothing, because the healer is the roller. The check is recorded as Treat Wounds: the patient gets Treat Wounds immunity (an hour) and not that healer's Battle Medicine immunity (a day), and a success can take wounded off.
 - **Why it matters:** Battle Medicine "does not make them immune to, or otherwise count as, Treat Wounds" (Archives of Nethys, Feats 5125). The Runner's own note sends the GM down this path when a monster has no Medicine to roll ("use Battle Medicine from their sheet"). The Runner's own Battle Medicine checks are stamped and are not affected.
@@ -300,7 +300,7 @@ An earlier review of the same release was stopped before it could check its own 
 
 ### CM-24 (Low): a hidden healer's name reaches players
 
-- **Status:** open.
+- **Status:** fixed in 0.13.11 (players' line says "the healer" when the healer's token is hidden or its name is; the effect's own name stays Workbench's, noted in after-effects.md).
 - **Where:** `medicine` in `scripts/after.mjs` (`by` is the healer token's name, with no hidden test) and `afterWhat` in `scripts/afterlogic.mjs`.
 - **What is wrong:** the patient's row reads "is now immune to <healer>'s Battle Medicine" for every reader, and the effect on the patient is named "Battle Medicine by <healer>". The 0.13.10 review fix hid the healer only in the new "rolled by" row.
 - **Why it matters:** the module's rule is that players see only who got an effect; a hidden or unnamed healer is the GM's to reveal. It needs a hidden creature to heal someone the players can see, so it is rare.
@@ -308,13 +308,15 @@ An earlier review of the same release was stopped before it could check its own 
 
 ### CM-25 (Low): temporary HP can be given twice
 
-- **Status:** open.
+- **Status:** fixed in 0.13.11 (the waiting boon is marked spent before it is given; nothing is given when that write fails).
 - **Where:** `handleHitBoon` and `setPending` in `scripts/hitboons.mjs`.
 - **What is wrong:** the boon is given first and the waiting flag is cleared after, and `setPending` swallows its own error. If that write fails, the flag stays at "hit" and the next damage card on the kept target gives the boon again.
 - **Why it matters:** it needs a failed actor update, so it is unlikely; noted because the gift can't be told from a real one.
 - **Suggested fix:** clear or advance the flag before giving, or stop when the write fails.
 
 ### CM-26 (Note): every damage card is queued while a boon feat is on the scene
+
+- **Status:** kept, 0.13.11: no wrong result, and the queue drops such a card at once; to measure if a busy fight lags.
 
 - `boonsHere` in `scripts/hitboons.mjs` is true whenever any token on the scene has one of the two feats, so `hitBoonKind` answers "damage" for every damage card and each one takes a turn in the queue before it is dropped. No wrong result; a small cost on a busy fight. Not measured.
 

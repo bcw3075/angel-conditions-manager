@@ -32,6 +32,8 @@ What an action leaves behind, put on by itself: Treat Wounds and Battle Medicine
 
 - **The healer's own later check** (0.13.11, code review CM-22): a Medicine check isn't handed to another creature's Battle Medicine when that creature rolled its own Medicine check after its card, even one naming nobody.
 
+- **An NPC's Battle Medicine** (0.13.11, code review CM-23): an NPC keeps Battle Medicine as an action item, so the feat test reads action items too and its card may be an action's. **A hidden healer** (CM-24): players read "the healer" when the healer's token is hidden or its name is; the immunity effect's name stays "Battle Medicine by <healer>" (PF2e Workbench matches by it), so a player who opens the patient's effects can see it.
+
 ## How it works
 - Cards (`afterKind`, pure): `medicine` is PF2e's own Treat Wounds check (a check with `action:treat-wounds` and the action's healing trait; the healing roll that follows copies that context but points back at the check, and Workbench's own check is a bare Medicine roll with no traits); `workbench` is Workbench's result card (`flags.treat_wounds_battle_medicine` `{ id: the patient's token id, healerId, dos }`, Battle Medicine when its flavor says so); `treat-poison`, `treat-disease`, `demoralize` by their roll options; `damage` a damage-taken card.
 - Patients: a Treat Wounds, Treat Poison or Treat Disease check names no patient, so `preCreateChatMessage` on the rolling page keeps the roller's targets on it (module flag `targets`); Demoralize's target is in the check's context.

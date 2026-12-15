@@ -776,6 +776,10 @@ t("after: the card's words", () => {
   assert.deepEqual(afterWords([{ name: "Ana", state: "on", what: "battle-medicine", by: "Bo", duration: { value: 1, unit: "days" } }]), [
     "Ana is now immune to Bo's Battle Medicine for 1 day.",
   ]);
+  /* code review CM-24 (0.13.11): a hidden healer's name stays the GM's */
+  const hid = [{ name: "Ana", state: "on", what: "battle-medicine", by: "Bo", byHidden: true, duration: { value: 1, unit: "days" } }];
+  assert.deepEqual(afterWords(hid, { gm: false }), ["Ana is now immune to the healer's Battle Medicine for 1 day."]);
+  assert.deepEqual(afterWords(hid), ["Ana is now immune to Bo's Battle Medicine for 1 day."]);
   assert.deepEqual(afterWords([{ name: "Gob", state: "on", what: "demoralize", by: "Ana", duration: m10, frightened: 2 }]), [
     "Gob is frightened 2 and is immune to Ana's Demoralize for 10 minutes.",
   ]);

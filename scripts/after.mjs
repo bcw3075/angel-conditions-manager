@@ -22,7 +22,8 @@ import { ageOf } from "./clock.mjs";
 
 const sourceOf = e => e?._stats?.compendiumSource ?? e?.flags?.core?.sourceId ?? e?.sourceId ?? null;
 /* feats and class features (PF2e keeps both as items of type feat) */
-const slugsOf = actor => (actor?.itemTypes?.feat ?? []).map(i => i.slug).filter(Boolean);
+/* code review CM-23 (0.13.11): an NPC keeps its Battle Medicine (and the like) as an action item, not a feat */
+const slugsOf = actor => [...(actor?.itemTypes?.feat ?? []), ...(actor?.itemTypes?.action ?? [])].map(i => i.slug).filter(Boolean);
 const tokenOf = (message, actor) => message.token ?? actor?.getActiveTokens?.(false, true)?.[0] ?? null;
 
 /** Which cards this module acts on: anything but a card someone else owns (the Runner's stamp, or its account). */
@@ -41,7 +42,7 @@ export const wantsTargets = data => ["medicine", "treat-poison", "treat-disease"
     Wounds' check. So: the healer has the feat, and either their last card before this one (within 2 minutes) is the feat's card, or
     they are in a started encounter (Treat Wounds takes 10 minutes; Battle Medicine is one action). */
 function isBattleMedicine(message, healer, { own = false } = {}) {
-  if (!healer?.itemTypes?.feat?.some(f => f.slug === "battle-medicine")) return false;
+  if (!slugsOf(healer).includes("battle-medicine")) return false; /* CM-23: a feat, or an NPC's action */
   const all = game.messages.contents,
     at = all.findIndex(m => m.id === message.id),
     end = at < 0 ? all.length : at;
@@ -50,7 +51,7 @@ function isBattleMedicine(message, healer, { own = false } = {}) {
     if (m.speaker?.actor !== healer.id || m.flags?.[ID]?.flatCard) continue;
     if (ageOf(m) > 120000) break; /* code review CM-13: the server's clock on both sides */
     if (
-      m.flags?.pf2e?.origin?.type === "feat" &&
+      ["feat", "action"].includes(m.flags?.pf2e?.origin?.type) /* CM-23 */ &&
       /\.Item\./.test(m.flags.pf2e.origin.uuid ?? "") &&
       (m.flags.pf2e.origin.rollOptions ?? []).includes("origin:item:slug:battle-medicine")
     )
@@ -206,7 +207,10 @@ async function medicine(message, rows, { healer, healerToken, bm, patients, degr
       console.error(`${ID} | after`, e);
       r = { state: "error" };
     }
-    rows.push(row(t, actor, { state: r.state, what: bm ? "battle-medicine" : "treat-wounds", by, duration, effect: r.effect?.id ?? null }));
+    /* code review CM-24 (0.13.11): a hidden or unnamed healer is the GM's to reveal: players read "the healer" (the effect's own name
+       stays Workbench's "Battle Medicine by <healer>", which it matches) */
+    const byHidden = !!healerToken?.hidden || nameHidden(healerToken);
+    rows.push(row(t, actor, { state: r.state, what: bm ? "battle-medicine" : "treat-wounds", by, byHidden, duration, effect: r.effect?.id ?? null }));
     /* 0.8.0: wounded ends when Treat Wounds restores HP (a success or better; not Battle Medicine) */
     if (!bm && degree >= 2 && r.state !== "before") {
       let w = null;

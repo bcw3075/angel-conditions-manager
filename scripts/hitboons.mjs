@@ -48,11 +48,15 @@ export function hitBoonKind(message) {
   return null;
 }
 
+/** Write (or clear) the waiting boon; answers whether the write went through (code review CM-25). */
 async function setPending(actor, next) {
   const op = foundry.data.operators;
-  await actor
+  return actor
     .update({ [`flags.${ID}.hitBoon`]: next ? new op.ForcedReplacement(next) : new op.ForcedDeletion() })
-    .catch(e => console.warn(`${ID} | hit boon`, e));
+    .then(
+      () => true,
+      e => (console.warn(`${ID} | hit boon`, e), false)
+    );
 }
 
 /** Put the boon on: the user and/or its allies in range. Answers the card's rows. */
@@ -129,6 +133,9 @@ export async function handleHitBoon(message, kind, { lost = false } = {}) {
     const actor = message.actor;
     const slug = boonOfOrigin(message.flags?.pf2e?.origin);
     if (!actor || !slug) return null;
+    /* private review CMS-8 (0.13.11): only a creature that has the feat, on a card its owner or a GM made */
+    const author = message.author;
+    if (!hasBoonFeat(actor) || !(author?.isGM || actor.testUserPermission?.(author, "OWNER"))) return null;
     await setPending(actor, { slug, card: message.id, at: now, stage: "wait" });
     return null;
   }
@@ -172,6 +179,14 @@ export async function handleHitBoon(message, kind, { lost = false } = {}) {
     else if (!was && !pending.undone) await undoRows(pending.rows); /* PF2e deleted the rerolled card */
   }
   let rows = [];
+  const nextOf = extra => ({
+    ...r.next,
+    ...(r.next.stage === "hit" && pending.stage !== "hit" ? { hitAt: now } : {}),
+    ...extra,
+  });
+  /* code review CM-25 (0.13.11): the boon is marked spent before it is given, and nothing is given when that write fails (a failed
+     write left it at "hit", and the next damage card gave the temporary HP again) */
+  if (r.give && !r.keep && r.next && !(await setPending(user, nextOf({})))) return [];
   if (r.give) {
     /* review 5: the user's token as its Strike card named it, not whichever scene is viewed */
     const kept = pending.userTok ? await fromUuid(pending.userTok).catch(() => null) : null;
@@ -184,16 +199,7 @@ export async function handleHitBoon(message, kind, { lost = false } = {}) {
         [`flags.${ID}.hitBoon`]: { slug: pending.slug, effect: eff?.name ?? pending.slug, why, rows, undone: false, at: now },
       });
   }
-  if (!r.keep) {
-    const next = r.next
-      ? {
-          ...r.next,
-          ...(r.next.stage === "hit" && pending.stage !== "hit" ? { hitAt: now } : {}),
-          ...(r.give ? { rows, rowsCard: message.id } : {}),
-        }
-      : null;
-    await setPending(user, next);
-  }
+  if (!r.keep) await setPending(user, r.next ? nextOf(r.give ? { rows, rowsCard: message.id } : {}) : null);
   return rows;
 }
 
