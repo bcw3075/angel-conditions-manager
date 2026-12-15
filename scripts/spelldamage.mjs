@@ -372,7 +372,8 @@ export async function handleSpellDamage(message) {
     }
     row.state = plan.state;
     if (old && old.state === row.state && old.why === row.why) continue;
-    await write(t.id, row);
+    /* no damage by its result: Toolbelt's row is marked done too, so its buttons stand down */
+    await write(t.id, row, plan.state === "none" && tbCard ? { [`flags.${TB}.targetHelper.applied.${t.id}.0`]: true } : {});
   }
   /* an area's creatures become Toolbelt's targets, so each gets its save row (no picking by hand); hidden ones stay off (review 7) */
   if (from === "area" && tbCard) {
@@ -404,7 +405,7 @@ export async function undoSpellDamage(message) {
     if (!rows.some(r => r.state === "applied")) return false;
     const more = {};
     for (const r of rows) {
-      if (r.state !== "applied") continue;
+      if (r.state !== "applied" && r.state !== "none") continue;
       await undoRow(message, r);
       if (message.flags?.[TB]?.targetHelper?.applied?.[r.token])
         more[`flags.${TB}.targetHelper.applied.${r.token}`] = new foundry.data.operators.ForcedDeletion();
@@ -461,9 +462,32 @@ export function spellDamageHooks() {
 
 /* ---------- the card's line ---------- */
 
+/** Toolbelt's own damage buttons on the rows this module answered stand down (live test, 0.13.11: Toolbelt's applied mark only
+    colours the row, and a second click applied the damage again). Run after Toolbelt draws its rows, which may be after this hook. */
+const ANSWERED = new Set(["applied", "none", "hand"]);
+function standDown(message, html) {
+  const rows = message?.flags?.[ID]?.spellDamage?.rows ?? {};
+  if (message.flags[ID].spellDamage.undone) return;
+  for (const sec of html.querySelectorAll?.("section[data-target-uuid]") ?? []) {
+    const id = String(sec.dataset.targetUuid ?? "").split(".").pop();
+    if (!ANSWERED.has(rows[id]?.state)) continue;
+    for (const b of sec.querySelectorAll("[data-action^='target-'][data-action$='Damage'], [data-action='target-shieldBlock']"))
+      b.style.display = "none";
+    if (!sec.querySelector(".acm-sd-done")) {
+      const tag = document.createElement("span");
+      tag.className = "acm-sd-done";
+      tag.style.cssText = "font-size:var(--font-size-11, 11px);opacity:0.8;";
+      tag.textContent = rows[id].state === "hand" ? "applied by hand" : "done by Conditions Manager";
+      sec.append(tag);
+    }
+  }
+}
+
 export function renderSpellDamage(message, html) {
   const rec = message?.flags?.[ID]?.spellDamage;
   if (!rec || !html?.querySelector) return;
+  standDown(message, html);
+  setTimeout(() => standDown(message, html), 0);
   html.querySelector(".acm-spelldamage")?.remove();
   const gm = !!game.user.isGM;
   if (!gm && message.isContentVisible === false) return;
