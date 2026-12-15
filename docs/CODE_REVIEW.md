@@ -210,3 +210,70 @@ Rhea asked for an in-depth code review of every current project: "look for bugs,
 - The 21 feature docs and the change records were searched for the points above, not read line by line, so a doc line that no longer matches the code may remain beyond those in CM-7.
 - `gate` and the release steps were not run. The committed zip in `dist/` was not compared with the scripts.
 - Performance (CM-11) was not measured.
+
+## Review of 0.13.10 (2026-12-14, late evening Eastern)
+
+Rhea asked for a review of the night's releases, and added: "Make sure Fable isn't just looking for code bugs but also that it does what it's intended to do correctly." This section reviews the change from 0.13.9 (`ecb5ba7`) to 0.13.10 (`8f31f50`): Smite reading the Encounter Runner's cards, hit boons (Rallying Charge, Revitalizing Finisher) and Battle Medicine rolled on the wrong sheet. Nothing was fixed. Same rules as above: a thread that fixes a finding changes its Status line in place.
+
+| Id | Severity | What |
+|---|---|---|
+| CM-18 | Medium | Smite still isn't extended by a marked enemy's hostile act that has no attack roll and no save card: its damage cards are read as "nobody did this" |
+| CM-19 | Low | A Rallying Charge or Revitalizing Finisher that is posted but never followed by its Strike stays armed for 5 minutes, so a later, unrelated Strike gives the boon |
+| CM-20 | Low | Rallying Charge needs the Strike to damage an enemy; the code never looks at who was hit |
+| CM-21 | Low | Both table fixes only work when a card was posted a certain way; whether Saturday's cards were posted that way was not recorded |
+| CM-22 | Low | The wrong-sheet Battle Medicine rule can take a real Treat Wounds check for someone else's Battle Medicine |
+
+### CM-18 (Medium): Smite misses hostile acts that have no attack roll or save card
+
+- **Status:** open. Read in the code; not seen live.
+- **Where:** `hostileAct` in `scripts/maneuvers.mjs` (about lines 588 to 609); `smiteHostile` in `scripts/smite.mjs`.
+- **What is wrong:** 0.13.10's goal was that a Runner-run enemy's hostile act keeps the champion's Smite going. It now does for a Strike (the case from the 2026-12-12 game). But `hostileAct` only names who acted for an attack roll, a hostile skill check, or a saving throw whose origin is the enemy. For a damage-taken card it answers `by: null` ("the card names no source"), and a spell's cast card is not read at all. `smiteHostile` stops when `by` is empty. So a marked enemy that hurts the champion's side with something that always hits (Force Barrage), or with area damage whose saves were not posted as save cards naming the enemy, takes a hostile action by the rules (AoN, Smite: https://2e.aonprd.com/Feats.aspx?ID=5901) and Smite still ends at its turn end.
+- **Why it matters:** the same complaint as Saturday ("Smite ended while the boss was still attacking"), for a caster boss.
+- **Suggested fix:** PF2e's damage-taken card does carry who dealt it (`flags.pf2e.origin.actor`; `handleHitBoon` in `scripts/hitboons.mjs` already reads it). Let `hostileAct` use it as `by` when it is there, and keep the "own turn" guard for cards with no origin. Check live with a Runner-run enemy casting Force Barrage and an area spell at the champion's ally.
+- **Checked:** the three branches of `hostileAct` read; `hostileToSmiter` needs `act.by`. Whether the Runner's area spells post save cards with the enemy as origin was not checked, so the area case may already work; the always-hits case cannot.
+
+### CM-19 (Low): a boon that never got its Strike stays armed
+
+- **Status:** open. Read in the code; not run.
+- **Where:** `handleHitBoon` and `boonInTime` in `scripts/hitboons.mjs` and `scripts/hitboonlogic.mjs` (`BOON_WINDOW`).
+- **What is wrong:** the feat's card writes a wait on the user, and only two things clear it: the user's next Strike, or 5 minutes of real time. Nothing clears it when the user's turn ends. If the marshal posts Rallying Charge, Strides and can't reach anyone (or the card was posted by mistake), the wait is still there next round: an ordinary Strike, or a Reactive Strike on someone else's turn, then gives every ally the temporary HP.
+- **Suggested fix:** clear a wait still at stage "wait" when the user's turn ends (the module already listens to `pf2e.endTurn`), or keep the round and turn in the wait and ignore a Strike from a later turn.
+- **Checked:** `hitBoon` is written only in `hitboons.mjs`; no turn hook touches it.
+
+### CM-20 (Low): "damages an enemy" is not checked
+
+- **Status:** open.
+- **Where:** `HIT_BOONS` in `scripts/hitboonlogic.mjs`, `handleHitBoon` in `scripts/hitboons.mjs`.
+- **What is wrong:** Rallying Charge says "If your Strike hits and damages an enemy" (AoN: https://2e.aonprd.com/Feats.aspx?ID=6357). The code checks the hit and the damage but not that the target is an enemy, so a Strike at an ally, a neutral creature or an object's token gives the boon too. Rare, and the GM has Undo.
+- **Suggested fix:** when the Strike's target is known, require `isAllyOf` to be false for it.
+- **Checked against AoN:** Rallying Charge (two actions, visual; allies within 60 feet who saw the hit; Charisma modifier; until the start of your next turn) and Revitalizing Finisher (https://2e.aonprd.com/Feats.aspx?ID=6177: hit, you and allies within 30 feet; failure, only you; half your level) both match the table in `HIT_BOONS`. The user being left out of Rallying Charge is right ("each ally").
+
+### CM-21 (Low): the fixes depend on how the cards were posted
+
+- **Status:** open, to check in the world where it happened.
+- **What:** (a) Hit boons start from the feat's own card in chat. A player who just Strides and Strikes without posting Rallying Charge gets nothing, as before. The change record does not say whether the marshal's feat card was in Saturday's chat, so it is not proved that 0.13.10 would have fired that day (`docs/unverified.md` u-27 says the same more softly). (b) The wrong-sheet Battle Medicine rule finds the healer only when the Battle Medicine card names the patient (`named` in `battleMedicineFor`, `scripts/after.mjs`: this module's kept targets, Toolbelt's targets, or a context target). A card posted with nobody targeted is not found, and the check still counts as Treat Wounds for the roller.
+- **Suggested step:** read Saturday's cards for (a) a Rallying Charge card before the GM put the effect on by hand at 1:36 PM and (b) targets on the Battle Medicine card at 2:01 PM. If (a) is missing, decide whether a Strike by a creature that has the feat should ask the GM.
+- **Note:** since Encounter Builder 0.65.0 the Runner rolls Battle Medicine itself for a creature it plays (its own check, its own immunity effect, cards stamped handled), so (b) now matters only for a healer played by hand. No double immunity was found between the two modules: this module leaves the Runner's stamped check alone.
+
+### CM-22 (Low): a real Treat Wounds can be taken for someone else's Battle Medicine
+
+- **Status:** open. Read in the code; not run.
+- **Where:** `handleAfter` and `battleMedicineFor` in `scripts/after.mjs`.
+- **What is wrong:** a Medicine check is handed to another creature's Battle Medicine when that creature's card, in the last 2 minutes, named the same patient and no check naming the patient followed it. If the first healer's own check was rolled with nobody targeted (so it named no patient), the scan walks past it. A second person who then rolls Treat Wounds or their own Battle Medicine on that patient within 2 minutes (the roller has no Battle Medicine feat, or is the patient) has it counted as the first healer's, and their own immunity is not put on. The card says so and the GM can Undo.
+- **Suggested fix:** stop the scan at any Medicine check by the card's healer after the card, named or not.
+
+### What was checked (0.13.10)
+
+- The whole diff of `scripts/` from `ecb5ba7` to `8f31f50`, and the functions it calls (`hostileAct`, `hostileEnds`, `onHostile`, `onEnemyTurnEnd`, `endedRound`, `strikeStep`, `afterKind`).
+- Intent, against the 2026-12-12 game review and the change record: Smite after a Runner-run enemy's Strikes (fixed), the round a Smite ends in when the enemy is last in the order (fixed), Rallying Charge and Revitalizing Finisher (work as tested; see CM-19 to CM-21), Battle Medicine on the wrong sheet (works as tested; see CM-21, CM-22).
+- Double-applying with the Encounter Builder: reading the Runner's stamped cards for Smite applies nothing; the two effects that end on a hostile act (`ENDS_ON_HOSTILE`) are not handled by the Runner; hit boons skip the Runner's attack cards; the Runner's Battle Medicine check is left alone. Nothing doubles.
+- This module's own stamped cards (afflictions, DCs, flat checks and the like) carry no PF2e roll context, so the Smite hook reading stamped cards doesn't read them as hostile acts.
+- Rules on Archives of Nethys: Smite, Rallying Charge, Revitalizing Finisher, Battle Medicine.
+- `node tools/test/unit.mjs`: 113 groups passed.
+
+### What was not checked (0.13.10)
+
+- Nothing was run in Foundry; every finding is from reading.
+- PF2e's own code was not read (what a damage-taken card's origin holds in every case).
+- Saturday's cards in the live world were not read again.
+- The 0.13.11 build in progress (one damage system) was left alone.
