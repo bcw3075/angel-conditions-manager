@@ -84,10 +84,34 @@ export function counterCardKind(message) {
   return null;
 }
 /** Does an item counteract a condition (so lowering's use reader leaves it alone)? */
-export const counteracts = item =>
-  !!item && counterOn() && !!readCounteract(item.system?.description?.value, { kind: kindOf(item), slug: slugOf(item) });
+export const counteracts = item => !!counteractSlugs(item);
+/** The conditions it counteracts ([] when it names effects by trait or whole afflictions), or null when it counteracts nothing (0.14.4: a
+    feat may counteract one and plainly lower another, Tender Ministrations). */
+export const counteractSlugs = item =>
+  item && counterOn() ? (readCounteract(item.system?.description?.value, { kind: kindOf(item), slug: slugOf(item) })?.slugs ?? null) : null;
 
 /* ---------- sources ---------- */
+
+/** The spell behind an effect, or null: { spell: true, rank, dc, traits, from }. 0.14.4: the spell in a scroll or wand is none of its
+    caster's items (PF2e builds it for the cast alone), so what the module kept on the effect counts, and PF2e's own "Spell Effect:" items
+    are a spell's wherever they came from (with no DC to be found, the GM compares). */
+function spellBehind(e) {
+  const origin = e.system?.context?.origin ?? {},
+    item = sync(origin.item),
+    kept = e.flags?.[ID]?.spell ?? null,
+    live = item?.type === "spell" ? item : null;
+  const packed =
+    /^Spell Effect:/i.test(e.name ?? "") &&
+    String(e._stats?.compendiumSource ?? e.flags?.core?.sourceId ?? "").startsWith("Compendium.pf2e.spell-effects.");
+  if (!live && !kept && !packed) return null;
+  return {
+    spell: true,
+    rank: Number(e.system?.level?.value) || kept?.rank || live?.rank || null,
+    dc: kept?.dc ?? live?.spellcasting?.statistic?.dc?.value ?? actorOf(sync(origin.actor))?.attributes?.spellDC?.value ?? null,
+    traits: live?.system?.traits?.value ?? kept?.traits ?? [],
+    from: origin.item ?? null,
+  };
+}
 
 /** Where a copy of a condition came from: { key, giver, kind, name, dc, rank, level, spell, traits, afflictionTraits, running }.
     timed: the module's timed effect (a spell save's result, the GM's tool); granted: another effect (a spell effect, a grip);
@@ -143,18 +167,8 @@ export function sourceOfCopy(actor, c) {
     const origin = g.system?.context?.origin ?? {},
       item = sync(origin.item),
       by = actorOf(sync(origin.actor));
-    if (item?.type === "spell")
-      return {
-        key: g.id,
-        giver: g.id,
-        kind: "effect",
-        name: g.name,
-        spell: true,
-        rank: Number(g.system?.level?.value) || item.rank || null,
-        dc: item.spellcasting?.statistic?.dc?.value ?? by?.attributes?.spellDC?.value ?? null,
-        traits: item.system?.traits?.value ?? [],
-        from: origin.item,
-      };
+    const sp = spellBehind(g);
+    if (sp) return { key: g.id, giver: g.id, kind: "effect", name: g.name, ...sp };
     return {
       key: g.id,
       giver: g.id,
@@ -193,20 +207,14 @@ function spellEffects(actor) {
   const out = [];
   for (const e of actor?.itemTypes?.effect ?? []) {
     if (e.flags?.[ID]?.timed || e.flags?.[ID]?.affliction || e.flags?.[ID]?.maneuver) continue;
-    const origin = e.system?.context?.origin ?? {},
-      item = sync(origin.item);
-    if (item?.type !== "spell") continue;
-    const by = actorOf(sync(origin.actor));
+    const sp = spellBehind(e);
+    if (!sp) continue;
     out.push({
       key: e.id,
       giver: e.id,
       kind: "effect",
       name: e.name,
-      spell: true,
-      rank: Number(e.system?.level?.value) || item.rank || null,
-      dc: item.spellcasting?.statistic?.dc?.value ?? by?.attributes?.spellDC?.value ?? null,
-      traits: item.system?.traits?.value ?? [],
-      from: origin.item,
+      ...sp,
       slugs: [],
       copies: [],
       values: {},
@@ -487,10 +495,16 @@ export async function resolveCounter(message, roll) {
       key,
       hidden: rec.hidden,
     };
-    if (res.state === "counteracted") Object.assign(row, await endOption(actor, o, rec, changes));
-    else if (res.state === "suppressed") Object.assign(row, await suppressOption(actor, o, rec, message, changes, suppressed));
-    else if (res.state === "reduced" || res.state === "raised")
-      Object.assign(row, await changeValue(actor, o, res.state === "raised" ? -res.by : res.by, rec, changes));
+    try {
+      if (res.state === "counteracted") Object.assign(row, await endOption(actor, o, rec, changes));
+      else if (res.state === "suppressed") Object.assign(row, await suppressOption(actor, o, rec, message, changes, suppressed));
+      else if (res.state === "reduced" || res.state === "raised")
+        Object.assign(row, await changeValue(actor, o, res.state === "raised" ? -res.by : res.by, rec, changes));
+    } catch (e) {
+      /* 0.14.4: a refused write is said, and what did change still has its Undo */
+      console.error(`${ID} | counteract`, e);
+      Object.assign(row, { state: "stuck", did: res.state });
+    }
     rows.push(row);
   }
   const user = await fromUuid(rec.caster).catch(() => null);
@@ -523,6 +537,7 @@ async function endOption(actor, o, rec, changes) {
         .map(i => [i.slug, Number(i.value)])
     );
     await actor.deleteEmbeddedDocuments("Item", [giver.id], RAW);
+    if (actor.items.has(giver.id)) throw new Error(`${giver.name} was not taken off`); /* 0.14.4: another module can refuse without an error */
     changes.push({ actor: actor.uuid, kind: "effects", kept, values });
   }
   /* 0.14.3: what is left of it: plain copies (each of its conditions, when an effect of the same spell ended with it) */
@@ -683,12 +698,18 @@ export async function gmEnd(message, i) {
   const o = optionFor(optionsOn(actor, rec.read), row.key);
   if (!o) return null;
   const changes = [...(rec.changes ?? [])];
-  const r =
-    rec.read.mode === "reduce"
-      ? await changeValue(actor, o, rec.read.reduce?.[2] ?? 1, rec, changes)
-      : await endOption(actor, o, rec, changes);
+  let r;
+  try {
+    r =
+      rec.read.mode === "reduce"
+        ? await changeValue(actor, o, rec.read.reduce?.[2] ?? 1, rec, changes)
+        : await endOption(actor, o, rec, changes);
+  } catch (e) {
+    console.error(`${ID} | counteract`, e); /* 0.14.4: said on the card */
+    r = { state: "stuck" };
+  }
   const rows = rec.rows.map((x, j) =>
-    j === i ? { ...x, done: r.state === "held" ? "held" : rec.read.mode === "reduce" ? `lowered by the GM` : "ended by the GM" } : x
+    j === i ? { ...x, done: r.state === "stuck" ? "it couldn't be changed: by hand" : r.state === "held" ? "held" : rec.read.mode === "reduce" ? `lowered by the GM` : "ended by the GM" } : x
   );
   return message.update({ [`flags.${ID}.counter.rows`]: rows, [`flags.${ID}.counter.changes`]: changes });
 }

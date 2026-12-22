@@ -19,13 +19,13 @@ import {
   undoFor,
   undoOnce,
 } from "./shared.mjs";
-import { isCastCard, feetBetween, spaceOf } from "./logic.mjs";
+import { isCastCard, feetBetween, spaceOf, isEmanation } from "./logic.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { readOnGain, readWouldGain, readTurnAura, readUse, lowerWords, readInstead } from "./lowerlogic.mjs";
 import { putTimed } from "./timers.mjs";
 import { readHolds, sentences } from "./sourcelogic.mjs";
 import { lowerCondition, turnEndTime, restoreLowered, addHolds, dropHolds, runningOf, recordRunning, copiesOf, gainPlain } from "./sources.mjs";
-import { counteracts } from "./counteract.mjs";
+import { counteractSlugs } from "./counteract.mjs";
 import { MAGIC } from "./commonlogic.mjs";
 
 export const loweringOn = () => {
@@ -453,8 +453,10 @@ export async function handleUse(message, kind = useCardKind(message)) {
     item = (await fromUuid(o.uuid).catch(() => null)) ?? (o.sourceId ? await fromUuid(o.sourceId).catch(() => null) : null);
   }
   if (!item) return null;
-  if (counteracts(item)) return null; /* 0.13.1: Treat Condition, a Surging Serum: counteracted, not lowered (counteract.mjs) */
+  const countered = counteractSlugs(item); /* 0.13.1: Treat Condition, a Surging Serum: counteracted, not lowered (counteract.mjs) */
   const read = readUse(item.system?.description?.value ?? "");
+  /* 0.14.4: but what it lowers besides is lowered (Tender Ministrations: frightened by 1, and for an animal a counteract of confused) */
+  if (countered) read.rows = read.rows.filter(r => !r.slugs.some(x => countered.includes(x)));
   if (!read.rows.length) return null;
   const magic = (item.system?.traits?.value ?? []).some(t => MAGIC.has(t));
   const rows = [],
@@ -644,7 +646,7 @@ export function areaFoesOf(spell) {
   const sys = spell?.system ?? {};
   if (sys.defense?.save || sys.defense?.passive || (sys.traits?.value ?? []).includes("attack") || Object.keys(sys.damage ?? {}).length)
     return null;
-  if (sys.area?.type !== "emanation" || !Number(sys.area?.value)) return null;
+  if (!isEmanation(sys.area) || !Number(sys.area?.value)) return null;
   for (const s of sentences(sys.description?.value ?? "")) {
     const m = /^enemies (?:with)?in the (?:area|emanation) are ([a-z-]+)(?: (\d+))?\b/i.exec(s);
     if (m) return [{ slug: m[1].toLowerCase(), value: m[2] ? Number(m[2]) : null }];
@@ -656,6 +658,7 @@ export function areaFoesOf(spell) {
 export async function handleAreaFoes(message) {
   if (!isActiveGM() || !loweringOn() || !isCastCard(message) || ownedElsewhere(message) || message.flags?.[ID]?.lowering)
     return null; /* review A11: the condition is lowering's; its floor needs holds too */
+  if (message.flags?.[ID]?.flat?.lost) return null; /* 0.14.4: a spell lost to its flat check; the GM's Void runs this again (flat.mjs) */
   const spell = message.item,
     caster = message.actor,
     tok = message.token ?? tokenOf(caster);

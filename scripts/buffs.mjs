@@ -8,13 +8,16 @@ import {
   isCastCard,
   spellEffectLinks,
   onlyForOthers,
-  undeadDiffers,
+  wrongKind,
+  casterToo,
+  emanationReachesAllies,
   buffShape,
   noTargetFallback,
   areaIncludesCaster,
   feetBetween,
   spaceOf,
   cardWords,
+  effectWords,
   harmingParts,
 } from "./logic.mjs";
 
@@ -43,7 +46,7 @@ export function ownedElsewhere(message) {
 }
 
 /** The facts buffShape reads, from the spell. */
-export function factsOf(spell) {
+export function factsOf(spell, rank = null) {
   const sys = spell?.system ?? {};
   return {
     damage: harmingParts(sys),
@@ -52,6 +55,9 @@ export function factsOf(spell) {
     targetText: sys.target?.value ?? "",
     area: sys.area ?? null,
     links: spellEffectLinks(sys.description?.value),
+    slug: spell?.slug ?? null,
+    name: spell?.name ?? null,
+    rank: rank ?? spell?.rank ?? null,
   };
 }
 
@@ -83,12 +89,12 @@ export async function handleCast(message, { blocked = [], secret = [], lost = fa
   const spell = message.item ?? (await fromUuid(message.flags.pf2e.origin.uuid).catch(() => null));
   const caster = message.actor ?? spell?.actor;
   if (!spell || !caster) return null;
-  const shape = buffShape(factsOf(spell));
+  const rank = Number(message.flags.pf2e.origin.castRank) || spell.rank || null;
+  const shape = buffShape(factsOf(spell, rank));
   if (!shape || (only && shape.mode !== "target")) return null; /* review 2 */
   const token = message.token ?? caster.getActiveTokens?.(false, true)?.[0] ?? null,
     scene = token?.parent ?? null;
-  const rank = Number(message.flags.pf2e.origin.castRank) || spell.rank || null,
-    cast = message.id;
+  const cast = message.id;
   const rows = [],
     done = new Set(),
     hiddenFromPlayers = tok => !!tok?.hidden,
@@ -138,11 +144,14 @@ export async function handleCast(message, { blocked = [], secret = [], lost = fa
   };
   let aura = false;
   try {
-    if (shape.mode === "self") await put(token, caster, true);
+    if (shape.mode === "gm") rows.push({ name: caster.name, state: shape.why });
+    else if (shape.mode === "self") await put(token, caster, true);
     else if (shape.mode === "area") {
       aura = await spreadsItself(shape.effect.uuid);
-      if (aura || areaIncludesCaster(spell.system?.target?.value)) await put(token, caster, true); /* review 8 */
-      if (!aura && token && scene) {
+      const line = spell.system?.target?.value,
+        others = !aura && emanationReachesAllies(spell.system?.description?.value, line); /* 0.14.4: Spirit Sense is its caster's alone */
+      if (!others || areaIncludesCaster(line)) await put(token, caster, true); /* review 8 */
+      if (others && token && scene) {
         const grid = scene.grid?.size ?? 100,
           feet = scene.grid?.distance ?? 5,
           here = spaceOf(token, grid);
@@ -163,11 +172,12 @@ export async function handleCast(message, { blocked = [], secret = [], lost = fa
       const uuids = [...new Set([...(message.flags?.[ID]?.targets ?? []), ...tb])];
       const toks = (await Promise.all(uuids.map(u => fromUuid(u).catch(() => null)))).filter(t => t?.actor);
       const notSelf = onlyForOthers(spell.system?.description?.value),
-        undeadOdd = undeadDiffers(spell.system?.target?.value);
+        line = spell.system?.target?.value,
+        odd = actor => wrongKind(line, !!actor.traits?.has?.("undead"));
       if (!toks.length) {
-        if (!notSelf && noTargetFallback(spell.system?.target?.value) === "caster") await put(token, caster, true);
+        if (!notSelf && noTargetFallback(line, spell.system?.area) === "caster" && !odd(caster)) await put(token, caster, true);
         else rows.push({ name: caster.name, state: "gm" });
-      }
+      } else if (!only && casterToo(line)) await put(token, caster, true); /* 0.14.4: "you and up to 5 willing creatures" */
       const skip = new Set(blocked ?? []),
         keep = only ? new Set(only) : null;
       for (const t of toks) {
@@ -185,8 +195,9 @@ export async function handleCast(message, { blocked = [], secret = [], lost = fa
           rows.push({ name: t.name, state: "notself", hidden: true, token: t.uuid });
           continue;
         } /* Lay on Hands on yourself: no +2 AC */
-        if (undeadOdd && t.actor.traits?.has?.("undead")) {
-          rows.push({ name: t.name, state: "undead", hidden: true, token: t.uuid });
+        const kind = odd(t.actor);
+        if (kind) {
+          rows.push({ name: t.name, state: kind, hidden: true, token: t.uuid });
           continue;
         }
         if (isDead(t.actor)) {
@@ -214,16 +225,25 @@ export async function handleCast(message, { blocked = [], secret = [], lost = fa
 export async function undo(message) {
   /* code review CM-2 (0.13.5): the one Undo (shared.mjs undoOnce, in the active GM's queue); the kept copies are dropped from the card */
   return undoOnce(message, "buff", async buff => {
+    let found = 0,
+      gone = 0;
     for (const r of buff.rows ?? []) {
       if (!r.effect && !r.imm) continue;
-      const doc = await fromUuid(r.token ?? r.actor).catch(() => null),
+      /* 0.14.4: the token may be off the scene by now: the creature itself, then (an unlinked token's went with it, and the effect too) */
+      const doc = (r.token ? await fromUuid(r.token).catch(() => null) : null) ?? (await fromUuid(r.actor).catch(() => null)),
         actor = doc?.actor ?? doc;
+      if (actor?.items) found++;
+      else gone++;
       if (r.imm && actor?.items?.get(r.imm))
         await actor.deleteEmbeddedDocuments("Item", [r.imm]); /* 0.3.0: Guidance's immunity from this cast */
       if (!r.effect) continue;
       if (!actor?.items?.get(r.effect)) continue; /* review 3: gone already (a later recast replaced it, or it ran out): put nothing back */
       await actor.deleteEmbeddedDocuments("Item", [r.effect]);
       if (r.old?.length) await restoreCopies(actor, r.old).catch(e => console.warn(`${ID} | undo`, e));
+    }
+    if (gone && !found) {
+      ui.notifications?.warn(`${effectWords(buff.effect)}: whoever has it can't be found, so nothing was undone.`);
+      return false; /* 0.14.4: not "undone" when nothing was */
     }
     return { [`flags.${ID}.buff.rows`]: (buff.rows ?? []).map(r => ({ ...r, old: null })) };
   });

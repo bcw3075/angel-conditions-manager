@@ -54,12 +54,33 @@ export function offerSustain(rec, turn) {
   return !(k && k.combat === turn.combat && k.round === turn.round);
 }
 
+/** 0.14.4: who a spell's text lets Dismiss it: "you" ("You can Dismiss the spell"), "target" ("Each target can Dismiss the spell's effects on
+    itself": Primal Herd, Vapor Form), or null when it says nothing (Heroism). */
+export function dismissedBy(html) {
+  const t = String(html ?? "")
+    .replace(/@UUID\[[^\]]*?([^.\]]*)\](?:\{([^}]*)\})?/g, (m, name, label) => ` ${label ?? name} `)
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ");
+  if (/\byou can(?: \w+)? dismiss\b/i.test(t)) return "you";
+  if (/\b(?:targets?|creature|it) can dismiss\b/i.test(t)) return "target";
+  return /\bdismiss(?:ed|ing)?\b/i.test(t.replace(/\bcan(?:'|’)t dismiss\b/gi, " ")) ? "you" : null;
+}
+
+/** 0.14.4: two casts of one spell are told apart by who has them: [{ ..., name }] with "Blood Ward (Goblin)" for a name more than one
+    of them has. who(rec): the names that may be shown. */
+export const toldApart = (recs = [], who = () => []) =>
+  recs.map(r => {
+    const names = recs.filter(x => x.name === r.name).length > 1 ? [...new Set(who(r))] : [];
+    return names.length ? { ...r, name: `${r.name} (${names.join(", ")})` } : r;
+  });
+
 /** Which running spells a Sustain or Dismiss card means: the only one with something tied to it, else the player picks. recs: the
-    caster's running spells that have something tied to them (a sustained one only, for a Sustain). */
-export function meant(kind, recs = []) {
+    caster's running spells that have something tied to them (a sustained one only, for a Sustain). sure: false when the only one may still
+    not be the one meant, so it is asked (0.14.4). */
+export function meant(kind, recs = [], { sure = true } = {}) {
   const list = (recs ?? []).filter(r => kind !== "sustain" || r.sustained);
   if (!list.length) return { pick: null, choices: [] };
-  if (list.length === 1) return { pick: list[0].key, choices: [] };
+  if (list.length === 1 && sure) return { pick: list[0].key, choices: [] };
   return { pick: null, choices: list.map(r => ({ key: r.key, name: r.name })) };
 }
 
@@ -83,6 +104,9 @@ export function endWords(rec, { gm = false } = {}) {
   );
   if (gm && rec?.holds)
     out.push(`${rec.holds === 1 ? "A hold" : `${rec.holds} holds`} tied to it no longer ${rec.holds === 1 ? "counts" : "count"}.`);
+  /* 0.14.4: what Foundry or another module wouldn't let go */
+  if (gm && rec?.stuck?.length)
+    out.push(`Couldn't be taken off: ${rec.stuck.map(t => what(t, gm)).join(", ")}. Left to the GM: take ${rec.stuck.length === 1 ? "it" : "them"} off by hand.`);
   if (rec?.undone) out.push("(Undone by the GM.)");
   return out;
 }

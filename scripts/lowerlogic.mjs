@@ -11,6 +11,8 @@ const slugOf = w =>
     .toLowerCase()
     .replace(/\s+/g, "-");
 const named = t => [...new Set([...t.matchAll(new RegExp(`\\b(${condAlt})\\b`, "g"))].map(m => slugOf(m[1])))];
+/** 0.14.4: dying isn't this feature's to lower (coming back from it is a feature of its own), so a use that names it is the GM's. */
+const DYING = /\bdying\b/;
 
 /** "Anytime you gain the frightened condition, reduce its value by 1" (Bravery, Friend of Fear, Cold Iron Stomach, Aura of Courage's
     first half, The Keep, The Fool, Guided Introspection's "to a minimum of 1"): [{ slug, by, min, avoid }]. avoid: a value cut to 0
@@ -23,7 +25,10 @@ export function readOnGain(text) {
     if (/\breduce the (?:status )?penalty\b|\breduce the duration\b|\bflat check\b/.test(t)) continue;
     const w = /\b(?:whenever|anytime|any time|when|if)\b[^.]*?\b(?:gain|become|becomes|would become|would gain)\b/.exec(t);
     const rest = t.slice(w.index),
-      m = /\breduc\w*\b[^.]*?\bby (\d+|one|two)\b(?:[^.]*?\bminimum of (\d+))?/.exec(rest);
+      /* 0.14.4: its value is what is reduced, as it comes ("reduce its value by 1", "reduce the amount by 1"): not a value that goes down
+         later ("reducing by 1 only when they see the sunset": Sunset Dependent; "this condition's value reduces by 1 at the start of each
+         day"), nor something else ("the objects' Hardness is reduced by 5") */
+      m = /\breduc\w*\b(?:(?!\bby\b)[^.])*?\b(?:value|amount|condition)\b[^.]*?\bby (\d+|one|two)\b(?:[^.]*?\bminimum of (\d+))?/.exec(rest);
     if (!m) continue;
     const head = rest.slice(0, m.index),
       slugs = named(head);
@@ -120,7 +125,9 @@ export function readUse(text) {
     .split(/<\/p>|<br\s*\/?>|\n+/)
     .filter(p => p.trim());
   const list = paras.flatMap(p => {
-    const ss = sentences(p);
+    /* 0.14.4: "Reduce your frightened condition value by 1, and attempt a Fortitude save to ..." (Shake it Off): the save's part hangs on
+       its degree, the first part doesn't */
+    const ss = sentences(p).flatMap(x => x.split(/(?<=\bby (?:\d+|one|two)), and (?=attempt\b)/i));
     return /^\s*(?:<[^>]+>\s*)*(?:critical success|success|failure|critical failure)\b/i.test(p.replace(/<[^>]+>/g, " ").trim())
       ? ss.map(x => ({ s: x, degree: true }))
       : ss.map(x => ({ s: x }));
@@ -171,8 +178,10 @@ export function readUse(text) {
       gm.push(s);
       continue;
     }
+    const dying = DYING.test(span);
+    if (dying) gm.push(s); /* 0.14.4: "reduces their doomed or dying condition by 1" (Steal Death): doomed is offered, dying is the GM's */
     const pick =
-      slugs.length > 1 &&
+      (slugs.length > 1 || dying) &&
       /\bor\b/.test(span) &&
       !/\band\b/.test(span.replace(/\b(\w+) and (\w+) conditions? values?\b/, "")) &&
       /\bone\b|\bor\b/.test(span);
