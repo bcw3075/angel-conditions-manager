@@ -152,6 +152,8 @@ export function degreeTexts(html) {
 }
 const ON_TOP = /\b(?:also|additional(?:ly)?|in addition|as well)\b/i;
 
+/** A result for some creatures only: starting with "If", it goes to the GM and is never put on. */
+const onlyIf = x => (/^if\b/i.test(x) ? x : `If it applies: ${x}`);
 const THE_SAVE =
   "(?:(?:the|its|their|his|her|a|an|this|that|these|those) )?(?:basic )?(?:(?:Fortitude|Reflex|Will) )?(?:saves?|saving throws?)";
 const PLAIN_WHO =
@@ -221,11 +223,11 @@ export function failingSentences(html) {
       const before = x.slice(0, m.index).trim();
       words =
         /\b(?:if|unless)\b/i.test(m[1]) || /\b(?:you|ally|allies)$/i.test(before) || /\bthat (?:are|is)\b/i.test(x)
-          ? `If ${x}`
+          ? onlyIf(x)
           : `It ${m[1]}${m[5] ?? ""}.`;
     } else continue;
     /* "that critically fails and is within 120 feet", "that fails while clumsy 4", "or fails while already clumsy 2": some of them */
-    if (/^(?:It )?(?:and|or|but|while|when|if|in|within|with|on|at|by|whose)\b/i.test(words)) words = `If ${x}`;
+    if (/^(?:It )?(?:and|or|but|while|when|if|in|within|with|on|at|by|whose)\b/i.test(words)) words = onlyIf(x);
     words = words
       .replace(/^It's /i, "It is ")
       .replace(/^(It \w+) additionally /i, "$1 also ")
@@ -242,7 +244,7 @@ export function failingSentences(html) {
         /^It (.*?) (and|or) (are|become|fall|take|gain)\b/i,
         (_, a, and, v) => `It ${a} ${and} ${v.toLowerCase() === "are" ? "is" : `${v.toLowerCase()}s`}`
       );
-    if (only || saves > 1 || (whom != null && !PLAIN_WHO.test(whom.trim()))) words = `If ${x}`;
+    if (only || saves > 1 || (whom != null && !PLAIN_WHO.test(whom.trim()))) words = onlyIf(x);
     if (!out.some(o => o.degree === degree && o.words === words)) out.push({ degree, words });
   }
   /* the same condition told twice for one degree: versions of it (by the actions spent), so which one is the GM's to say */

@@ -296,7 +296,7 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     const b = goblin(),
       n = await save(b, item("Howl"), 0, { stat: "will" });
     assert.ok(!b.hasCondition("fleeing"));
-    assert.ok(rows(n).some(r => /120 feet/.test(r.text)));
+    assert.ok(rows(n).some(r => /If it applies: Any creature .*120 feet/.test(r.text)));
   });
 
   /* ---------- "As failure, but" ---------- */
