@@ -2,7 +2,7 @@
    and the fading of any condition that keeps a fade record (a save's result read by spellsaves.mjs: "This condition value decreases by 1
    every 24 hours"). Automatic work runs on the active GM's page. */
 import { ID, handedOver, nameHidden } from "./effect.mjs";
-import { askUndo, button, esc, isActiveGM, later, tokenOf, undoFor, undoOnce } from "./shared.mjs";
+import { askUndo, button, drainCount, esc, giveBack, isActiveGM, later, tokenOf, undoFor, undoOnce } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { isCastCard } from "./logic.mjs";
 import { serverNow } from "./clock.mjs";
@@ -102,7 +102,8 @@ export async function handleAbility(message, kind = abilityCardKind(message)) {
   rec.from = had;
   rec.to = res.to;
   if (base) {
-    await base.update({ "system.value.value": Math.max(res.to, had), [`flags.${ID}.fade`]: fade });
+    const { took } = await drainCount(target, () => base.update({ "system.value.value": Math.max(res.to, had), [`flags.${ID}.fade`]: fade }));
+    if (took) rec.took = took; /* 0.14.4: the hit points drained took, for the Undo */
     rec.item = base.id;
     rec.fadeWas = fadeWas;
   } else {
@@ -113,7 +114,9 @@ export async function handleAbility(message, kind = abilityCardKind(message)) {
     } else {
       src.system.value.value = res.to;
       src.flags = { ...(src.flags ?? {}), [ID]: { fade } };
-      const [made] = await target.createEmbeddedDocuments("Item", [src]);
+      const { out, took } = await drainCount(target, () => target.createEmbeddedDocuments("Item", [src])),
+        [made] = out;
+      if (took) rec.took = took;
       rec.made = made?.id ?? null;
       rec.item = made?.id ?? null;
     }
@@ -142,6 +145,7 @@ export async function undoAbility(message) {
         "system.value.value": rec.from,
         [`flags.${ID}.fade`]: rec.fadeWas ? rec.fadeWas : new foundry.data.operators.ForcedDeletion(),
       });
+    await giveBack(a, rec.took ?? 0);
   });
 }
 undoFor("abilityCond", undoAbility);

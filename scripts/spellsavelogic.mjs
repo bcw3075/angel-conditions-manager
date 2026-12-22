@@ -77,14 +77,14 @@ export function degreeTexts(html) {
      "Each time") is the GM's: it is a later save, not this one's result */
   let must =
     out[1] == null
-      ? /(?:^|[.!]\s+)([^.!]*?)\bmust (?:succeed (?:at|on)|pass) an? (?:DC \d+ )?(?:basic )?(?:Fortitude|Reflex|Will) (?:save|saving throw)(?: save)?(?: against [^,.]*?)?,? or (?:it |they )?([^.]*\.)/i.exec(
+      ? /(?:^|[.!]\s+)([^.!]*?)\bmust (?:each |immediately )?(?:succeed (?:at|on)|pass|attempt|make) an? (?:DC \d+ )?(?:basic )?(?:Fortitude|Reflex|Will) (?:save|saving throw)(?: save| saving throw)?(?: against [^,.]*?)?,? or (?:it |they )?([^.]*\.)/i.exec(
           body
         )
       : null;
   /* 0.14.2: "... must attempt a DC 37 Fortitude save to avoid becoming Sickened 1 (or Sickened 2 on a critical failure)." */
   const must2 =
     !must && out[1] == null
-      ? /(?:^|[.!]\s+)([^.!]*?)\bmust attempt an? (?:DC \d+ )?(?:Fortitude|Reflex|Will) (?:save|saving throw)(?: save)?(?: against [^,.]*?)? to avoid (becoming [^.]*\.)/i.exec(
+      ? /(?:^|[.!]\s+)([^.!]*?)\bmust (?:each |immediately )?(?:succeed (?:at|on)|attempt|make) an? (?:DC \d+ )?(?:Fortitude|Reflex|Will) (?:save|saving throw)(?: save| saving throw)?(?: against [^,.]*?)? to avoid (becoming [^.]*\.)/i.exec(
           body
         )
       : null;
@@ -139,11 +139,120 @@ export function degreeTexts(html) {
         : result;
     out.fail = true;
   }
+  /* 0.14.4 (live): the result told of whoever fails, or before "on a failed save" */
+  const from = { 0: out[0] != null, 1: out[1] != null };
+  for (const { degree: d, words } of failingSentences(s)) {
+    if (from[d]) continue; /* that degree is told already ("On a failure, ...") */
+    out[d] = `${out[d] ? `${out[d]} ` : ""}${words}`;
+    if (d === 1) out.fail = true;
+  }
   /* 0.14.4: "On a critical failure, the creature is also Stunned 3.": on top of what a failure does */
   if (out[1] != null && out[0] != null && ON_TOP.test(out[0])) out[0] = `${out[1]} ${out[0]}`;
   return bracketed(out);
 }
 const ON_TOP = /\b(?:also|additional(?:ly)?|in addition|as well)\b/i;
+
+const THE_SAVE =
+  "(?:(?:the|its|their|his|her|a|an|this|that|these|those) )?(?:basic )?(?:(?:Fortitude|Reflex|Will) )?(?:saves?|saving throws?)";
+const PLAIN_WHO =
+  /^(?:(?:an?|any|each|every|the|all|those|other|affected) )*(?:creatures?|targets?|enem(?:y|ies)|foes?|opponents?|those|they)(?: (?:in|within|caught in) the (?:area|line|cone|burst|emanation))?$/i;
+/** 0.14.4 (live test: Vomit Swarm put nothing on): results a text gives in plain sentences, no result paragraphs and no "On a failure,":
+    "A creature that fails its saving throw also becomes Sickened 1.", "On a failed save, they also fall Prone.", "... and is Drained 1 if
+    it fails its save.", "If it fails, it is also Stupefied 1 for 1 round.": [{ degree: 1 | 0, words }]. One for some creatures only
+    ("Undead targets that fail", a paragraph for undead), or in a text with several saves, starts with "If" and so goes to the GM. */
+export function failingSentences(html) {
+  const s = String(html ?? "");
+  /* a spell's own save is only words in its text, so a check beside it is a second one */
+  const asked = [...s.matchAll(/@Check\[(?:type:)?(?:fortitude|reflex|will)\b/gi)].length;
+  const own = /\bbasic (?:Fortitude|Reflex|Will) sav/i.test(s.replace(/@Check\[[^\]]*\](?:\{[^}]*\})?/g, " "));
+  const saves = asked && own ? asked + 1 : asked;
+  const out = [];
+  const body = s
+    .replace(/<p>\s*<strong>\s*Heightened[^<]*<\/strong>[\s\S]*?<\/p>/gi, " ")
+    /* a paragraph for one kind of creature or for an amped cantrip, or one of a list's choices: marked, so its results are the GM's */
+    .replace(/<p>([\s\S]*?)<\/p>|<li>([\s\S]*?)<\/li>/gi, (all, p, li) => {
+      const name = li != null ? "li" : (/^\s*<strong>\s*([^<]*?)\s*<\/strong>/i.exec(p)?.[1] ?? "");
+      if (li == null && !/\b(?:creatures?|undead|living|constructs?|targets?|allies|enemies|amp(?:ed)?)\b/i.test(name)) return all;
+      const t = (li ?? p).replace(/^\s*<strong>[^<]*<\/strong>/i, "").trim();
+      return ` <p>ONLY ${t.replace(/([.!]\s+)(?=[A-Z@<])/g, "$1ONLY ")}</p> `;
+    });
+  const cond = `(?:${COND_NAMES()}|knocked)`;
+  const tail = new RegExp(
+    `\\b((?:is|are|becomes?|falls?|gets?) (?:also |additionally )?${cond}\\b[^,;()]*?),? (?:if (?:it|they|the (?:target|creature)s?) (critically )?fails? ${THE_SAVE}|on a (?:(critical) failure|(critically )?failed ${THE_SAVE}|failure))( \\([^)]*\\))?\\.$`,
+    "i"
+  );
+  const who = new RegExp(
+    `^(.{0,80}?) (?:that|who) (critically )?fails?(?: ${THE_SAVE})?(?: against this [a-z]+)? ((?:also |additionally )?[a-z']+ .*)$`,
+    "i"
+  );
+  const lead = new RegExp(
+    `^(?:On a (?:(critical) failure|(critically )?failed ${THE_SAVE}|failure)|If (?:it|they|the (?:target|creature)|an? (?:target|creature)) (critically )?fails?(?: ${THE_SAVE})?), (.*)$`,
+    "i"
+  );
+  /* "(DC 20 Reflex save; on a critical failure, the creature is also Drained 1)": a sentence of its own */
+  const text = plainText(body).replace(
+    /\(([^();]*\bsav[^();]*); (on a (?:critical )?failure,? )([^()]*(?:\([^()]*\))?[^()]*)\)\.?/gi,
+    (_, save, on, rest) => `(${save}). ${on.charAt(0).toUpperCase()}${on.slice(1).replace(/,? $/, ", ")}${rest}.`
+  );
+  for (const raw of text.split(/(?<=[.!])\s+/)) {
+    const only = /^ONLY /.test(raw);
+    const x = raw
+      .replace(/^(?:ONLY )+/, "")
+      .replace(/^(?:Additionally|In addition|Furthermore|However),? /i, "")
+      .trim();
+    if (!/\bfail(?:s|ed|ure)?\b/i.test(x) || !new RegExp(`\\b${cond}\\b`, "i").test(x)) continue;
+    let degree,
+      words,
+      whom = null;
+    let m = who.exec(x);
+    if (m) {
+      degree = m[2] ? 0 : 1;
+      whom = m[1];
+      words = `It ${m[3]}`;
+    } else if ((m = lead.exec(x))) {
+      degree = m[1] || m[2] || m[3] ? 0 : 1;
+      words = m[4].replace(
+        /^(?:they|the (?:creature|target)s?|an? (?:creature|target)|(?:creatures|targets|enemies)) (?!that\b|who\b|in\b|with\b)/i,
+        "It "
+      );
+      words = words.charAt(0).toUpperCase() + words.slice(1);
+    } else if ((m = tail.exec(x))) {
+      degree = m[2] || m[3] || m[4] ? 0 : 1;
+      const before = x.slice(0, m.index).trim();
+      words =
+        /\b(?:if|unless)\b/i.test(m[1]) || /\b(?:you|ally|allies)$/i.test(before) || /\bthat (?:are|is)\b/i.test(x)
+          ? `If ${x}`
+          : `It ${m[1]}${m[5] ?? ""}.`;
+    } else continue;
+    /* "that critically fails and is within 120 feet", "that fails while clumsy 4", "or fails while already clumsy 2": some of them */
+    if (/^(?:It )?(?:and|or|but|while|when|if|in|within|with|on|at|by|whose)\b/i.test(words)) words = `If ${x}`;
+    words = words
+      .replace(/^It's /i, "It is ")
+      .replace(/^(It \w+) additionally /i, "$1 also ")
+      .replace(
+        /[,;] and (?:those|creatures|targets|enemies|any) (?:that|who) critically fail(?: the save)?,? /i,
+        ", and on a critical failure they "
+      )
+      .replace(/\bon a critically failed (?:save|saving throw)\b/gi, "on a critical failure")
+      .replace(/^It (also )?(are|become|fall|take|gain|get|have|suffer|drop)\b/i, (_, also, v) => {
+        const one = { are: "is", have: "has" }[v.toLowerCase()] ?? `${v.toLowerCase()}s`;
+        return `It ${also ?? ""}${one}`;
+      })
+      .replace(
+        /^It (.*?) (and|or) (are|become|fall|take|gain)\b/i,
+        (_, a, and, v) => `It ${a} ${and} ${v.toLowerCase() === "are" ? "is" : `${v.toLowerCase()}s`}`
+      );
+    if (only || saves > 1 || (whom != null && !PLAIN_WHO.test(whom.trim()))) words = `If ${x}`;
+    if (!out.some(o => o.degree === degree && o.words === words)) out.push({ degree, words });
+  }
+  /* the same condition told twice for one degree: versions of it (by the actions spent), so which one is the GM's to say */
+  const named = o =>
+    (o.words.match(new RegExp(`\\b(?:${COND_NAMES()})\\b(?!\\s*(?:\\d+ )?on a critical)`, "gi")) ?? []).map(x => x.toLowerCase());
+  for (const o of out)
+    if (!/^If /.test(o.words) && out.some(x => x !== o && x.degree === o.degree && named(x).some(c => named(o).includes(c))))
+      o.twice = true;
+  return out.map(({ degree, words, twice }) => ({ degree, words: twice ? `If this version of it was used: ${words}` : words }));
+}
 
 /** 0.14.4: a failure's words with the critical failure's in the same sentence, no bracket: "is Sickened 3, and on a critical failure the
     creature is also Blinded for 1 minute", "Drained 1, and Paralyzed for 1 round on a critical failure": { fail, crit } or null (then

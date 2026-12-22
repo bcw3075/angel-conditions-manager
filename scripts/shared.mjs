@@ -331,6 +331,17 @@ const drainedOn = actor =>
   new Map(
     (actor?.itemTypes?.condition ?? []).filter(c => c.slug === "drained" && c.active !== false).map(c => [c.id, Number(c.value) || 1])
   );
+/** Do something that may put drained on or raise it, and answer { out: what it answered, took: the hit points drained took }, so its Undo can
+    give them back (0.14.4: every feature with an Undo, not only afflictions). */
+export async function drainCount(actor, fn) {
+  const before = hpOf(actor)?.value ?? null,
+    had = drainedOn(actor),
+    top = Math.max(0, ...had.values()),
+    out = await fn();
+  /* only the highest copy counts: a lower one beside it takes nothing */
+  const steps = Math.max(0, ...drainedOn(actor).values()) - top;
+  return { out, took: steps > 0 ? await drainedTook(actor, before, steps) : 0 };
+}
 /** Do something that puts conditions back (an Undo) with the hit points as they were: drained put back would take its own again (0.14.4). */
 export async function sameHp(actor, fn) {
   const before = hpOf(actor)?.value ?? null,

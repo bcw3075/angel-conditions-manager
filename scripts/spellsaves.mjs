@@ -4,7 +4,7 @@
    the text says in a way this can't read is left to the GM on a GM-only line. The card says what went on, with the GM's Undo. A hero
    point's reroll of the save takes back what the first result put on. */
 import { ID, immuneTo, notUnderstood, nameHidden, handedOver, escHTML, applyEffect, restoreCopies, effectsFrom } from "./effect.mjs";
-import { askUndo, button, tokenOf, undoFor, undoOnce, troopOf } from "./shared.mjs";
+import { askUndo, button, drainCount, giveBack, tokenOf, undoFor, undoOnce, troopOf } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { putTimed } from "./timers.mjs";
 import {
@@ -248,7 +248,10 @@ export async function onSpellSave(saver, save, message, slot) {
           continue;
         }
         try {
-          const row = await putOn(actor, token, c, { caster, casterToken, spell, save, name, hidden });
+          const { out: row, took } = await drainCount(actor, () =>
+            putOn(actor, token, c, { caster, casterToken, spell, save, name, hidden })
+          );
+          if (took) row.took = took; /* 0.14.4 (live): the hit points drained took, for the Undo */
           if (c.instead && row.state === "on") row.instead = c.instead;
           if (c.raisedFrom != null && row.state === "on") row.add = Math.max(0, Number(row.value) - c.raisedFrom);
           rows.push(row);
@@ -627,14 +630,16 @@ async function degreeEffects(actor, token, spell, html, save, { caster, casterTo
     if (!link.degrees && (pick === false || pick === null)) continue; /* not by degree (the prose says who gets it), or not this degree's */
     if (pick) selections = pick;
     const cast = save.card ?? message?.id ?? null;
-    const res = await applyEffect(actor, link.uuid, {
-      caster,
-      token: casterToken,
-      spell,
-      rank: castRank(spell, save),
-      cast: `${cast}:${actor.uuid}`,
-      selections,
-    });
+    const { out: res, took } = await drainCount(actor, () =>
+      applyEffect(actor, link.uuid, {
+        caster,
+        token: casterToken,
+        spell,
+        rank: castRank(spell, save),
+        cast: `${cast}:${actor.uuid}`,
+        selections,
+      })
+    );
     if (res.state === "on" || res.state === "renewed") {
       for (const c of actor.items.filter(i => i.type === "condition" && i.flags?.pf2e?.grantedBy?.id === res.effect.id))
         granted.add(c.slug);
@@ -646,6 +651,7 @@ async function degreeEffects(actor, token, spell, html, save, { caster, casterTo
         old: res.old ?? [],
         actor: actor.uuid,
         hidden,
+        ...(took ? { took } : {}),
       });
     } else if (res.state === "already") {
       /* review W8 (0.14.1): the cast card's own Apply (or this module) already put it on: its grants still aren't put on again */
@@ -792,6 +798,7 @@ async function undoRows(rows) {
       const a = await fromUuid(r.actor).catch(() => null);
       if (a?.items.has(r.effect)) await a.deleteEmbeddedDocuments("Item", [r.effect]).catch(e => console.warn(`${ID} | undo`, e));
       if (a && r.old?.length) await restoreCopies(a, r.old).catch(e => console.warn(`${ID} | undo`, e));
+      if (a && r.took) await giveBack(a, r.took);
       continue;
     }
     if (r.state === "immunity") {
@@ -807,6 +814,7 @@ async function undoRows(rows) {
        first (it puts the original back without swapping again), then the original comes off below */
     const mine = r.effect ?? r.made;
     if (mine && !actor.items.has(mine)) await unswap(actor, mine).catch(e => console.warn(`${ID} | undo`, e));
+    const was = left.length;
     if (r.effect && actor.items.has(r.effect))
       await actor.deleteEmbeddedDocuments("Item", [r.effect]).catch(e => console.warn(`${ID} | undo`, e));
     /* review 7: only while the condition is still as this put it (another source may have raised it since) */ else if (
@@ -850,6 +858,8 @@ async function undoRows(rows) {
           .update({ [`flags.${ID}.fade`]: r.fadeWas ? r.fadeWas : new foundry.data.operators.ForcedDeletion() })
           .catch(e => console.warn(`${ID} | undo`, e));
     }
+    /* 0.14.4 (live): what drained took comes back with it, unless the condition has changed since and stays */
+    if (r.took && left.length === was) await giveBack(actor, r.took).catch(e => console.warn(`${ID} | undo`, e));
   }
   return left;
 }

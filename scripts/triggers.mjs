@@ -12,6 +12,8 @@ import {
   damageRollClass,
   docSync,
   esc,
+  drainCount,
+  giveBack,
   isActiveGM,
   later,
   tokenOf,
@@ -373,23 +375,29 @@ export async function fireAbility(
           /* 0.14.3: "for N rounds" counts on the turns of whoever set it off (the damage's origin, else the creature whose turn it is), so
              "slowed 1 for 1 round" from a blow is still there on its own next turn; "until the end of its next turn" is its own */
           const by = p.duration.expiry === "turn-end" ? null : origin?.combatant ? origin : (game.combat?.combatant?.actor ?? null);
-          const eff = await putTimed(actor, {
-            slug: p.slug,
-            value: p.value ?? 1,
-            duration: p.duration,
-            origin: by && by.uuid !== actor.uuid ? by : null,
-            rules: p.value == null ? { whole: true } : null,
-            hidden,
-            source: item.name,
-            label: item.name,
-          });
+          const { out: eff, took } = await drainCount(actor, () =>
+            putTimed(actor, {
+              slug: p.slug,
+              value: p.value ?? 1,
+              duration: p.duration,
+              origin: by && by.uuid !== actor.uuid ? by : null,
+              rules: p.value == null ? { whole: true } : null,
+              hidden,
+              source: item.name,
+              label: item.name,
+            })
+          );
+          undo.took = (undo.took ?? 0) + took;
           if (eff) {
             undo.made.push(eff.id);
             done.push(`${name} is ${word} for ${p.duration.value} ${p.duration.unit.replace(/s$/, p.duration.value === 1 ? "" : "s")}.`);
           }
         } else {
           /* 0.14.3: a copy that ends by itself is no reason to skip this one, and the value is the one that arrived */
-          const got = await gainPlain(actor, p.slug, p.value ?? null, { source: { [`flags.${ID}.trigger`]: card.id } });
+          const { out: got, took } = await drainCount(actor, () =>
+            gainPlain(actor, p.slug, p.value ?? null, { source: { [`flags.${ID}.trigger`]: card.id } })
+          );
+          undo.took = (undo.took ?? 0) + took; /* 0.14.4: the hit points drained took, for the Undo */
           if (got.state === "already") {
             done.push(`${name} is already ${p.value ? `${p.slug} ${got.to}` : p.slug}.`);
             continue;
@@ -561,6 +569,7 @@ export async function undoTrigger(message) {
         const it = actor.items.get(k.id);
         if (it && k.was != null) await game.pf2e.ConditionManager.updateConditionValue(it.id, actor, k.was);
       }
+      await giveBack(actor, c.undo?.took ?? 0);
     }
   });
 }

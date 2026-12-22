@@ -10,6 +10,13 @@ const DEGREES = ["criticalFailure", "failure", "success", "criticalSuccess"];
 
 /* the texts as PF2e 8.7.2 has them, without their heightened, trigger and craft lines */
 const TEXTS = {
+  "Vomit Swarm": { type: "spell", system: {"defense":{"save":{"basic":true,"statistic":"reflex"}},"damage":{"0":{"category":null,"formula":"2d8","kinds":["damage"],"materials":[],"type":"piercing"}},"duration":{"sustained":false,"value":""},"traits":{"value":["concentrate","manipulate"]}}, html: "<p>You belch forth a swarm of magical vermin. You evoke and shape the creatures from your own imagination, allowing you to change the appearance of the creatures (typically a mix of centipedes, roaches, wasps, and worms), but this doesn't change the effect of the spell. The vermin swarm over anyone in the area, their bites and stings dealing @Damage[2d8[piercing]] damage (basic Reflex save). A creature that fails its saving throw also becomes @UUID[Compendium.pf2e.conditionitems.Item.Sickened]{Sickened 1}. Once the spell ends, the swarm disappears.</p>" },
+  "Chill Touch": { type: "spell", system: {"defense":{"save":{"basic":true,"statistic":"fortitude"}},"damage":{"0":{"applyMod":true,"category":null,"formula":"1d4","kinds":["damage"],"materials":[],"type":"void"}},"duration":{"sustained":false,"value":""},"traits":{"value":["cantrip","concentrate","manipulate","void"]}}, html: "<p>Siphoning void energy into yourself, your hand radiates a pale darkness. Your touch weakens the living and disorients undead, possibly even causing them to flee. The effect depends on whether the target is living or undead.</p><ul><li><strong>Living Creature</strong> The spell deals void damage equal to 1d4 plus your spellcasting modifier. The target attempts a basic Fortitude save, but is also @UUID[Compendium.pf2e.conditionitems.Item.Enfeebled]{Enfeebled 1} for 1 round on a critical failure.</li><li><strong>Undead Creature</strong> The target is @UUID[Compendium.pf2e.conditionitems.Item.Off-Guard] for 1 round on a failed Fortitude save. On a critical failure, the target is also @UUID[Compendium.pf2e.conditionitems.Item.Fleeing] for 1 round unless it succeeds at a Will save.</li></ul>" },
+  "Rip the Spirit": { type: "spell", system: {"defense":{"save":{"basic":true,"statistic":"fortitude"}},"damage":{"0":{"applyMod":false,"category":null,"formula":"5d6","kinds":["damage"],"type":"void"}},"duration":{"sustained":false,"value":""},"traits":{"value":["death","void"]}}, html: "<p>You supernaturally rip the spirit from a living creature's body, dooming the target to pain and death. The target takes 5d6 void damage, depending on its basic Fortitude save, and is @UUID[Compendium.pf2e.conditionitems.Item.Drained]{Drained 1} if it fails its save. The spell's effect is based on how many actions you spend when Casting the Spell.</p><p><span class=\"action-glyph\">1</span> <strong>(somatic)</strong> The spell targets one living creature in range.</p><p><span class=\"action-glyph\">2</span> <strong>(somatic, verbal)</strong> The spell targets one living creature in range and the damage is @Damage[10d6[void]] damage instead of 5d6.</p><p><span class=\"action-glyph\">3</span> <strong>(material, somatic, verbal)</strong> The spell targets all living creatures in a 30-foot emanation.</p>" },
+  "Soul Shriek": { type: "action", system: {"traits":{"value":["arcane","auditory","mental","sonic"]}}, html: "<p>The aluum enforcer emits a keening wail in a @Template[cone|distance:15] that deals @Damage[9d6[sonic]|options:area-damage] damage (@Check[fortitude|dc:27|basic|options:area-effect,inflicts:stunned] save). A creature that fails its save is @UUID[Compendium.pf2e.conditionitems.Item.Stunned]{Stunned 1}, or @UUID[Compendium.pf2e.conditionitems.Item.Stunned]{Stunned 3} on a critical failure.</p><p>The aluum can't use Soul Shriek again for [[/gmr 1d4 #Recharge Soul Shriek]]{1d4 rounds}.</p>" },
+  "Howl": { type: "action", system: {"traits":{"value":["auditory","concentrate","fear","incapacitation","mental","primal"]}}, html: "<p><strong>Frequency</strong> Three times per day</p><p><strong>Effect</strong> The wendigo unleashes a forlorn howl that can be heard up to 1 mile away. Any creature that hears the howl must succeed at a @Check[will|dc:38|options:area-effect,inflicts:frightened,inflicts:fleeing] save or be @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 1}. Any creature that critically fails and is within 120 feet of the wendigo is instead @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 3}, and is also @UUID[Compendium.pf2e.conditionitems.Item.Fleeing] for [[/gmr 1d4 #rounds]]{1d4 rounds} (or until it's no longer frightened, whichever comes first).</p><p>A creature frightened by a wendigo's howl still naturally recovers from its fright but can't reduce it below frightened 1 in this way until 1 hour has passed or magic is used. Whether it succeeds or fails its save, a creature is then temporarily immune to that wendigo's Howl for 24 hours.</p>" },
+  "Breathe Death": { type: "action", system: {"traits":{"value":["divine","poison"]}}, html: "<p>The Daemonic Infector exhales a @Template[line|distance:30] of concentrated fumes.</p><p>Each creature in the area takes @Damage[12d10[poison]|options:area-damage] damage (@Check[fortitude|dc:44|basic|options:area-effect,inflicts:drained] save; on a critical failure the creature is also @UUID[Compendium.pf2e.conditionitems.Item.Drained]{Drained 1}).</p><p>The Infector can't Breathe Death again for [[/gmr 1d4 #Recharge Breathe Death]]{1d4 rounds}.</p>" },
+  "Noxious Breath": { type: "action", system: {"traits":{"value":[]}}, html: "<p>The grauladon hisses and unleashes a nauseating cloud of halitosis in a @Template[cone|distance:15]. Each creature in the area must succeed at a @Check[fortitude|dc:18] saving throw or be @UUID[Compendium.pf2e.conditionitems.Item.Sickened]{Sickened 1} (@UUID[Compendium.pf2e.conditionitems.Item.Sickened]{Sickened 2} on a critical failure).</p><p>The grauladon can't use Noxious Breath or Reactive Breath again for [[/gmr 1d4 #Recharge Noxious Breath]]{1d4 rounds}.</p>" },
   "Burning Badger Guts Snare": { type: "consumable", system: {"traits":{"value":["consumable","fire","mechanical","snare","trap"]}}, html: "<p>When a creature enters the trapped square, putrefied badger guts coated in hyper-flammable oil and several other incendiary reactants catch fire and are dumped in the snare's square, as well as up to two adjacent squares that you choose when you set the snare. The burning oil deals @Damage[5d8[fire]] damage to any creatures in the affected squares. Those creatures must attempt a @Check[fortitude|dc:27|options:damaging-effect|showDC:all] save.</p><p><strong>Critical Success</strong> The creature is unaffected.</p><p><strong>Success</strong> The creature takes half damage and @Damage[1d8[persistent,fire]] damage.</p><p><strong>Failure</strong> The creature takes full damage and @Damage[2d8[persistent,fire]] damage, and is @UUID[Compendium.pf2e.conditionitems.Item.Sickened]{Sickened 1}.</p><p><strong>Critical Failure</strong> As failure, but the creature is @UUID[Compendium.pf2e.conditionitems.Item.Sickened]{Sickened 2}.</p>" },
   "Phantasmal Killer": { type: "spell", system: {"defense":{"save":{"basic":false,"statistic":"will"}},"duration":{"sustained":false,"value":""},"traits":{"value":["concentrate","death","emotion","fear","illusion","manipulate","mental"]}}, html: "<p>You create a phantasmal image of the most fearsome creature imaginable to the target. Only the spell's target can see the killer, though you can see the vague shape of the illusion as it races forth to attack. The effect of the killer is based on the outcome of the target's Will save.</p><p><strong>Critical Success</strong> The target is unaffected.</p><p><strong>Success</strong> The target takes @Damage[4d6[mental]] damage and is @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 1}.</p><p><strong>Failure</strong> The target takes @Damage[(max(8,@item.rank*2))d6[mental]] damage and is @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 2}.</p><p><strong>Critical Failure</strong> The target is so afraid it might die. It must attempt a @Check[fortitude|against:spell|options:damaging-effect,inflicts:fleeing,inflicts:frightened|traits:incapacitation] save; if the target fails, it dies. On a successful Fortitude save, the target takes @Damage[(max(12,@item.rank*3))d6[mental]] damage, is @UUID[Compendium.pf2e.conditionitems.Item.Fleeing]{Fleeing} until the end of its next turn, and is @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 4}. This effect has the incapacitation trait.</p>" },
   "Phantasmal Calamity": { type: "spell", system: {"defense":{"save":{"basic":true,"statistic":"will"}},"damage":{"0":{"formula":"11d6","type":"mental","kinds":["damage"],"category":null}},"duration":{"sustained":false,"value":""},"traits":{"value":["concentrate","illusion","manipulate","mental"]}}, html: "<p>A vision of apocalyptic destruction fills the mind of each creature in the area. The vision deals 11d6 mental damage (basic Will save). On a critical failure, the creature must also succeed at a @Check[reflex] save or believe it's trapped (stuck in a fissure, adrift at sea, or some other fate in keeping with its vision). If it fails the second save, it's also @UUID[Compendium.pf2e.conditionitems.Item.Stunned]{Stunned} for 1 minute. It can attempt a new Will save at the end of each of its turns, and on a success, it disbelieves the illusion and recovers from the stunned condition.</p>" },
@@ -260,6 +267,38 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     assert.deepEqual([conds(x), conds(y)], ["frightened 2", ""]);
   });
 
+  /* ---------- the result told of whoever fails (Vomit Swarm put nothing on, seen live) ---------- */
+  await check("'A creature that fails its saving throw also becomes Sickened 1' gives the condition; a success gives nothing", async () => {
+    const [a, b, c] = [goblin(), goblin(), goblin()],
+      s = item("Vomit Swarm");
+    await save(a, s, 1, { stat: "reflex" });
+    await save(b, s, 0, { stat: "reflex" });
+    await save(c, s, 2, { stat: "reflex" });
+    assert.deepEqual([conds(a), conds(b), conds(c)], ["sickened 1", "sickened 1", ""]);
+  });
+  await check("the same said other ways: at the sentence's end, in brackets after the save, with 'or be', and a critical failure of its own", async () => {
+    const both = async (name, stat) => {
+      const [a, b] = [goblin(), goblin()];
+      await save(a, item(name), 1, { stat });
+      await save(b, item(name), 0, { stat });
+      return [conds(a), conds(b)];
+    };
+    assert.deepEqual(await both("Rip the Spirit", "fortitude"), ["drained 1", "drained 1"]);
+    assert.deepEqual(await both("Soul Shriek", "will"), ["stunned 1", "stunned 3"]);
+    assert.deepEqual(await both("Breathe Death", "fortitude"), ["", "drained 1"]);
+    assert.deepEqual(await both("Noxious Breath", "fortitude"), ["sickened 1", "sickened 2"]);
+  });
+  await check("a result for some creatures only is told to the GM, not put on (Chill Touch's undead, a howl's 120 feet)", async () => {
+    const a = goblin(),
+      m = await save(a, item("Chill Touch"), 1, { stat: "fortitude" });
+    assert.equal(conds(a), "");
+    assert.ok(rows(m).some(r => r.state === "gm" && /Off-Guard/.test(r.text)));
+    const b = goblin(),
+      n = await save(b, item("Howl"), 0, { stat: "will" });
+    assert.ok(!b.hasCondition("fleeing"));
+    assert.ok(rows(n).some(r => /120 feet/.test(r.text)));
+  });
+
   /* ---------- "As failure, but" ---------- */
   const plan = (name, degree) => {
     const p = SL.damagePlan(TEXTS[name].html, degree);
@@ -279,6 +318,21 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     const m = await save(a, item("Reactive Slime"), 0, { stat: "reflex" });
     assert.equal(hurt(a), 10);
     assert.ok(rows(m).some(r => r.state === "rest" && r.hidden && /Broken/.test(r.text)));
+  });
+  await check("the Undo gives back the hit points drained took, as well as the damage", async () => {
+    const a = goblin({ level: 5 }),
+      hp = a.system.attributes.hp,
+      make = a.createEmbeddedDocuments;
+    /* PF2e takes its level for each step of a new drained a moment after the condition is made */
+    a.createEmbeddedDocuments = async function (...args) {
+      const out = await make.apply(this, args);
+      for (const c of out) if (c?.slug === "drained") setTimeout(() => (hp.value -= 5 * c.value), 30);
+      return out;
+    };
+    const m = await save(a, item("Entropic Feedback"), 0, { stat: "will" });
+    assert.equal(hurt(a), 20); /* 10 for drained 2, 10 damage */
+    await SS.undoSpellSaves(m, "save");
+    assert.deepEqual([conds(a), hurt(a)], ["", 0]);
   });
   await check("A9: 'As failure, but for 1 minute' and 'but the conditions are permanent' change the times", async () => {
     const [a, b] = [goblin(), goblin()];
