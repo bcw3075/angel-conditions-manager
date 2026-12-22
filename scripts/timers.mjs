@@ -684,7 +684,7 @@ export function timerHooks() {
       /* clear of the token and the buttons round it */
       const parts = [root, ...root.querySelectorAll(".col")].map(e => e.getBoundingClientRect()).filter(r => r.width),
         card = { left: Math.min(...parts.map(r => r.left)), right: Math.max(...parts.map(r => r.right)) };
-      openTool({ tokens: sel.some(t => t.id === token.id) ? sel : [token], beside: { card, button: b.getBoundingClientRect() } });
+      openTool({ tokens: sel.some(t => t.id === token.id) ? sel : [token], beside: { card, button: b.getBoundingClientRect(), right: true } });
     });
     col.appendChild(b);
   });

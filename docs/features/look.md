@@ -20,7 +20,7 @@ How the module's chat lines and windows look, and where its windows open: Foundr
 ## How it works
 - `buttonRows(html)` runs last on every chat card: this module's buttons that follow each other (`acm-button`, from `shared.mjs`) share a row.
 - `addStyles` puts one `<style>` on the page at `init` (`acm-form` for forms, `acm-timers` for the list), since browsers keep a module's stylesheet across releases.
-- `settle(app, { key, beside })`, called once as a window opens: the place kept in the client setting `windowPlaces` under `key`, or `besideSpot`, or the caller's `first` spot (Timers: just right of the toolbar; the form: beside the token's own buttons it was opened from, else beside Timers, and so the poison question), else the middle; then `freeSpot` against every other framed window; with a key `keepPlace` then keeps each drag of its title bar or corner (and a resizable window's size). `uilogic.mjs` holds the sums.
+- `settle(app, { key, beside })`, called once as a window opens: the place kept in the client setting `windowPlaces` under `key`, or `besideSpot`, or the caller's `first` spot (Timers: just right of the toolbar; the form: right of the token's own buttons it was opened from, else beside Timers, and so the poison question), else the middle; then `freeSpot` against every other framed window; with a key `keepPlace` then keeps each drag of its title bar or corner (and a resizable window's size). `uilogic.mjs` holds the sums.
 - User settings (they follow the person to any browser): `timersEveryone`, `timedMore`.
 
 ## Checks

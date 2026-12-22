@@ -81,7 +81,7 @@ function corners(app) {
 }
 
 /** Give a window its place as it opens: beside the card its button is on (`beside`: { card, button } rectangles), else where this person left
-    it (`key`), else at `first` (a place, or { card, button } rectangles as in `beside`), else in the middle as Foundry does; never exactly over another window. With a key, a move or a new size is kept from then on. */
+    it (`key`), else at `first` (a place, or { card, button, right } as in `beside`), else in the middle as Foundry does; never exactly over another window. With a key, a move or a new size is kept from then on. */
 export function settle(app, { key = null, beside = null, first = null } = {}) {
   app.setPosition(); /* on its first drawing it has neither its width nor a place yet */
   /* its own size, not its rectangle: that is still small while the window grows open */
@@ -91,7 +91,7 @@ export function settle(app, { key = null, beside = null, first = null } = {}) {
   const kept = key ? placeOf(key) : null,
     size = { width: kept?.width ?? box.width, height: Number.isFinite(kept?.height) ? kept.height : box.height };
   const by = beside ?? (!kept && first?.card ? first : null),
-    spot = by ? besideSpot(by.card, by.button, { size, view }) : (kept ?? first ?? app.position);
+    spot = by ? besideSpot(by.card, by.button, { size, view, right: by.right }) : (kept ?? first ?? app.position);
   app.setPosition({
     ...freeSpot(spot, corners(app), { size, view }),
     ...(kept?.width ? { width: kept.width } : {}),

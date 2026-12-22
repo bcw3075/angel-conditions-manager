@@ -3298,6 +3298,9 @@ t("0.14.5: where a window opens: not over another, beside its card, always on th
   assert.deepEqual(besideSpot({ left: 700, right: 990 }, button, { size, view }), { left: 268, top: 250 });
   assert.deepEqual(besideSpot({ left: 10, right: 300 }, button, { size, view }), { left: 312, top: 250 }); /* a popped-out card at the left */
   assert.equal(besideSpot({ left: 700, right: 990 }, { top: 750 }, { size, view }).top, 460);
+  /* a token: its right side first, its left where there is no room there */
+  assert.equal(besideSpot({ left: 400, right: 500 }, button, { size, view, right: true }).left, 512);
+  assert.equal(besideSpot({ left: 700, right: 800 }, button, { size, view, right: true }).left, 268);
 });
 
 n += await (

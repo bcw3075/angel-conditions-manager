@@ -19,11 +19,14 @@ export function freeSpot(spot, taken = [], { size = {}, view = {}, step = 36 } =
 }
 
 /** Beside a chat card, level with the button pressed: left of the card, right of it when there is no room, always on the screen.
-    card and button: their rectangles; size: the window's; view: the screen's. */
-export function besideSpot(card, button, { size = {}, view = {}, gap = 12 } = {}) {
+    card and button: their rectangles; size: the window's; view: the screen's; right: try its right side first (a token: the lists are on
+    the left). */
+export function besideSpot(card, button, { size = {}, view = {}, gap = 12, right = false } = {}) {
   const w = size.width ?? 0,
-    h = size.height ?? 0;
-  let left = card.left - w - gap;
-  if (left < 0) left = card.right + gap + w <= view.width ? card.right + gap : 0;
+    h = size.height ?? 0,
+    before = card.left - w - gap,
+    after = card.right + gap,
+    fits = after + w <= view.width;
+  const left = fits && (right || before < 0) ? after : Math.max(0, before);
   return { left, top: Math.min(Math.max(0, button.top - h / 2), Math.max(0, view.height - h)) };
 }
