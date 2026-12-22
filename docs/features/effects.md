@@ -17,9 +17,10 @@ Putting a spell effect on a creature once: rank as level, the caster as origin, 
 - **One name test and one escape** (0.13.4, code review CM-1 and CMS-4): `nameHidden(token)` is the one test for "players can't see this name": PF2e's `playersCanSeeName` counts only when PF2e's "tokens determine NPC name visibility" rule is on (with it off, players see every name). `escHTML` is the one escape for card text, with no fallback to raw text. Every feature uses them.
 - **A degree's choice answered** (0.14.1, spell-saves.md's linked effects): `applyEffect` takes `selections` ({ rule index: value }) and sets those ChoiceSets' `selection` before the effect is made, so PF2e asks nothing.
 - **"Within the last 10 seconds" by the server's clock** (0.13.6, code review CM-13): an effect's age is the server's time as this page knows it (`clock.mjs`) less its server-stamped creation time, so a GM computer whose clock is off doesn't change the answer.
+- **What the spell was is kept on its effect** (0.14.4): the spell inside a scroll or wand is found nowhere once it is cast, so its rank, DC and traits, and who its text lets Dismiss it, go on the effect's flag for counteract and spell-ending.
 
 ## How it works
-`applyEffect(actor, uuid, { caster, token, spell, rank, self, cast })` answers `{ state }`: `on`, `renewed`, `already`, `immune` (with `immune`, the trait), `missing`, `choice`, `error`. A renewal makes the new copy first and then takes the old one off, so a failed write loses nothing. With no caster it renews only this module's own copies made with no caster. Every effect it makes carries `flags.angel-conditions-manager` `{ cast, by }`. `effectsFrom(actor, uuid, caster)` lists the same caster's copies. `spreadsItself(uuid)`: the effect's Aura rule hands out the same effect (Bless).
+`applyEffect(actor, uuid, { caster, token, spell, rank, self, cast })` answers `{ state }`: `on`, `renewed`, `already`, `immune` (with `immune`, the trait), `missing`, `choice`, `error`. A renewal makes the new copy first and then takes the old one off, so a failed write loses nothing. With no caster it renews only this module's own copies made with no caster. Every effect it makes carries `flags.angel-conditions-manager` `{ cast, by }`, and from a spell also `spell: { name, uuid, rank, dc, traits, dismiss }` (0.14.4). `effectsFrom(actor, uuid, caster)` lists the same caster's copies. `spreadsItself(uuid)`: the effect's Aura rule hands out the same effect (Bless).
 
 ## Checks
 - (ef-1) {live} Heroism cast at rank 3 on an ally: the effect's level is 3 and its bonus +1; its origin is the caster.
@@ -32,6 +33,7 @@ Putting a spell effect on a creature once: rank as level, the caster as origin, 
 - (ef-9) {unit} `understands`: shared, none shared, no target languages, no caster languages.
 - (ef-5) {live} The GM's Undo of a recast (Courageous Anthem cast again) puts the older copies back with their own start, not the recast's.
 - (ef-10) {live} With PF2e's name visibility rule off, `nameHidden` is false for an NPC token whose name mode hides it; with the rule on, true; a player's token false either way.
+- (ef-11) {live} 0.14.4: Heroism cast from a scroll: the effect's flag holds the rank and DC the scroll was cast at.
 
 ## Traps
 - `restoreCopies(actor, docs, options)` (0.13.0) passes write options through, so an Undo can mark its writes (`{ [ID]: { raw: true } }`) for hooks on every page.

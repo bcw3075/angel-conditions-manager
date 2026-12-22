@@ -3,7 +3,7 @@
    flags[ID].timed.running; a hold: source.running), and a sustained spell's own effects keep it as their origin item. When the spell
    ends (not Sustained by the end of the caster's turn, Dismissed, or PF2e Sustain Reminder's "Sustaining:" effect taken off), those
    end with it, with the GM's Undo. Its duration running out is the timed copies' own timer. Writes run on the active GM's page. */
-import { ID, restoreCopies } from "./effect.mjs";
+import { ID, restoreCopies, nameHidden } from "./effect.mjs";
 import {
   actorsAround,
   askActiveGM,
@@ -24,6 +24,8 @@ import {
   judgeSustain,
   offerSustain,
   meant,
+  dismissedBy,
+  toldApart,
   endWords,
   sustainWords,
   pickWords,
@@ -31,6 +33,7 @@ import {
   SUSTAINING_PREFIX,
 } from "./spellendlogic.mjs";
 import { capSlug } from "./commonlogic.mjs";
+import { SPELL_COOLDOWN } from "./afterlogic.mjs";
 
 export const spellEndsOn = () => {
   try {
@@ -63,20 +66,30 @@ function touchedBy(caster, rec) {
 
 const tokenName = a => a?.token?.name ?? a?.getActiveTokens?.(false, true)?.[0]?.name ?? a?.name ?? "";
 
-/** What hangs on one running spell: { tied: [{ actor, effect, label, name }], holds: n, reminder: effect | null }. A sustained spell's
-    effects other modules or PF2e put on (origin: this spell, from this caster, a sustained duration) count too. */
+/** The cast that put an effect on (its card's id), or null for one another module, PF2e or a hand put on. */
+const castOf = e => String(e.flags?.[ID]?.cast ?? "").split(":")[0] || null;
+/** An effect a save's degree links ("<card>:<creature>") may have a time of its own: only one marked sustained is the spell's. */
+const ownTime = e => String(e.flags?.[ID]?.cast ?? "").includes(":") && !e.system?.duration?.sustained;
+/** A spell's own "immune for a while" effect (Shield, Guidance): it outlasts the spell. */
+const COOLDOWNS = new Set(Object.values(SPELL_COOLDOWN).map(c => c.uuid));
+const isCooldown = e => COOLDOWNS.has(e._stats?.compendiumSource ?? e.flags?.core?.sourceId);
+const tieOf = (actor, e) => ({ actor, effect: e, label: e.name.replace(/^(Spell )?Effect:\s*/i, ""), name: tokenName(actor) });
+
+/** What hangs on one running spell: { tied: [{ actor, effect, label, name }], holds: n, reminder: effect | null }. The module's own
+    effects say which cast they are from (0.14.4: two casts of one spell each keep their own, sustained or not); one put on by PF2e, a hand
+    or another module says only which spell (origin: this spell, from this caster), so it is the newest cast's. */
 export function tiedTo(caster, rec) {
   const out = { tied: [], holds: 0, reminder: null };
   if (!caster || !rec) return out;
+  if (rec.loose) return { ...out, tied: looseCasts(caster).find(r => r.key === rec.key)?.tie.tied ?? [] };
   /* review B1: a spell's own effects and the reminder name only the spell, not the cast: they are the newest cast's */
-  const newest =
-    !rec.uuid ||
-    runningOf(caster)
-      .filter(r => r.uuid === rec.uuid)
-      .at(-1)?.key === rec.key;
+  const running = runningOf(caster),
+    casts = new Set(running.map(r => r.key));
+  const newest = !rec.uuid || running.filter(r => r.uuid === rec.uuid).at(-1)?.key === rec.key;
   for (const a of touchedBy(caster, rec)) {
     for (const e of a.itemTypes?.effect ?? []) {
-      const t = e.flags?.[ID]?.timed;
+      const t = e.flags?.[ID]?.timed,
+        cast = t ? null : castOf(e);
       if (t?.running && t.running === rec.key) {
         out.tied.push({ actor: a, effect: e, label: `${cap(t.slug)}${t.value ? ` ${t.value}` : ""}`, name: tokenName(a) });
         continue;
@@ -85,18 +98,21 @@ export function tiedTo(caster, rec) {
         if (newest) out.reminder = e;
         continue;
       }
+      if (cast && casts.has(cast)) {
+        if (cast === rec.key && !isCooldown(e) && !ownTime(e)) out.tied.push(tieOf(a, e));
+        continue;
+      }
       const o = e.system?.context?.origin;
       if (
         newest &&
-        rec.sustained &&
         !t &&
-        e.system?.duration?.sustained &&
+        (rec.sustained ? e.system?.duration?.sustained : /^Spell Effect:/i.test(e.name)) &&
         rec.uuid &&
         o?.item === rec.uuid &&
         o?.actor === caster.uuid &&
         !String(e.slug ?? "").startsWith(SUSTAINING_PREFIX)
       )
-        out.tied.push({ actor: a, effect: e, label: e.name.replace(/^(Spell )?Effect:\s*/i, ""), name: tokenName(a) });
+        out.tied.push(tieOf(a, e));
     }
     out.holds += holdsOf(a).filter(h => h.source?.running === rec.key).length;
   }
@@ -112,6 +128,58 @@ export function runningWithTies(caster) {
     .filter(r => hangs(r.tie));
 }
 
+/** 0.14.4: buffs from this caster's casts with no running record (Light: "until your next daily preparations" is no time to count), and the
+    buffs on this creature that it may Dismiss itself, whoever cast them (Vapor Form): records made up from the effects,
+    [{ key, name, uuid, loose: true, dismiss, tie }]. */
+function looseCasts(actor) {
+  const out = new Map(),
+    running = new Set(runningOf(actor).map(r => r.key));
+  for (const a of touchedBy(actor, null))
+    for (const e of a.itemTypes?.effect ?? []) {
+      const f = e.flags?.[ID],
+        s = f?.spell;
+      if (!s || ownTime(e)) continue;
+      const own = s.dismiss === "target";
+      if (own ? a !== actor : f.by !== actor.uuid || running.has(castOf(e))) continue;
+      const key = own ? `own:${e.id}` : castOf(e);
+      if (!key) continue;
+      const r = out.get(key) ?? { key, name: s.name ?? "", uuid: s.uuid, loose: true, dismiss: s.dismiss, tie: { tied: [], holds: 0, reminder: null } };
+      r.tie.tied.push(tieOf(a, e));
+      out.set(key, r);
+    }
+  return [...out.values()];
+}
+
+/** Who may Dismiss a running spell, by its text: "you", "target", null (its text says nothing) or undefined (its text can't be found: a
+    scroll's). */
+function dismissOf(rec) {
+  if (rec.loose) return rec.dismiss;
+  const mark = rec.tie?.tied.map(t => t.effect.flags?.[ID]?.spell).find(Boolean),
+    text = mark ? null : docSync(rec.uuid)?.system?.description?.value;
+  return mark ? mark.dismiss : text == null ? undefined : dismissedBy(text);
+}
+
+/** 0.14.4: the spells a Dismiss from this creature could mean, and whether a single one is surely it. Those whose text (or a Sustain, or a
+    save's conditions) lets it be ended early; a buff that says nothing of it (Heroism) only when there is nothing else, and then it is
+    asked, as when another spell of its caster's could be meant that has nothing hanging on it here. */
+function dismissable(actor) {
+  const all = [...runningWithTies(actor).filter(r => dismissOf(r) !== "target"), ...looseCasts(actor)];
+  const may = r => r.sustained || dismissOf(r) !== null || r.tie.holds > 0 || r.tie.tied.some(t => t.effect.flags?.[ID]?.timed);
+  const list = all.filter(may);
+  if (!list.length) return { list: all, sure: false };
+  const others = runningOf(actor).filter(
+    r => runningAlive(actor, r.key) && !all.some(x => x.key === r.key) && (r.sustained || !["target", null].includes(dismissOf(r)))
+  );
+  return { list, sure: !others.length };
+}
+
+/** Names that may be shown for who has a spell's effects (a hidden creature or name never on a card its caster's player reads). */
+const shownNames = r =>
+  r.tie.tied.map(t => {
+    const tok = t.actor?.token ?? t.actor?.getActiveTokens?.(false, true)?.[0];
+    return tok?.hidden || nameHidden(tok) ? "a creature" : t.name;
+  });
+
 /* ---------- ending ---------- */
 
 const whisperFor = actor => [
@@ -123,11 +191,12 @@ const whisperFor = actor => [
 /** End a running spell and what hangs on it (active GM). why: "not-sustained" | "dismissed" | "stopped" | "gm". Answers the card. */
 export async function endSpell(caster, key, why, { turn = null } = {}) {
   if (!isActiveGM() || !caster) return null;
-  const rec = runningOf(caster).find(r => r.key === key);
+  const rec = runningOf(caster).find(r => r.key === key) ?? looseCasts(caster).find(r => r.key === key);
   if (!rec) return null;
   const tie = tiedTo(caster, rec);
   const changes = [],
-    ended = [];
+    ended = [],
+    stuck = []; /* 0.14.4: what wouldn't come off, for the GM's line */
   for (const t of tie.tied) {
     if (!t.actor.items.has(t.effect.id)) continue;
     const kept = t.effect.toObject();
@@ -140,8 +209,11 @@ export async function endSpell(caster, key, why, { turn = null } = {}) {
       await t.actor.deleteEmbeddedDocuments("Item", [t.effect.id], RAW);
     } catch (e) {
       console.warn(`${ID} | spell end`, e);
-      continue;
     } /* review E4: one gone item never costs the card and its Undo */
+    if (t.actor.items.has(t.effect.id)) {
+      stuck.push({ label: t.label, name: t.name });
+      continue;
+    }
     changes.push({ actor: t.actor.uuid, kept, values });
     ended.push({ label: t.label, name: t.name });
   }
@@ -152,9 +224,10 @@ export async function endSpell(caster, key, why, { turn = null } = {}) {
       console.warn(`${ID} | spell end`, e);
       reminder = null;
     });
+    if (caster.items.has(tie.reminder.id)) stuck.push({ label: tie.reminder.name, name: tokenName(caster) });
   }
-  await caster.update({ [`flags.${ID}.running`]: runningOf(caster).filter(r => r.key !== key) });
-  if (!ended.length && !tie.holds) return null;
+  if (!rec.loose) await caster.update({ [`flags.${ID}.running`]: runningOf(caster).filter(r => r.key !== key) });
+  if (!ended.length && !tie.holds && !stuck.length) return null;
   const tok = caster.token ?? caster.getActiveTokens?.(false, true)?.[0]?.document ?? null;
   const card = {
     spell: rec.name,
@@ -164,7 +237,8 @@ export async function endSpell(caster, key, why, { turn = null } = {}) {
     ended,
     holds: tie.holds,
     changes,
-    record: rec,
+    ...(stuck.length ? { stuck } : {}),
+    record: rec.loose ? null : rec,
     reminder,
     turn,
     undone: false,
@@ -242,8 +316,10 @@ async function onTurnStart(combatant) {
     combat = combatant?.parent ?? combatant?.combat;
   if (!caster || !combat) return;
   const turn = { combat: combat.id, round: combat.round, who: combatant.id };
-  const rows = runningWithTies(caster)
-    .filter(r => offerSustain(r, turn))
+  const rows = toldApart(
+    runningWithTies(caster).filter(r => offerSustain(r, turn)),
+    shownNames
+  )
     .map(r => ({ key: r.key, name: r.name, state: "ask", tied: r.tie.tied.map(t => ({ label: t.label, name: t.name })) }));
   if (!rows.length) return;
   const tok = combatant.token ?? null;
@@ -284,11 +360,11 @@ async function onTurnEnd(combatant, round) {
 async function onActionCard(message, kind, { user = null, turn = null } = {}) {
   const caster = message.actor;
   if (!caster || !mayAct(caster.uuid, user)) return; /* review E1: only the caster's own players or a GM */
-  const recs =
+  const { list, sure } =
     kind === "sustain"
-      ? runningWithTies(caster).filter(r => !turn || offerSustain(r, turn))
-      : runningWithTies(caster); /* a spell cast this turn needs no Sustain */
-  const m = meant(kind, recs);
+      ? { list: runningWithTies(caster).filter(r => !turn || offerSustain(r, turn)), sure: true } /* a spell cast this turn needs no Sustain */
+      : dismissable(caster);
+  const m = meant(kind, toldApart(list, shownNames), { sure });
   if (m.pick) {
     if (kind === "sustain") await markKept(caster, m.pick, turn);
     else {

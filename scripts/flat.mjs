@@ -7,6 +7,8 @@ import { docSync, later } from "./shared.mjs";
 import { ownedElsewhere, handleCast } from "./buffs.mjs";
 import { afterCardKind, handleAfter } from "./after.mjs";
 import { reliefCardKind, handleRelief } from "./relief.mjs";
+import { handleCounter } from "./counteract.mjs";
+import { handleAreaFoes } from "./lowering.mjs";
 import { isCastCard, heldItemTarget } from "./logic.mjs";
 import { flatKind, targetFlat, actionFlats, damageFromAttackOrSpell, flatWords, otherPreciseSense } from "./flatlogic.mjs";
 
@@ -262,6 +264,8 @@ export async function voidFlat(card, i) {
     if (fc.kind === "cast" && !source.flags?.[ID]?.flat?.lost) {
       const k = reliefCardKind(source);
       if (k) await handleRelief(source, k);
+      /* 0.14.4: and a counteract, or an area's fear, held back by it (each does its card once; one failing stops nothing else) */
+      for (const f of [handleCounter, handleAreaFoes]) await f(source).catch(e => console.error(`${ID} | void`, e));
     }
     const buff = source.flags?.[ID]?.buff;
     if (fc.kind !== "cast" || !isCastCard(source) || !game.settings.get(ID, "buffs") || buff?.undone) return true; /* review 6 */

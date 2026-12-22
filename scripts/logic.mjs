@@ -23,19 +23,41 @@ export const effectWords = name =>
     .replace(/^Spell Effect:\s*/i, "")
     .trim() || "the effect";
 
+/** 0.14.4: a spell's area is an emanation? PF2e names the shape in `areaType` when a heightened entry changes it (`type` is only the
+    template's then: Frenzied Revelry at 4th rank is { areaType: "emanation", type: "burst" }). */
+export const isEmanation = area => (area?.areaType ?? area?.type) === "emanation";
+
+/** 0.14.4: spells whose effect isn't there at the cast, only after something that comes later; nothing in PF2e's data tells them apart
+    (Euphoric Renewal: each time the caster comes back from dying; Garden of Healing: once the spell ends, on whoever it healed). */
+const COMES_LATER = new Set(["euphoric-renewal", "garden-of-healing"]);
+
+/** 0.14.4: the version an effect's name says it is for, when the spell's own name doesn't: "Variable Gravity (High Gravity)" ->
+    "High Gravity" (the caster may have picked low gravity); null for an effect that is the whole spell. */
+export function versionOf(effectName, spellName) {
+  const m = spellName ? /\(([^()]+)\)\s*$/.exec(String(effectName ?? "")) : null;
+  return m && !String(spellName).includes(m[0].trim()) ? m[1].trim() : null;
+}
+
 /** Is this spell a buff the module puts on by itself, and how does it pick who gets it? Its facts, read from the spell:
     { damage: number of damage parts, save: statistic or null, attack: true when it rolls against AC or has the attack trait,
-      targetText, area: { type, value } or null, links: spellEffectLinks(...) }.
-    Answers null (leave it to the GM) or { effect: { uuid, name }, mode: "area" | "target" | "self", radius, why }. */
+      targetText, area: { type, value } or null, links: spellEffectLinks(...), slug, name, rank: the cast rank }.
+    Answers null (leave it to the GM) or { effect: { uuid, name }, mode: "area" | "target" | "self" | "gm", radius, why }. "gm" (0.14.4):
+    the card says the GM drags it, why "version" (one of several the caster picks from) or "later" (not at the cast). */
 export function buffShape(s) {
   if (!s || s.damage > 0 || s.save || s.attack) return null;
   if (!Array.isArray(s.links) || s.links.length !== 1) return null;
   const effect = s.links[0];
-  if (s.area && s.area.type === "emanation" && Number(s.area.value) > 0) return { effect, mode: "area", radius: Number(s.area.value) };
+  if (COMES_LATER.has(s.slug)) return { effect, mode: "gm", why: "later" };
+  const version = versionOf(effect.name, s.name),
+    from = Number(/^(\d+)(?:st|nd|rd|th)[ -]rank$/i.exec(version ?? "")?.[1]);
+  if (from) {
+    if (!(Number(s.rank) >= from)) return null; /* Inside Ropes: its effect is only for a cast at 3rd rank or higher */
+  } else if (version) return { effect, mode: "gm", why: "version" };
+  if (isEmanation(s.area) && Number(s.area.value) > 0) return { effect, mode: "area", radius: Number(s.area.value) };
   if (s.area) return { effect, mode: "target" }; /* a burst or other area aimed by the caster: its targets (Toolbelt's or the caster's) */
   const t = String(s.targetText ?? "").trim();
   if (heldItemTarget(t)) return { effect, mode: "self" }; /* 0.12.1: "1 weapon you're wielding" is the caster's own weapon */
-  if (t && !/^you$/i.test(t)) return { effect, mode: "target" }; /* review 1: "you" alone is the caster, whatever is targeted */
+  if (t && !/^(?:you|self|yourself)$/i.test(t)) return { effect, mode: "target" }; /* review 1: "you" alone is the caster, whatever is targeted; 0.14.4: "self" too (Consecrate Flesh) */
   return { effect, mode: "self" };
 }
 
@@ -78,21 +100,51 @@ export function ownedItemChoices(choices, items, actorOptions, test) {
 }
 
 /** Does the spell's text give its effect only to others ("If the target is someone other than yourself, it also gains...",
-    Lay on Hands)? Then the caster never gets it, targeted or not. */
-export const onlyForOthers = html => /\bother\s+than\s+(yourself|you)\b/i.test(String(html ?? "").replace(/<[^>]+>/g, " "));
+    Lay on Hands)? Then the caster never gets it, targeted or not. 0.14.4: not when what follows is the caster's own doing ("If you
+    choose a creature other than yourself as the target, you create a psychic link": Foresight). */
+export const onlyForOthers = html => /\bother\s+than\s+(yourself|you)\b(?!(?:\s+as\s+the\s+target)?,?\s+you\b)/i.test(String(html ?? "").replace(/<[^>]+>/g, " "));
 
-/** Does the spell treat an undead target differently (Lay on Hands: damage and a save instead of the buff)? Then an undead
-    target is left to the GM. */
-export const undeadDiffers = targetText => /\bundead\b/i.test(String(targetText ?? ""));
-
-/** A targeted buff cast with no target picked: "caster" when its target line allows the caster (1 creature, 1 willing creature),
-    "gm" when it names only someone else (1 ally, another creature). */
-export function noTargetFallback(targetText) {
+/** Does the spell treat an undead target differently (Lay on Hands, "1 willing living creature or 1 undead creature": damage and a save
+    instead of the buff)? Then an undead target is left to the GM. 0.14.4: not when undead are all it is for (Malignant Sustenance) or
+    both are served alike ("1 living or undead creature": Organsight). */
+export function undeadDiffers(targetText) {
   const t = String(targetText ?? "").toLowerCase();
+  return /\bundead\b/.test(t) && /\bliving\b/.test(t) && !/\bliving or undead\b|\bundead or living\b/.test(t);
+}
+
+/** Is a target of the wrong kind for the buff? Answers "undead", "living" (not undead) or null (0.14.4). A line for undead alone is not
+    for the living, and of two kinds the one that needn't be willing is the one harmed (Touch of the Void's living creature). */
+export function wrongKind(targetText, undead) {
+  const t = String(targetText ?? "").toLowerCase();
+  if (undeadDiffers(t)) return undead ? "undead" : /\bwilling living\b/.test(t) ? null : "living";
+  return !undead && /\bundead\b/.test(t) && !/\bliving\b/.test(t) ? "living" : null;
+}
+
+/** A targeted buff cast with no target picked: "caster" when its target line allows the caster ("you", "yourself", any willing or living
+    creature), "gm" when it names someone or something else (1 ally, your eidolon, a stone, a door: 0.14.4), or when the spell fills an
+    area that isn't the caster's emanation (Web, Tangling Creepers: 0.14.4). */
+export function noTargetFallback(targetText, area = null) {
+  const t = String(targetText ?? "")
+    .trim()
+    .toLowerCase();
+  if (area) return "gm";
   if (/other than you|\banother\b|\bother\b/.test(t)) return "gm"; /* review 2: "1 creature other than you" */
-  if (/\byou\b/.test(t)) return "caster";
-  if (/\bally\b|\ballies\b/.test(t)) return "gm";
-  return "caster";
+  if (/(?:^|\b(?:or|and|by|including) )(?:you|yourself|self)\b/.test(t)) return "caster";
+  if (/\byou summoned\b|\bminion\b|\byour control\b/.test(t)) return "gm"; /* "a creature with the minion trait under your control" */
+  return /(?:^|\b(?:or|and|by) )(?:(?:up to )?(?:\d+|an?|one)(?: (?:to|or) (?:\d+|more))? )?(?:(?:willing|living(?: or undead)?),? )*(?:creatures?|targets?)\b/.test(t)
+    ? "caster"
+    : "gm";
+}
+
+/** Does a target line name the caster beside others ("you and up to 5 willing creatures": Sacred Covenant)? Then the caster gets it too,
+    whoever is targeted (0.14.4). */
+export const casterToo = targetText => /^\s*(?:you|yourself) and\b/i.test(String(targetText ?? ""));
+
+/** Does an emanation's text give its effect to others in it, or is the effect the caster's own (Spirit Sense, Incendiary Aura)? 0.14.4:
+    it says "ally", "allies" or "allied", or that creatures in the area gain something (Circle of Protection). */
+export function emanationReachesAllies(html, targetText = "") {
+  const t = `${targetText} ${String(html ?? "").replace(/@UUID\[[^\]]*\]/g, " ").replace(/<[^>]+>/g, " ")}`;
+  return /\ball(?:y|ies|ied)\b/i.test(t) || /\bcreatures? (?:with)?in the (?:area|emanation)\b[^.]*\bgains?\b/i.test(t);
 }
 
 /** Does an emanation's buff include its caster? Yes with no target line or one that names "you" (Bless: "you and allies in the area");
@@ -123,7 +175,8 @@ export const spaceOf = (t, gridSize) => ({
 
 /** The card's words. rows: [{ name, state, immune?, hidden? }]; states: on, renewed, already, immune, choice, missing, error,
     foe (not an ally: left to the GM), gm (no target picked), notself (the spell is only for others),
-    undead (an undead target of a spell that treats undead differently: left to the GM), dead (a dead target: left to the GM, 0.6.1), flat (its flat check failed, 0.2.0),
+    undead (an undead target of a spell that treats undead differently: left to the GM), living (a target that isn't undead of a spell that
+    is for undead, 0.14.4), version and later (which of its versions, or when it comes, isn't the module's to say, 0.14.4), dead (a dead target: left to the GM, 0.6.1), flat (its flat check failed, 0.2.0),
     cooldown (the spell's own immunity is on it: Shield after a Shield Block, Guidance, 0.3.0). gm: false gives the public line, which names only who got it and
     keeps immunities, foes and anything hidden from the players to the GM's line (review 7). */
 export function cardWords(effectName, rows, { undone = false, aura = false, gm = true } = {}) {
@@ -153,11 +206,15 @@ export function cardWords(effectName, rows, { undone = false, aura = false, gm =
   const undead = by(["undead"]);
   if (undead.length)
     out.push(`${list(undead)} ${undead.length === 1 ? "is" : "are"} undead: the spell works differently on undead, left to the GM.`);
+  const living = by(["living"]);
+  if (living.length) out.push(`${list(living)} ${living.length === 1 ? "isn't" : "aren't"} undead: the spell doesn't do this for the living, left to the GM.`);
   const dead = by(["dead"]);
   if (dead.length) out.push(`${list(dead)} ${dead.length === 1 ? "is" : "are"} dead: left to the GM.`);
   const foe = by(["foe"]);
   if (foe.length) out.push(`${list(foe)} ${foe.length === 1 ? "isn't an ally" : "aren't allies"}: left to the GM.`);
   if (rows.some(r => r.state === "gm")) out.push(`No target was picked: drag it from the card onto who gets it.`);
+  if (rows.some(r => r.state === "version")) out.push(`The spell has more than one version: if this one was chosen, drag it from the card onto who gets it.`);
+  if (rows.some(r => r.state === "later")) out.push(`It comes later, not as the spell is cast: drag it from the card when it does.`);
   return out.length ? out : gm ? [`${e}: nobody in reach to put it on.`] : [];
 }
 

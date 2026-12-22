@@ -1,6 +1,7 @@
 /* Putting a spell effect on a creature, once: the module's shared helper (offered to other modules as api.applyEffect). */
 import { ownedItemChoices, understands } from "./logic.mjs";
 import { ageOf } from "./clock.mjs";
+import { dismissedBy } from "./spellendlogic.mjs";
 export const ID = "angel-conditions-manager";
 /** Is a token's name hidden from players? PF2e's playersCanSeeName is false for every NPC token unless its "tokens determine NPC name
     visibility" rule is on (traps; found live in 0.9.0 and 0.12.0's test builds), so the rule is read first: with it off, players see
@@ -162,7 +163,21 @@ export async function applyEffect(
     if (fit?.length === 1) r.selection = fit[0];
   }
   if ((data.system?.rules ?? []).some(r => r.key === "ChoiceSet" && r.selection == null)) return { state: "choice" };
-  data.flags = { ...(data.flags ?? {}), [ID]: { cast, by: caster?.uuid ?? null } };
+  /* 0.14.4: what the spell was, kept on its effect: a spell in a scroll or wand is found nowhere once it is cast (Dispel Magic needs its
+     DC and rank; a Dismiss its words) */
+  const was = spell
+    ? {
+        spell: {
+          name: spell.name ?? null,
+          uuid: spell.uuid ?? null,
+          rank: rank ?? spell.rank ?? null,
+          dc: spell.spellcasting?.statistic?.dc?.value ?? caster?.attributes?.spellDC?.value ?? null,
+          traits: [...(spell.system?.traits?.value ?? [])],
+          dismiss: dismissedBy(spell.system?.description?.value),
+        },
+      }
+    : {};
+  data.flags = { ...(data.flags ?? {}), [ID]: { cast, by: caster?.uuid ?? null, ...was } };
   /* a recast by the same caster starts the effect again: the old copy goes, and is kept for Undo; the new one is made first, so a
      failed write loses nothing (review 4) */
   const old = mine.map(e => e.toObject());
