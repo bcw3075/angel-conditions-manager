@@ -28,6 +28,7 @@ Buffs from the party's and the GM's own casts: a spell with no damage, save or a
 - **No target picked: the caster only when the spell could be on the caster** (0.14.4): a target line that names something else ("your eidolon", "1 creature you summoned", "1 door", "the triggering creature") puts nothing on and is left to the GM.
 - **An area that isn't an emanation is the GM's when no target was picked** (0.14.4, Web): the caster is not in a burst placed somewhere else.
 - **An emanation reaches allies only when its words do** (0.14.4): Spirit Sense and Incendiary Aura go on their caster alone; Circle of Protection and Courageous Anthem reach allies. PF2e's `areaType` is read before `type`, so a heightened area keeps its shape (Frenzied Revelry at 4th rank).
+- **"All living creatures" is everybody's, not the caster's alone** (0.14.4, Halt Death): with no creature named, the GM is told and nothing goes on.
 - **"You and ..."** (0.14.4, Primal Herd): the caster gets it too, whoever is targeted.
 - **"A creature other than yourself" as one of two uses** (0.14.4, Foresight): when the text goes on with what the caster then does, the caster can still have the spell.
 - **Undead** (0.14.4): a spell for undead only (Malignant Sustenance) goes on undead, and a living target is left to the GM; a spell for "living or undead" goes on both.

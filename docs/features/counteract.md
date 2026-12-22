@@ -25,6 +25,7 @@ Counteract: a spell, feat, action or item that counteracts conditions finds each
 - **A buff from a scroll or wand is a spell's** (0.14.4): the spell is no longer found after the cast, so what the module kept on the effect says its DC and rank; one of PF2e's own "Spell Effect" items without that is offered too, its DC unknown, for the GM to compare.
 - **Only a condition someone has is counteracted** (0.14.4): the conditions in a Trigger or Requirements line, those a success brings ("If you counteract the spell, the caster becomes stupefied"), those that only name a creature ("the creature you have grabbed") and guards against something to come are not read.
 - **A change that is refused is said** (0.14.4): the card finishes, names what couldn't be changed for the GM to do by hand, and still undoes what did change.
+- **An Undo costs no hit points** (0.14.4): PF2e takes hit points when drained is put on, so drained put back would take them again; they are given back at once (`sameHp` in shared.mjs, sources.md).
 - **A Void on the flat check gives the counteract back** (0.14.4, flat-checks.md): a target the check stopped, or a spell it lost, gets its counteract card after the Void.
 
 ## How it works
