@@ -86,3 +86,4 @@ Restoration (restoration feature, 0.12.1) lessens a poison through `lowerStage` 
 
 ## Open items
 - A stage printed with no length in brackets has no next save (the card says the GM times it); Tremortoxin's stage 3 text is broken in PF2e's own data.
+- An affliction already running when 0.14.4 is installed keeps what 0.14.3 read of its text (no floor, lock, lasting or timed condition) until it ends, and the Undo of a card made before gives no drained hit points back. From the first save on the new version nothing is taken twice (run old to new in the stand-in world, nine afflictions).
