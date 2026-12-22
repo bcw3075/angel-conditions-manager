@@ -444,6 +444,19 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     const m = await save(c, hex(TEMPEST.replace("@Check[will|name:Depart]", "@Check[fortitude|name:Depart]")), 1);
     assert.deepEqual([conds(c), states(m)], ["", ["gm"]]);
   });
+  await check("review: two saves of one spell on one cast card keep their own lines and Undo, and are read once", async () => {
+    const g = goblin(),
+      s = hex(TEMPEST),
+      m = await ChatMessage.implementation.create({ actor: caster, token: caster.token, speaker: { token: caster.token?.id }, item: s, flags: { pf2e: { origin: { type: "spell", uuid: s.uuid }, casting: {} } } }),
+      { onSpellSave, undoSpellSaves } = await from("spellsaves.mjs"),
+      row = stat => onSpellSave(g.token, { dc: 20, stat, degree: 1, origin: s.uuid, card: m.id, key: `${m.id}:${stat}:${g.token.id}`, value: 12, basic: false }, m, g.token.id);
+    for (const stat of ["fortitude", "will", "fortitude", "will"]) await row(stat); /* the second round: the page was reloaded */
+    assert.equal(conds(g), "drained 2, frightened 3");
+    const slots = Object.keys(m.flags[ID].spellSaves);
+    assert.equal(slots.length, 2);
+    for (const slot of slots) await undoSpellSaves(m, slot);
+    assert.equal(conds(g), "");
+  });
   await check("review: a save with an 'or' of its own before the results isn't theirs (Possession)", async () => {
     const a = goblin(),
       s = hex(

@@ -717,6 +717,22 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     await settled();
     assert.deepEqual([hp(g), conds(k)], [20, "grabbed"], String(blow));
   });
+  await check("review: PF2e's Undo of an earlier blow brings no grip back", async () => {
+    const g = w.actor({ name: "Ogre", type: "npc", hp: 20, max: 20 }),
+      k = w.actor({ name: "Hero" });
+    await grabbed(g, k);
+    const first = { uuid: g.uuid, isHealing: false, updates: [{ path: "system.attributes.hp.value", value: 5 }] };
+    await g.update({ "system.attributes.hp.value": 15 });
+    const card = await ChatMessage.implementation.create({ actor: g, content: "", flags: { pf2e: { appliedDamage: first } } });
+    await g.increaseCondition("unconscious");
+    await settled();
+    assert.equal(conds(k), "");
+    await g.decreaseCondition("unconscious", { forceRemove: true });
+    await g.undoDamage(first);
+    await card.update({ "flags.pf2e.appliedDamage.isReverted": true });
+    await settled();
+    assert.deepEqual([hp(g), conds(k)], [20, ""]);
+  });
   await check("review: a monster's Ferocity answers a nonlethal blow too", async () => {
     const o = await orc();
     await later(() => D.enemyDown(o, { nonlethal: true, dropped: true }).catch(() => null));

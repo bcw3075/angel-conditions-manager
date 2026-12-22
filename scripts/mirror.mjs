@@ -11,7 +11,6 @@ import {
   MIRROR_SLUGS,
   MIRROR_SOURCE,
   mirrorDie,
-  mirrorLapse,
   mirrorOutcome,
   mirrorOwed,
   mirrorRecords,
@@ -131,7 +130,7 @@ export async function resolveMirror({ target, degree, attacker = null, item = nu
     undone: false,
   };
   /* 0.14.4: an attack is known only by its weapon, so while an older hit with it still waits for its damage, this blow's isn't stopped */
-  const past = mirrorLapse(recordsOf(actor), item),
+  const past = recordsOf(actor),
     waits = out.why === "image" && !!mirrorOwed(past, { item, at: rec.at });
   /* the record before the images change (EB 0.64.0 review 4): while a card's answer is on its way, either the effect is there or the record names the card */
   await setRecords(actor, [rec, ...past]);
@@ -207,7 +206,7 @@ export async function mirrorPaid(message) {
   if (due)
     await setRecords(
       actor,
-      list.map(r => (r === due ? { ...r, paid: message.id, paidAt: Date.now() } : r))
+      list.map(r => (r === due ? { ...r, paid: message.id } : r))
     );
 }
 

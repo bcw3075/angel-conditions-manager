@@ -88,9 +88,6 @@ export async function onSpellSave(saver, save, message, slot) {
      (the cast card says so); read from the card the save is on (a Toolbelt row sits on the cast card) */
   const flat = message.flags?.[ID]?.flat;
   if (flat?.lost || (token?.uuid && (flat?.blocked ?? []).includes(token.uuid))) return null;
-  /* review 6: a row this card already answered for this key and result (a reload, a new active GM, a later Toolbelt write) */
-  const had = message.flags?.[ID]?.spellSaves?.[slot];
-  if (had && had.key === save.key && had.degree === save.degree && had.value === (save.value ?? null)) return null;
   const spell = (message.item?.type === "spell" ? message.item : null) ?? (await fromUuid(save.origin).catch(() => null));
   if (!spell) return null;
   /* 0.14.0 (A2): anything else with a save, read by the same reader when its text is a save's (isSaveText); the module's own saves
@@ -120,6 +117,10 @@ export async function onSpellSave(saver, save, message, slot) {
     main = isSpell ? spell.system?.defense?.save?.statistic : null,
     set = resultsFor(save.stat, whole, main);
   if (set?.none) return null; /* 0.14.4: the results are its other save's */
+  if (set?.html) slot = `${slot}-${save.stat}`; /* two saves of one text on one cast card (Incarnate Wild Rose): each keeps its own rows and Undo */
+  /* review 6: a row this card already answered for this key and result (a reload, a new active GM, a later Toolbelt write) */
+  const had = message.flags?.[ID]?.spellSaves?.[slot];
+  if (had && had.key === save.key && had.degree === save.degree && had.value === (save.value ?? null)) return null;
   const html = set?.html ?? whole;
   const results = readResults(html, {
     durationText: isSpell ? (spell.system?.duration?.value ?? "") : "",
@@ -148,7 +149,7 @@ export async function onSpellSave(saver, save, message, slot) {
   if (
     last &&
     !last.replaced &&
-    (last.key === save.key || (save.reroll && last.origin === save.origin)) &&
+    (last.key === save.key || (save.reroll && last.origin === save.origin && (last.stat ?? save.stat) === save.stat)) &&
     Date.now() - (last.at ?? 0) < REROLL_WITHIN
   ) {
     for (const slug of await undoRows(last.rows ?? [])) rows.push({ state: "gm", name, text: `${slug} from the first roll has changed since: set it by hand`, hidden: true });
@@ -364,6 +365,7 @@ export async function onSpellSave(saver, save, message, slot) {
       [`flags.${ID}.lastSpellSave`]: new foundry.data.operators.ForcedReplacement({
         key: save.key,
         origin: save.origin,
+        stat: save.stat,
         card,
         slot,
         rows,

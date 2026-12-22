@@ -393,17 +393,19 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     await w.revert(b, card); /* the GM takes it back to apply it again */
     assert.equal(mirrorCheck(b, { item, damage: {} }), null);
   });
-  await check("review: two hits whose damage came in one roll leave nothing owed when the next attack comes", async () => {
+  await check("review: of two hits, the one whose damage hasn't come is never blocked by a later image; its line tells the GM", async () => {
     const [a, b, item] = await mirrored();
     w.dice = [1, 1, 3];
     await w.strike(a, b, "fist", "success");
     await w.strike(a, b, "fist", "success");
     await new Promise(r => setTimeout(r, 3));
-    await w.hurt(b, 12, a, { wp: "fist" });
+    await w.hurt(b, 6, a, { wp: "fist" });
     const third = await w.strike(a, b, "fist", "success");
     assert.equal(images(b), 2);
+    assert.equal(mirrorCheck(b, { item, damage: {} }), null);
+    assert.equal(third.flags[ID].mirror.waits, true);
+    await w.hurt(b, 6, a, { wp: "fist" });
     assert.equal(mirrorCheck(b, { item, damage: {} }), "block");
-    assert.equal(third.flags[ID].mirror.waits ?? false, false);
   });
   await check("review: an image takes a blow while an older hit still waits: its line tells the GM", async () => {
     const [a, b] = await mirrored();

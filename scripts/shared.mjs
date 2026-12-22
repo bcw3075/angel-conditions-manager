@@ -310,7 +310,8 @@ export async function giveBack(actor, n) {
   if (!hp || !(n > 0)) return;
   await actor.update({ "system.attributes.hp.value": Math.min(hp.max, hp.value + n) }, { damageUndo: true });
 }
-const drainedOn = actor => new Map((actor?.itemTypes?.condition ?? []).filter(c => c.slug === "drained").map(c => [c.id, Number(c.value) || 1]));
+/* the copy that counts: PF2e gives a lower second one no rules, so it takes nothing */
+const drainedOn = actor => new Map((actor?.itemTypes?.condition ?? []).filter(c => c.slug === "drained" && c.active !== false).map(c => [c.id, Number(c.value) || 1]));
 /** Do something that puts conditions back (an Undo) with the hit points as they were: drained put back would take its own again (0.14.4). */
 export async function sameHp(actor, fn) {
   const before = hpOf(actor)?.value ?? null,
@@ -318,6 +319,8 @@ export async function sameHp(actor, fn) {
     out = await fn();
   let steps = 0;
   for (const [id, v] of drainedOn(actor)) steps += Math.max(0, v - (had.get(id) ?? 0));
-  if (steps) await giveBack(actor, await drainedTook(actor, before, steps));
+  if (!steps) return out;
+  await drainedTook(actor, before, steps);
+  await giveBack(actor, before - hpOf(actor).value); /* all of it: an effect grants its first value, set lower only afterwards */
   return out;
 }

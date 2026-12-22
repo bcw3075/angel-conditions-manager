@@ -546,6 +546,27 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     await new Promise(r => setTimeout(r, 10));
     assert.deepEqual([conds(b), hp(b)], ["drained 2", was]);
   });
+  await check("review: a timed drained lowered before it ended comes back at its value and costs nothing; a lower second one holds nothing up", async () => {
+    const S = await from("sources.mjs"),
+      T = await from("timers.mjs"),
+      settle = () => new Promise(r => setTimeout(r, 20));
+    const a = npc();
+    await T.putTimed(a, { slug: "drained", value: 3, duration: { value: 1, unit: "hours", expiry: "turn-start" } });
+    await settle();
+    await later(() => S.lowerCondition(a, "drained", 1));
+    const was = hp(a),
+      had = conds(a),
+      ended = await later(() => S.lowerCondition(a, "drained", Infinity));
+    assert.equal(conds(a), "");
+    await later(() => S.restoreLowered(a, ended.changes));
+    await settle();
+    assert.deepEqual([conds(a), hp(a)], [had, was]);
+    const { sameHp } = await from("shared.mjs"),
+      two = { level: 5, system: { attributes: { hp: { value: 90, max: 100 } } }, itemTypes: { condition: [] } },
+      t = Date.now();
+    await sameHp(two, async () => void two.itemTypes.condition.push({ id: "low", slug: "drained", value: 1, active: false })); /* PF2e gives it no rules: nothing is taken */
+    assert.ok(Date.now() - t < 500);
+  });
   await check("B15: damage by hand is said to the GM", async () => {
     const a = npc();
     await fail(a, "Fraudslayer Oil", 1);

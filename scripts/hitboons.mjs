@@ -217,7 +217,7 @@ export async function boonPassed(message) {
   const eff = await fromUuid(HIT_BOONS[slug]?.effect).catch(() => null),
     what = eff?.name?.replace(/^Effect:\s*/i, "") ?? slug;
   return ChatMessage.implementation.create({
-    content: `<p>${esc(message.token?.name ?? message.actor?.name ?? "It")} hit after all, but has made another Strike since: what ${esc(what)} gives for that hit is yours to put on.</p>`,
+    content: `<p>${esc(message.token?.name ?? message.actor?.name ?? "It")} hit after all, but its turn or another Strike has passed since: what ${esc(what)} gives for that hit is yours to put on.</p>`,
     whisper: game.users.filter(u => u.isGM).map(u => u.id),
     flags: { [ID]: { handled: true } },
   });

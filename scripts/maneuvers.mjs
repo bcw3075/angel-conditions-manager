@@ -12,6 +12,7 @@ import {
   damageRollClass,
   docSync,
   esc,
+  hpOf,
   isActiveGM,
   later,
   onAsk,
@@ -663,7 +664,7 @@ export async function grapplerMoved(tokenDoc) {
 
 /** A grappler that is out of it lets go (0.14.4): down (unconscious or dying), dead, defeated, or gone from the scene or the fight. gone: its
     turn won't come any more, so what waited for its turn on others ends as well. tokens: its token documents. */
-async function grapplerOut(tokens, why, { gone = false } = {}) {
+async function grapplerOut(tokens, why, { gone = false, down = true } = {}) {
   if (!isActiveGM() || !on()) return [];
   const uuids = new Set(tokens.filter(Boolean).map(t => t.uuid)),
     ids = new Set(tokens.filter(Boolean).map(t => t.id)),
@@ -686,6 +687,7 @@ async function grapplerOut(tokens, why, { gone = false } = {}) {
       actor: actor.uuid,
       removed,
       grappler: first.actor?.uuid ?? null,
+      down,
       hidden: hiddenTok(tok) || hiddenTok(first),
     });
   }
@@ -703,16 +705,20 @@ function killed(actor) {
   const dead = actor.statuses?.has?.("dead") || (game.combats?.contents ?? []).some(c => (c.combatants?.contents ?? c.turns ?? []).some(x => x.actor === actor && isDefeated(x)));
   if (dead || !takingOver("dying")) return grapplerOut(tokensOf(actor), "is dead", { gone: true });
 }
-/** PF2e's Undo of the blow that took the grappler out: what it held is held again. */
+/** PF2e's Undo of the blow that took the grappler out (it brought its hit points from what they are again to 0): what it held is held
+    again. An earlier blow, a healing, or a grip that ended because the grappler left brings nothing back. */
 async function gripsBack(message) {
-  const actor = docSync(message.flags?.pf2e?.appliedDamage?.uuid ?? "") ?? message.actor;
-  if (!actor) return;
+  const blow = message.flags?.pf2e?.appliedDamage,
+    actor = docSync(blow?.uuid ?? "") ?? message.actor;
+  if (!actor || blow?.isHealing) return;
+  const took = (blow?.updates ?? []).filter(u => u.path === "system.attributes.hp.value").reduce((n, u) => n + Number(u.value), 0);
+  if (!(took > 0) || (hpOf(actor)?.value ?? 0) > took) return;
   const card = game.messages.contents.findLast(m => {
     const mv = m.flags?.[ID]?.maneuver;
-    return mv?.kind === "ended" && !mv.undone && (m.timestamp ?? 0) >= (message.timestamp ?? 0) && mv.rows.some(r => r.grappler === actor.uuid);
+    return mv?.kind === "ended" && !mv.undone && (m.timestamp ?? 0) >= (message.timestamp ?? 0) && mv.rows.some(r => r.grappler === actor.uuid && r.down);
   });
   if (!card) return;
-  if (actor.system?.attributes?.hp?.value > 0 && !actor.hasCondition?.("unconscious")) await undoManeuver(card);
+  if (hpOf(actor)?.value > 0 && !actor.hasCondition?.("unconscious")) await undoManeuver(card);
 }
 const tokensOf = actor => [...new Set([...(actor?.getActiveTokens?.(false, true) ?? []), actor?.token, tokenOf(actor)].filter(Boolean).map(t => t.document ?? t))];
 
@@ -966,10 +972,10 @@ export function maneuverHooks() {
     if (isActiveGM() && ch?.defeated) afterDown(() => isDefeated(c) && grapplerOut([c.token], "is defeated", { gone: true }));
   });
   Hooks.on("deleteCombatant", c => {
-    if (isActiveGM()) later(() => grapplerOut([c.token], "left the fight", { gone: true }));
+    if (isActiveGM()) later(() => grapplerOut([c.token], "left the fight", { gone: true, down: false }));
   });
   Hooks.on("deleteToken", tokenDoc => {
-    if (isActiveGM()) later(() => grapplerOut([tokenDoc], "is gone", { gone: true }));
+    if (isActiveGM()) later(() => grapplerOut([tokenDoc], "is gone", { gone: true, down: false }));
   });
   Hooks.on("updateActor", (actor, ch) => {
     if (!isActiveGM() || ch?.system?.attributes?.hp?.value === undefined) return;
