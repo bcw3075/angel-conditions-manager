@@ -3,7 +3,7 @@
    feature that lowers or ends a condition goes through lowerCondition, so floors and locks count and every copy is lowered (Rules
    2456: "lowering a value lowers every copy"), the module's own timed copies included. Writes run on the active GM's page. */
 import { ID, restoreCopies } from "./effect.mjs";
-import { docSync, isActiveGM, later, tokenOf } from "./shared.mjs";
+import { docSync, esc, gmIds, isActiveGM, later, tokenOf } from "./shared.mjs";
 import { readHolds, tieStands, holdOn, lowerPlan, holdWords, turnEndAt, roundsAlive } from "./sourcelogic.mjs";
 import { feetBetween, spaceOf, isCastCard } from "./logic.mjs";
 import { spellDuration } from "./spellsavelogic.mjs";
@@ -224,6 +224,7 @@ export async function addHolds(actor, holds, source = {}, { turnOf = null } = {}
       min: h.min ?? null,
       except: h.except ?? null,
       ties,
+      ...(h.own ? { own: true } : {}),
       words: h.words ?? "",
       source,
       at: now(),
@@ -281,9 +282,23 @@ export async function holdsFromEffect(effect) {
         if (seen.has(k)) return false;
         seen.add(k);
         return true;
-      });
+      })
+      /* 0.14.4: an effect that says "while in the area" is the area: PF2e takes it off as the creature leaves */
+      .map(h => ({ ...h, ties: h.ties.map(t => (t.k === "area" ? { k: "effect" } : t)) }));
   if (!holds.length) return null;
   const res = await addHolds(actor, holds, { name: effect.name, effect: effect.id, item: null, actor: actor.uuid });
+  /* 0.14.4: what can't be timed was dropped without a word: the GM is told */
+  const left = [...new Set(res.left.map(h => h.words).filter(Boolean))],
+    tok = tokenOf(actor);
+  if (left.length)
+    await ChatMessage.implementation
+      .create({
+        speaker: ChatMessage.implementation.getSpeaker({ actor, token: tok }),
+        whisper: gmIds(),
+        content: `<p>${esc(`${effect.name} on ${tok?.name ?? actor.name}: "${left.join(" ")}" When that ends can't be told here, so nothing is held: yours to keep.`)}</p>`,
+        flags: { [ID]: { handled: true, holdLeft: { actor: actor.uuid, effect: effect.id } } },
+      })
+      .catch(e => console.warn(`${ID} | holds`, e));
   return res.added.length ? res : null;
 }
 
@@ -369,7 +384,10 @@ export async function lowerCondition(
   if (slug === "frightened") hold.floor = Math.max(hold.floor, Number(actor.flags?.[WORKBENCH]?.condition?.frightened?.min) || 0);
   hold.floor = Math.max(hold.floor, Number(floor) || 0);
   const standing = hold.by;
-  if (turnEnd && hold.steady)
+  /* 0.14.4: a steady hold of "this fear" keeps only the copy its own effect gives; the others go down as always */
+  const steady = standing.filter(h => h.kind === "steady"),
+    ownBy = turnEnd ? steady.filter(h => h.own && h.source?.effect).map(h => h.source.effect) : [];
+  if (turnEnd && steady.length > ownBy.length)
     return {
       ...out,
       to: out.from,
@@ -383,7 +401,9 @@ export async function lowerCondition(
     };
   /* a frightened an effect grants and won't let go (another module's or PF2e's) is the effect's to end: its own decline leaves it
      alone, as Workbench did (turns feature); this module's own timed copies do decline (review B10) */
-  const free = copies.filter(c => !c.locked && !(turnEnd && c.kind === "granted" && c.item.isLocked));
+  const kept = copies.filter(c => ownBy.includes(c.item.flags?.pf2e?.grantedBy?.id));
+  if (kept.length === copies.length) return { ...out, to: out.from, blocked: "steady", why: kept[0].giver?.name ?? null };
+  const free = copies.filter(c => !c.locked && !kept.includes(c) && !(turnEnd && c.kind === "granted" && c.item.isLocked));
   if (!free.length) return { ...out, to: out.from, blocked: "lock", why: copies[0].giver?.name ?? null };
   const plan = lowerPlan(free, by, hold);
   if (plan.blocked)

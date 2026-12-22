@@ -21,6 +21,12 @@ Turn start and end: stunned lowers the actions a creature regains, frightened go
 - **Dwarven Doughtiness and Calm and Centered** (0.13.6, code review CM-15): counted from a feat or an action (an NPC's copy) only, not from any other item with the same slug.
 - **A timed stunned really wears off** (0.14.3): stunned from the timed-condition tool or a save goes down through `lowerCondition` like every other lowering (PF2e refuses to delete a condition its effect holds), and the Undo gives back what the turn took.
 - **Stunned with a time and no value takes every action until its time is up** (0.14.3; Player Core, Stunned: a duration in place of a value, you lose all your actions for it): the turn start says so and lowers nothing; a stunned with a value beside it still goes down. When a hold keeps the value, the card says why.
+- **Eidolons act on their summoner's turn too** (0.14.4), as minions do: frightened and stunned go down then. A minion or eidolon with a combatant of its own in the fight has its own turn instead.
+- **Fast healing and regeneration don't heal the dead** (0.14.4): defeated, dead, dying at its limit, or at 0 HP and neither dying nor unconscious. No line: PF2e's card is still there to apply by hand. A vampire at 0 HP isn't healed either (its fast healing waits for its coffin).
+- **Damage of a "Deactivated by" type switches a regeneration off to the end of the creature's next turn** (0.14.4; Player Core, Regeneration): its next turn's card heals nothing, and a GM-only line says which damage did it. Types, materials (cold iron, silver) and holy or unholy count, only when damage got through; a blow PF2e's undo took back doesn't. When the damage's types aren't known, or the regeneration names none PF2e can test (Earthbane, bright light), it heals as before.
+- **Dwarven Doughtiness and Calm and Centered count by name when an NPC's copy has no slug** (0.14.4; Dwarf Warrior).
+- **The Undo of a stunned card says what came back** (0.14.4): when the stunned value has changed since, it stays as it is and the card says only the actions are back.
+- **An aura that keeps fear from going below 1 is read in its other wordings** (0.14.4): "a creature in the aura can't reduce its frightened condition below 1" (Scarecrow's Leer: anyone in it), living creatures only, and "your enemies who end their turn within the aura"; and an NPC champion's "At the end of the champion's turn, each ally in the aura reduces its frightened value by 1". Only passive abilities count, and only when the words name everyone in the aura.
 
 ## How it works
 - `pf2e.startTurn` (active GM): `reduceStunned` for the combatant and its minions: `stunPlan`, `updateConditionValue` or remove, `flags.<id>.stunReduction` `{ combat, round, reducedBy }` (and Workbench's while active), a card with `flags.<id>.stunCard` and an Undo (`undoStun`: `increaseCondition` by the amount lost, the flags cleared).
@@ -29,6 +35,8 @@ Turn start and end: stunned lowers the actions a creature regains, frightened go
 - `syncWorkbench()` (takeover.mjs) at `ready` and when `turns`, `dying` (0.8.0) or `replaceWorkbench` changes: for each part in `WORKBENCH_PARTS`, its world settings on the active GM's page and its client settings on every page, off (old value kept) or put back; `offValue(current, key)` gives a list setting its own off choice (0.8.0: "noAutomation" for `enableAutomaticMove`, "none" for `handleDyingRecoveryRollAllow`, "no" for the rest).
 - API: `stunReductionOf(actor, combat)`, `reduceStunned(combatant)`, `reduceFrightened(combatant)`, `handleTurnCard(id)`, `undoStun(id)`, `syncWorkbench()`.
 - **The turn end's own time** (0.13.3): frightened's drop passes `turnEndTime` (read in the hook) to `lowerCondition`, so a hold tied to a 1-round spell still stands at the end of the turn that closes the round (sources).
+
+- 0.14.4: a damage-taken card whose types switch the creature's regeneration off is kept in `flags.<id>.regenHit` { at, cards, off } for one round (`noteRegenHit`); the regeneration card at its turn start uses it up (`regenAtTurn`) and keeps `off` for that turn. The types are the ones triggers.mjs writes on the card (`dealt`), else the card's own roll options. `regenWorks(actor, message)` answers dying.
 
 ## Checks
 - (tn-1) {live} Stunned 2 on a goblin in an encounter: at its turn start it loses 2 actions, stunned is gone, the card says so, `api.stunReductionOf` answers 2 this round and 0 the next; stunned 5 on a quickened creature loses 4 and keeps 1. Undo puts the value back.
@@ -45,8 +53,16 @@ Turn start and end: stunned lowers the actions a creature regains, frightened go
 - (tn-12) {live} 0.14.3: stunned 4 for 2 rounds from the timed-condition tool: after a turn that loses 3 it is stunned 1, after the next it is gone with its effect.
 - (tn-13) {live} 0.14.3: stunned for 1 round with Value left empty: every action lost, the condition stays until its time is up.
 - (tn-14) {unit} 0.14.3: timed stunned with and without a value, and its Undo: the whole-feature checks in a stand-in world (`tools/test/features.mjs`, run by the unit tests).
+- (tn-15) {live} 0.14.4: a troll above 0 HP hit with fire: at its next turn start PF2e's regeneration card comes, no HP is healed and a GM-only line names fire; the turn after, it heals again. The same with a cold iron weapon on a creature its regeneration names.
+- (tn-16) {live} 0.14.4: a defeated goblin with fast healing gets no HP at its turn start.
+- (tn-17) {live} 0.14.4: an eidolon the summoner's player owns, frightened 2 and stunned 1: both go down on the summoner's turn.
+- (tn-18) {live} 0.14.4: frightened 2 on a creature within 40 feet of a scarecrow: its turn end stops at 1; further off it goes to 0.
+- (tn-19) {unit} 0.14.4: regeneration switched off, the dead not healed, eidolons, auras' wordings (`tools/test/sweep-d.mjs`).
 
 ## Traps
 - When the last turn of a round ends, `pf2e.endTurn` fires after the combat has moved on, so `combat.round` is already the next round; the round the turn belonged to is `combat.previous.round` (seen live, 0.7.0).
 - A condition granted by an effect is locked (`isLocked`) only when the grant restricts deleting it (`onDeleteActions.grantee: "restrict"`); a plain grant is a normal condition and drops as usual.
 - A `run_script` on the bridge's page isn't the active GM while Angel is online: the api's turn jobs answer nothing there. Run them on the gm page.
+
+## Open items
+- An aura that must be switched on (Wrathful Presence) or that holds only creatures that failed its save (Dark Persona's Presence, Cute But Deadly) isn't counted at turn ends: the floor is the GM's.

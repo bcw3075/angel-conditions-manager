@@ -75,7 +75,7 @@ export function tiesOf(words) {
   )
     out.push({ k: "running" });
   const area =
-    /\b(?:while|as long as) (?:it|they|you|the creature|the target)(?: (?:remains?|stays?|are|is|'re|'s))? (?:with)?in (?:the|your|its) (?:area|aura|emanation|light|bright light|smoke cloud|cloud|nimbus|zone)\b|\bwhile (?:it's|they're) in your aura\b|\bwhile in the area\b|\bin the area of the smoke cloud\b/.exec(
+    /\b(?:while|as long as) (?:it|they|you|the creature|the target)(?: (?:remains?|stays?|are|is|'re|'s))? (?:with)?in (?:the|your|its) (?:area|aura|emanation|light|bright light|smoke cloud|cloud|nimbus|zone)\b|\bwhile (?:it's|they're) in your aura\b|\bwhile (?:with)?in the (?:area|aura|emanation)\b|\bin the area of the smoke cloud\b/.exec(
       t
     );
   const near = /\bwithin (\d+) feet of you\b|\b(adjacent) to you\b/.exec(t);
@@ -114,7 +114,7 @@ export function readHolds(text, { given = [] } = {}) {
     /* a floor: can't reduce/lower/decrease ... below (frightened) N */
     if (
       (m = new RegExp(
-        `can(?:'t|not| ?not) (?:reduce|lower|decrease)(?: the value of)?(?: (?:its|their|your|the|this|that)(?: value of)?)?(?: (${condAlt}))?(?: condition| value)*(?: from [^,.]{1,40}?)? (?:below|to less than|less than) (?:(?:${condAlt}) )?(\\d+)`
+        `can(?:'t|not| ?not) (?:reduce|lower|decrease)(?: the value of)?(?: (?:its|their|your|the|this|that)(?: value of)?)?(?: (${condAlt}))?(?: condition| value)*(?: from [^,.]{1,40}?)? (?:below|lower than|to less than|less than) (?:(?:${condAlt}) )?(\\d+)`
       ).exec(t)) ||
       (m = new RegExp(
         `(?:the )?(${condAlt})(?: value| condition)? can(?:'t|not) (?:be reduced|decrease) below (?:(?:${condAlt}) )?(\\d+)`
@@ -138,6 +138,12 @@ export function readHolds(text, { given = [] } = {}) {
           ? "none"
           : null;
       for (const slug of slugs) out.push({ slug, kind: "lock", min: null, except, ties: tiesOf(t), words: s });
+      continue;
+    }
+    /* 0.14.4: "They can't naturally recover from this fear while in the area" (Despair): the fear this source gives stays; another
+       frightened beside it still goes down (own) */
+    if (/can(?:'t|not) naturally recover from (?:this|the|their|its) (?:fear|frightened)\b/.test(t)) {
+      out.push({ slug: "frightened", kind: "steady", min: null, except: null, own: true, ties: tiesOf(t), words: s });
       continue;
     }
     /* steady: the condition's own decline is switched off */

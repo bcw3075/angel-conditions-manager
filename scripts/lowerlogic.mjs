@@ -68,11 +68,18 @@ export function readWouldGain(text) {
   return out;
 }
 
+/* 0.14.4: everyone the sentence names is held, with nothing more asked of them: "a creature frightened by your ...", "creatures in the aura
+   who owe ...", "the affected creature" are not everyone in the aura, so they aren't read */
+const AURA_FLOOR =
+  /(?:^|[,;] |\band )(?:an? |your )?(living creatures?|creatures?|enem(?:y|ies))( (?:with)?in (?:your|the) [^.,]*?aura| (?:that|who) ends? (?:its|their) turn (?:with)?in (?:your|the) [^.,]*?aura| that enter the aura or start their turn within it become [a-z]+ \d+ and|) can(?:'t|not) (?:reduce|decrease|lower) (?:the value of )?(?:its|their) (\w+)(?: value| condition)? (?:below|lower than) (\d+)([^.]*)/;
+const IN_AURA = /\b(?:with)?in (?:your|the) (?:[^.,]*? )?(?:aura|emanation)\b/;
+
 /** An aura at the end of a turn, from a passive feature's text: { lower: [{ slug, by, who: "allies", when: "own-turn-end"|"their-turn-end", feet }],
     floor: [{ slug, min, who: "enemies", feet }] }. "At the end of your turn, each ally in your champion's aura reduces its frightened
     value by 1" (Aura of Courage); "an enemy that ends its turn in your champion's aura can't reduce the value of its frightened condition
     below 1" (Aura of Despair); "Any frightened ally that ends its turn in the aura reduces its frightened condition by 2 instead of 1"
-    (Sublime Equestrian). The champion's aura is a 15-foot emanation. */
+    (Sublime Equestrian). The champion's aura is a 15-foot emanation. 0.14.4: who is also "creatures" ("A creature in the aura can't reduce
+    its frightened condition below 1": Scarecrow's Leer) and "living"; a creature's aura opens its text with its size ("30 feet."). */
 export function readTurnAura(text) {
   const lower = [],
     floor = [],
@@ -81,14 +88,19 @@ export function readTurnAura(text) {
     /champion's aura/.test(t)
       ? 15
       : Number(/(\d+)-foot (?:aura|emanation)|emanation\|distance:(\d+)|distance:(\d+)/.exec(t)?.slice(1).find(Boolean) ?? NaN);
-  const whole = all.map(x => feetIn(x.toLowerCase())).find(Number.isFinite);
+  const whole = all.map(x => feetIn(x.toLowerCase())).find(Number.isFinite) ?? Number(/^(\d+) feet\.$/.exec(all[0] ?? "")?.[1] ?? NaN);
   for (const s of all) {
     const t = s.toLowerCase(),
       own = feetIn(t),
       feet = Number.isFinite(own) ? own : (whole ?? NaN);
     if (!Number.isFinite(feet)) continue;
     let m;
-    if ((m = /at the end of your turn,? each ally in (?:your|the) [^.]*?aura reduces its (\w+) (?:value|condition)[^.]*? by (\d+)/.exec(t)))
+    if (
+      (m =
+        /at the end of (?:your|(?!each |an? )[^.,]*?'s) turn,? each ally in (?:your|the) [^.]*?aura reduces (?:its|their) (\w+) (?:value|condition)[^.]*? by (\d+)/.exec(
+          t
+        ))
+    )
       lower.push({ slug: m[1], by: Number(m[2]), who: "allies", when: "own-turn-end", feet });
     else if (
       (m =
@@ -99,12 +111,13 @@ export function readTurnAura(text) {
       lower.push({ slug: m[1], by: Number(m[2]), who: "allies", when: "own-turn-end", feet });
     else if ((m = /(\w+) ally that ends its turn in the aura reduces its (\w+) condition by (\d+) instead of 1/.exec(t)))
       lower.push({ slug: m[2], by: Number(m[3]), who: "allies", when: "their-turn-end", feet, instead: true });
-    else if (
-      (m = /an? enemy that ends its turn in (?:your|the) [^.]*?aura can(?:'t|not) reduce the value of its (\w+) condition below (\d+)/.exec(
-        t
-      ))
-    )
-      floor.push({ slug: m[1], min: Number(m[2]), who: "enemies", feet });
+    else if ((m = AURA_FLOOR.exec(t)) && IN_AURA.test(`${m[2]} ${m[5]}`))
+      floor.push({
+        slug: m[3],
+        min: Number(m[4]),
+        who: m[1].startsWith("enem") ? "enemies" : m[1].startsWith("living") ? "living" : "creatures",
+        feet,
+      });
   }
   return { lower, floor };
 }

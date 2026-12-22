@@ -20,6 +20,48 @@ export function enemyAtZero({ nonlethal = false, undead = false, construct = fal
   return undead || construct ? "destroyed" : "dies";
 }
 
+/** What an ability of a creature does as it comes to 0 HP (0.14.4), read from its own words, or null:
+    { kind: "ferocity", name, limit, hours }: "avoids being knocked out and remains at 1 HP, but its wounded value increases by 1"
+      (limit: not at wounded 3; hours: 24 for "once per day");
+    { kind: "falls", name, noHealing }: "isn't destroyed at 0 HP. Instead, it falls unconscious" (a vampire; noHealing: its fast healing
+      waits for its coffin);
+    { kind: "ask", name }: another way of staying up, with a cost, a form or more to it (Mythic Ferocity, Tun State): the GM's.
+    items: [{ name, slug, actionType, text }] (text as HTML; PF2e's glossary line counts as its words). */
+export function atZeroAbility(items = []) {
+  let ask = null,
+    falls = null;
+  for (const { name = "", actionType, text = "" } of items) {
+    const glossary = /Glossary\.Ferocity\b/.test(text);
+    if (!glossary && !/\b0 (?:hp|hit points)\b/i.test(text)) continue;
+    const t = plain(
+      String(text)
+        .replace(/@UUID\[[^\]]*\.([^\].]+)\](?:\{([^}]*)\})?/g, (_, n, label) => label ?? n)
+        .replace(/[’‘]/g, "'")
+    ).toLowerCase();
+    const stays =
+      /(?:^|\beffect )[^.,]*?\bavoids? being knocked out and remains? at 1 (?:hp|hit point)\b|\bremains? conscious with 1 hit point\b/;
+    if (glossary || (stays.test(t) && /\bwounded\b/.test(t))) {
+      if (!/\(/.test(name) && !/\bcost\b/.test(t))
+        return { kind: "ferocity", name, limit: glossary || /\bwounded 3\b/.test(t), hours: /\bonce per day\b/.test(t) ? 24 : 0 };
+      ask ??= { kind: "ask", name };
+    } else if (/\bisn't destroyed (?:at|when \w+ reach(?:es)?) 0 hp\. instead, \w+ falls? unconscious\b/.test(t))
+      falls ??= { kind: "falls", name, noHealing: /\bafter which (?:its|their|his|her) fast healing begins\b/.test(t) };
+    else if (
+      ["reaction", "free"].includes(actionType) &&
+      /\btrigger (?!an? |another |one )[^.]*?\b(?:is|are|would be) reduced to 0 (?:hp|hit points)\b/.test(t) &&
+      /\bavoids? being knocked out\b|\bremains? at 1 hit point\b|\binstead reduced to 1 hit point\b|\breturns to life\b/.test(t)
+    )
+      ask ??= { kind: "ask", name };
+  }
+  return falls ?? ask;
+}
+
+/** While a regeneration works, dying never goes past 3 (0.14.4; Player Core, Regeneration). r: a new dying value ({ dying, dead }); max:
+    the dying limit (at doomed 1 or more dying 3 is death all the same). */
+export function regenCap(r, { max = 4, works = false } = {}) {
+  return works && r.dead && lim(max) > 3 ? { ...r, dying: 3, dead: false, regen: true } : r;
+}
+
 /** What a damage-taken card's roll options say about the hit: crit (an attacker's critical hit, or the creature's own critical failure),
     nonlethal (the attack or effect was nonlethal). */
 export function hitFacts(options = []) {
@@ -142,11 +184,12 @@ export function usedEffect(slug, name, img, hours = 24) {
 }
 
 /** Which feat, if any, spares the wounded a character gains on losing dying: "numb" (Numb to Death) first, then "bounce" (Bounce Back),
-    each once a day. has: the character's feat slugs; used: its "used" effect slugs still running. */
-export function sparedWounded(has = [], used = []) {
+    each once a day. has: the character's feat slugs; used: its "used" effect slugs still running. healed (0.14.4): it regained Hit
+    Points; Numb to Death is only for that, not for a recovery check or a stabilizing. */
+export function sparedWounded(has = [], used = [], { healed = true } = {}) {
   const h = new Set(has),
     u = new Set(used);
-  if (h.has(FEATS.numb) && !u.has(USED.numb)) return "numb";
+  if (healed && h.has(FEATS.numb) && !u.has(USED.numb)) return "numb";
   if (h.has(FEATS.bounce) && !u.has(USED.bounce)) return "bounce";
   return null;
 }
@@ -202,16 +245,17 @@ export function dyingWords(e) {
     : e.kept
       ? ` ${e.kept} stays strapped on.`
       : "";
+  const cap = e.regen ? " Its regeneration keeps it from going past dying 3." : "";
   switch (e.kind) {
     case "knockout":
       if (e.instant) return `${n} is killed outright (${e.instant}).`;
       if (e.nonlethal) return `${n} is knocked out by nonlethal damage: unconscious at 0 HP, not dying.${drops}${moved}`;
       if (e.dead) return `${n} is knocked out and dies: dying ${e.dying} is the limit.`;
-      return `${n} is knocked out: dying ${e.dying}${e.crit ? " (a critical)" : ""}${e.woundedFrom ? `, with wounded ${e.woundedFrom}` : ""}.${drops}${moved}${e.deliberate ? ` Deliberate Death: ${n} can use it now (once a day).` : ""}`;
+      return `${n} is knocked out: dying ${e.dying}${e.crit ? " (a critical)" : ""}${e.woundedFrom ? `, with wounded ${e.woundedFrom}` : ""}.${drops}${moved}${e.deliberate ? ` Deliberate Death: ${n} can use it now (once a day).` : ""}${cap}`;
     case "hurt":
       return e.dead
         ? `${n} takes damage while dying and dies (dying ${e.from} → ${e.dying}).`
-        : `${n} takes damage while dying: dying ${e.from} → ${e.dying}${e.crit ? " (a critical)" : ""}.`;
+        : `${n} takes damage while dying: dying ${e.from} → ${e.dying}${e.crit ? " (a critical)" : ""}.${cap}`;
     case "doomed":
       return e.dying
         ? `${n} dies: doomed ${e.doomed} brings the dying limit down to ${e.max}, and ${n} is dying ${e.dying}.`
@@ -219,13 +263,13 @@ export function dyingWords(e) {
     case "recovery":
       if (e.dead) return `${n}'s recovery check: ${words(e.outcome)}. Dying ${e.from} → ${e.dying}: ${n} dies.`;
       if (e.stable) return `${n}'s recovery check: ${words(e.outcome)}. No longer dying, still unconscious at 0 HP.${w}${spare}`;
-      return `${n}'s recovery check: ${words(e.outcome)}. Dying ${e.from} → ${e.dying}.`;
+      return `${n}'s recovery check: ${words(e.outcome)}. Dying ${e.from} → ${e.dying}.${cap}`;
     case "healed":
       return `${n} is back up at ${e.hp} HP: no longer ${e.from ? "dying" : "unconscious"}.${w}${spare}`;
     case "lost":
       return `${n} is no longer dying.${e.unconscious ? " Still unconscious at 0 HP." : ""}${w}${spare}`;
     case "ferocity":
-      return `${n} uses Orc Ferocity: stays at 1 HP instead of dropping${e.temp ? `, with ${e.temp} temporary HP` : ""}.${w}${e.rampaging ? ` Rampaging Ferocity: ${n} can Strike as part of it.` : ""}`;
+      return `${n} uses ${e.monster ?? "Orc Ferocity"}: stays at 1 HP instead of dropping${e.temp ? `, with ${e.temp} temporary HP` : ""}.${w}${e.rampaging ? ` Rampaging Ferocity: ${n} can Strike as part of it.` : ""}`;
     case "dropped":
       return e.items
         ? `${n} falls unconscious and drops ${e.items}.${e.kept ? ` ${e.kept} stays strapped on.` : ""}`
@@ -233,6 +277,10 @@ export function dyingWords(e) {
     case "enemy":
       if (e.how === "ko")
         return `${n} is knocked out by nonlethal damage: unconscious at 0 HP, not dying. ${n} comes to at 1 HP after 10 minutes or more (the GM says when), or when healed.`;
+      /* 0.14.4: what keeps a creature from dying at 0 HP (these go to the GMs only) */
+      if (e.how === "regen") return `${n} is reduced to 0 HP. Regeneration: knocked out, not dead, for as long as its regeneration works.`;
+      if (e.how === "falls") return `${n} is reduced to 0 HP. ${e.by}: it falls unconscious and isn't destroyed.`;
+      if (e.how === "ask") return `${n} is reduced to 0 HP. ${e.by} may keep it up: that is yours to do, nothing was done here.`;
       return `${n} is reduced to 0 HP and ${e.how === "destroyed" ? "is destroyed" : "dies"}.`; /* PF2e's own card already says how (test build 1) */
     case "woke":
       return e.healed ? `${n} is healed and wakes up: no longer unconscious.` : `${n} takes damage and wakes up: no longer unconscious.`;

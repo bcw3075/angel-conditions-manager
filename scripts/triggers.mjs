@@ -67,7 +67,9 @@ export function dealtOf(damage, { outcome = null, rollOptions = null, item = nul
   const crit = outcome === "criticalSuccess" || opts.includes("check:outcome:critical-success") || damage?.options?.degreeOfSuccess === 3;
   const attack =
     opts.includes("action:strike") || opts.some(o => o === "attack" || o.startsWith("item:type:weapon") || o.startsWith("item:type:melee"));
-  return { types: [...types], perType, total, crit, traits: [...traits], attack };
+  /* 0.14.4: the materials too (cold iron, silver switch a regeneration off) */
+  const materials = [...new Set((damage?.instances ?? []).filter(i => i.materials && types.has(i.type)).flatMap(i => [...i.materials]))];
+  return { types: [...types], perType, total, crit, traits: [...traits], materials, attack };
 }
 
 async function applyDamageWrap(wrapped, params = {}, ...rest) {

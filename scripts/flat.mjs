@@ -77,10 +77,10 @@ const rollRow = async (rows, row) => {
 };
 
 /** Does this spell aim at creatures other than its caster? Not a self spell (no target line, or "you" alone: Shield), whatever the
-    caster happens to have targeted (review 2). A spell aimed at a weapon the caster holds (Weapon Surge) is a self spell too (0.12.1). */
+    caster happens to have targeted (review 2); some spells write "self" (Nettleskin, 0.14.4). A spell aimed at a weapon the caster holds (Weapon Surge) is a self spell too (0.12.1). */
 const aimsAtOthers = spell => {
   const t = String(spell?.system?.target?.value ?? "").trim();
-  return !!t && !/^you$/i.test(t) && !heldItemTarget(t);
+  return !!t && !/^(?:you|self|yourself)$/i.test(t) && !heldItemTarget(t);
 };
 
 /** Roll the targeting checks of a card (a cast's targets, or an attack's or check's target) into rows. */
