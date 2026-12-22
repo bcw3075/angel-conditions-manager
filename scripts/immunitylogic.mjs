@@ -10,7 +10,11 @@ const norm = html => String(html ?? "").replace(/&#39;|&rsquo;|’/g, "'");
 
 /** The duration in an immunity sentence: { value, unit } or null. */
 export function immunityDuration(words) {
-  const m = /\bfor (\d+|one|two|three|four|five|six|ten|twelve|twenty-four|a|an) (round|minute|hour|day|week)s?\b/i.exec(String(words ?? ""));
+  /* 0.14.4: the time said after "temporarily immune", never a condition's before it ("is Slowed 1 for 1 round and is temporarily immune to
+     Captivating Dance for 24 hours") */
+  const t = String(words ?? ""),
+    at = t.search(/\btemporarily immune\b/i);
+  const m = /\bfor (\d+|one|two|three|four|five|six|ten|twelve|twenty-four|a|an) (round|minute|hour|day|week)s?\b/i.exec(at < 0 ? t : t.slice(at));
   if (!m) return null;
   const value = m[1].toLowerCase() === "twelve" ? 12 : m[1].toLowerCase() === "twenty-four" ? 24 : num(m[1].toLowerCase());
   if (!value) return null;

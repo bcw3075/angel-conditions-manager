@@ -13,7 +13,9 @@
 import { ID, nameHidden } from "./effect.mjs";
 import { askUndo, button, damageCardAfter, isActiveGM, later, undoFor, undoOnce } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
-import { degreeOf, planTarget, damageWords, meets, squareCentres, casterCounts } from "./spelldamagelogic.mjs";
+import { degreeOf, planTarget, missDamage, damageWords, meets, squareCentres, casterCounts } from "./spelldamagelogic.mjs";
+import { otherSave } from "./spellsavelogic.mjs";
+import { saveFacts } from "./dclogic.mjs";
 
 const TB = "pf2e-toolbelt",
   EB = "lythara-encounter-builder";
@@ -161,8 +163,18 @@ function targetsOf(message, span, spell) {
 
 /* ---------- each target's result ---------- */
 
-const rowOn = (m, token) => {
+/** 0.14.4: is a save of this kind another one in the spell's text (Phantasmal Calamity's Reflex save after its Will save)? Then it says
+    nothing about the spell's damage. */
+const notItsSave = (stat, spell) =>
+  !!otherSave(
+    stat,
+    String(spell?.description ?? spell?.system?.description?.value ?? "").replace(/@Localize\[([^\]]+)\]/g, (m, k) => game.i18n.localize(k)),
+    spell?.system?.defense?.save?.statistic ?? null
+  );
+
+const rowOn = (m, token, spell) => {
   for (const v of Object.values(m?.flags?.[TB]?.targetHelper?.saveVariants ?? {})) {
+    if (notItsSave(v?.saves?.[token.id]?.statistic ?? v?.statistic, spell)) continue;
     const d = degreeOf(v?.saves?.[token.id]?.success);
     if (d != null) return { degree: d, card: m.id };
   }
@@ -191,19 +203,20 @@ function othersOf(token, span) {
     came after the last one (0.14.3). For a creature already answered here (old), only that same save, or the hero point reroll that
     replaced it. { degree, card, reroll } or null. */
 function saveOf(message, token, span, others, old = null) {
-  const here = rowOn(message, token);
+  const spell = message.item;
+  const here = rowOn(message, token, spell);
   if (here) return here;
   const answered = old?.saveCard && ["applied", "none"].includes(old.state);
-  if (answered && game.messages.has(old.saveCard)) return rowOn(game.messages.get(old.saveCard), token);
+  if (answered && game.messages.has(old.saveCard)) return rowOn(game.messages.get(old.saveCard), token, spell);
   for (let i = span.to - 1; i >= span.from; i--) {
     const m = span.all[i];
     if (m === message || m.flags?.pf2e?.origin?.uuid !== span.origin) continue;
     if (others.used.has(m.id) || i < others.last) continue;
     if (answered && (!m.flags?.pf2e?.context?.isReroll || others.orphan)) continue; /* the newest damage whose save was taken away is the one rerolled */
-    const r = rowOn(m, token);
+    const r = rowOn(m, token, spell);
     if (r) return r;
     const ctx = m.flags?.pf2e?.context;
-    if (ctx?.type !== "saving-throw") continue;
+    if (ctx?.type !== "saving-throw" || notItsSave(saveFacts(ctx)?.stat, spell)) continue;
     const same = m.speaker?.token === token.id || (!!m.actor && m.actor.uuid === token.actor?.uuid);
     const d = degreeOf(ctx.outcome);
     if (same && d != null) return { degree: d, card: m.id, reroll: !!ctx.isReroll };
@@ -385,6 +398,7 @@ export async function handleSpellDamage(message) {
       attack,
       attackDegree,
       rolledCrit,
+      missDamage: attack && missDamage(spell.description ?? spell.system?.description?.value, attackDegree),
     });
     const row = { ...base, why: plan.why, degree: saveRes?.degree ?? null, saveCard: saveRes?.card ?? null, rolled: now?.rolled ?? false };
     if (plan.state === "apply") {

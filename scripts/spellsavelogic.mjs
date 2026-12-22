@@ -42,6 +42,12 @@ export const OWN_END = new Set(["frightened", "stunned", "unconscious"]);
 export const NO_SPELL_DURATION = new Set(["prone", "drained"]);
 
 const DEGREES = { "critical success": 3, success: 2, failure: 1, "critical failure": 0 };
+/** "As failure, but ...", "The same as success": the degree a result starts from, or null (0.14.4: one rule for conditions and damage). */
+const REF = /^(?:The effect is )?(?:the same )?as (?:a )?(critical failure|failure|critical success|success)\b(?!')[,.]?\s*(but|except|and|plus)?\b\s*/i;
+export const refOf = text => {
+  const m = REF.exec(String(text ?? ""));
+  return m ? DEGREES[m[1].toLowerCase()] : null;
+};
 
 /** The text of each degree's result in a spell's description, as plain words: { 3: "...", 2: ..., 1: ..., 0: ... } (a degree the
     text doesn't give is missing). PF2e writes them as paragraphs led by <strong>Critical Success</strong> and the like. Sentences
@@ -55,9 +61,10 @@ export function degreeTexts(html) {
     out[d] = plainText(m[2]);
   }
   if (Object.keys(out).length) return bracketed(out); /* review 3: the body's sentences only when there are no result paragraphs */
+  /* 0.14.4: two such sentences one after the other are both read (the first one's full stop is the second one's start) */
   const body = plainText(s.replace(/<p>\s*<strong>\s*Heightened[^<]*<\/strong>[\s\S]*?<\/p>/gi, " "));
   for (const m of body.matchAll(
-    /(?:^|[.!]\s+)(?:On a (critical failure|failure)|If the (?:target|creature) (critically )?fails(?: (?:the|its) save)?),\s*([^.]*\.)/gi
+    /(?<=^|[.!]\s+)(?:On a (critical failure|failure)|If the (?:target|creature) (critically )?fails(?: (?:the|its) save)?),\s*([^.]*\.)/gi
   )) {
     const d = m[1] ? DEGREES[m[1].toLowerCase()] : m[2] ? 0 : 1;
     out[d] = `${out[d] ? `${out[d]} ` : ""}${m[3].trim()}`;
@@ -128,7 +135,27 @@ export function degreeTexts(html) {
         : result;
     out.fail = true;
   }
+  /* 0.14.4: "On a critical failure, the creature is also Stunned 3.": on top of what a failure does */
+  if (out[1] != null && out[0] != null && ON_TOP.test(out[0])) out[0] = `${out[1]} ${out[0]}`;
   return bracketed(out);
+}
+const ON_TOP = /\b(?:also|additional(?:ly)?|in addition|as well)\b/i;
+
+/** 0.14.4: a failure's words with the critical failure's in the same sentence, no bracket: "is Sickened 3, and on a critical failure the
+    creature is also Blinded for 1 minute", "Drained 1, and Paralyzed for 1 round on a critical failure": { fail, crit } or null (then
+    the words stay, and the reader leaves them to the GM). */
+function critClause(sentence) {
+  const s = String(sentence ?? ""),
+    names = COND_NAMES();
+  const lead = /^(.*?)[,;]\s*(?:(?:and|but) )?on a critical failure,?\s+(.*)$/i.exec(s);
+  if (lead) {
+    const slugs = [...lead[1].matchAll(new RegExp(`\\b(?:${names})\\b`, "gi"))].map(x => x[0].toLowerCase());
+    const again = slugs.some(x => lead[2].toLowerCase().includes(x)); /* "... for 1 round, and on a critical failure they are dazzled for 2 rounds" */
+    const add = lead[2].charAt(0).toUpperCase() + lead[2].slice(1);
+    return ON_TOP.test(lead[2]) || again ? { fail: `${lead[1]}.`, crit: `${lead[1]}. ${add}` } : { fail: `${lead[1]}.`, crit: s };
+  }
+  const tail = new RegExp(`^(.*?),?\\s+and\\s+((?:(?:is|becomes?) )?(?:${names})(?: \\d+)?(?: for (?:${NUMS}) ${UNIT})?) on a critical failure\\.$`, "i").exec(s);
+  return tail ? { fail: `${tail[1]}.`, crit: `${tail[1]}. It is ${tail[2].replace(/^(?:is|becomes?) /i, "")}.` } : null;
 }
 
 /** 0.14.1 (part 3): a failure with a bracket for the critical failure, and no critical failure of its own (a result paragraph or a
@@ -138,11 +165,12 @@ function bracketed(out) {
     /* review L4: only the first sentence's bracket (a walking save's "(or 2 on a critical failure)" later on is its own) */
     const t = out[1],
       cut = /^[^.]*\.(?=\s|$)/.exec(t)?.[0] ?? t;
-    const b = critBracket(cut);
+    const b = critBracket(cut) ?? critClause(cut);
     if (b) {
       const tail = t.slice(cut.length);
       out[1] = b.fail + tail;
       out[0] = b.crit + tail;
+      out.split = true;
     }
   }
   return out;
@@ -215,7 +243,100 @@ export function degreeDamageOf(words, formulas = []) {
   const t = String(words ?? "");
   if (!formulas.length) return null;
   if (/\b(if|unless|when|whenever|instead|half|double|additional|extra|increases?)\b|\bsave\b|\bcheck\b/i.test(t)) return null;
+  /* 0.14.4: healing, a choice of two ("4d10 vitality or 4d10 void damage"), an item's, or one that comes again and again is the GM's */
+  if (formulas.some(f => /\bhealing\b/i.test(f))) return null;
+  if (/d\d+[^.,;]{0,45}\bor\b[^.,;]{0,12}d\d/i.test(t)) return null;
+  if (/\b(?:items?|objects?|armor|weapons?|shields?) (?:takes?|loses?)\b|\bloses?\b[^.]*\bHit Points\b/i.test(t)) return null;
+  if (/\b(?:any|each|every) time\b(?! of)|\bfor (?:each|every)\b|\bper\b/i.test(t)) return null;
   return { formulas: [...formulas] };
+}
+
+/** The inline damage rolls of a paragraph, as written ("2d6[fire]"), brackets of their own and all. */
+function inlineDamage(html) {
+  const s = String(html ?? ""),
+    out = [];
+  for (let at = s.indexOf("@Damage["); at >= 0; at = s.indexOf("@Damage[", at + 8)) {
+    let depth = 0,
+      j = at + 7;
+    for (; j < s.length; j++) {
+      if (s[j] === "[") depth++;
+      else if (s[j] === "]" && --depth === 0) break;
+    }
+    out.push(s.slice(at + 8, j).split("|")[0]);
+  }
+  return out;
+}
+const damageTypes = html =>
+  new Set(inlineDamage(html).flatMap(f => [...f.matchAll(/\[([^\]]*)\]/g)].map(m => m[1].split(",").map(x => x.trim()).sort().join(","))));
+
+/** 0.14.4: the damage a degree deals, the degree it starts from counted in ("As failure, but the creature is Drained 2" deals the failure's
+    damage): { html: [the paragraphs whose inline rolls it is] }, { gm: true } when that can't be told ("but double damage"), or null when
+    there is none. Its own damage comes on top with "also", "and" or "plus"; with "but" it takes the place of the same kind of damage
+    ("As failure, but 4d8 poison damage"). */
+export function damagePlan(html, degree, from = []) {
+  const para = degreeHtml(html)[degree],
+    words = degreeTexts(html)[degree] ?? "";
+  if (para == null) return null;
+  const formulas = inlineDamage(para),
+    ref = refOf(words);
+  if (ref == null) return !formulas.length ? null : degreeDamageOf(words, formulas) ? { html: [para] } : { gm: true };
+  if (ref === degree || from.includes(ref)) return formulas.length ? { gm: true } : null;
+  const base = damagePlan(html, ref, [...from, degree]),
+    m = REF.exec(words),
+    own = words.slice(m[0].length);
+  if (formulas.length && !degreeDamageOf(own, formulas)) return { gm: true };
+  if (!base) return formulas.length ? { html: [para] } : null;
+  if (!formulas.length) return base.gm || /\b(?:damage|double|half)\b/i.test(own) ? { gm: true } : base;
+  const said = own.split(/(?<=[.!])\s+/).find(x => /\bdamage\b|d\d/i.test(x)) ?? own,
+    lead = said.slice(0, Math.max(0, said.search(/[\dX(]/)));
+  if (/^(?:and|plus)$/i.test(m[2] ?? "") || /\b(?:also|plus|in addition)\b/i.test(lead)) return base.gm ? base : { html: [...base.html, para] };
+  const mine = damageTypes(para);
+  return [...damageTypes(degreeHtml(html)[ref])].every(t => mine.has(t)) ? { html: [para] } : { gm: true };
+}
+
+const SAVE_NAME = "(Fortitude|Reflex|Will)";
+/** 0.14.4: the save a text's results belong to: the spell's own (main), else the one its result paragraphs or its "must succeed ... or"
+    sentence follow, else the first in it. */
+function resultSave(html, main) {
+  if (main) return String(main).toLowerCase();
+  const s = String(html ?? ""),
+    at = s.search(/<p>\s*<strong>\s*(?:Critical Success|Success|Failure|Critical Failure)\s*<\/strong>/i);
+  const t = plainText(at >= 0 ? s.slice(0, at) : s);
+  const saves = [...t.matchAll(new RegExp(`\\b${SAVE_NAME}\\b(?= sav)`, "g"))].filter(
+    /* "may Grab an Edge with a DC 28 Reflex save" is a way out, not the save the results are for */
+    /* and "a +1 status bonus to Fortitude saves" is no save at all (0.14.4) */
+    m => !/\b(?:may|can|bonus|penalty)\b/i.test(t.slice(t.lastIndexOf(". ", m.index) + 1, m.index))
+  );
+  let pick = null;
+  if (at >= 0) pick = saves.at(-1);
+  else {
+    const must = new RegExp(`\\bmust (?:succeed (?:at|on)|pass|attempt) an? (?:DC \\d+ )?(?:basic )?${SAVE_NAME} sav[^.]*?(?: or | to avoid becoming )`, "i").exec(t);
+    const on = t.search(/(?:^|[.!;]\s+)(?:On a (?:critical )?failure|If the (?:target|creature) (?:critically )?fails)\b/i);
+    if (on >= 0) pick = saves.filter(m => m.index < on).at(-1);
+    else if (must) return must[1].toLowerCase();
+  }
+  return (pick ?? saves[0])?.[1].toLowerCase() ?? null;
+}
+
+/** 0.14.4: is a save of this kind another one than the save the results are for (Phantasmal Killer's Fortitude save after its Will save)?
+    { main, text (the sentence that asks for it) }, or null: the same save, one the text lets the creature choose ("a Fortitude or Will
+    save"), or a kind the text never asks for (something else let the creature use it). */
+export function otherSave(stat, html, main = null) {
+  const kind = String(stat ?? "").toLowerCase();
+  if (!["fortitude", "reflex", "will"].includes(kind)) return null;
+  const own = resultSave(html, main);
+  if (!own || own === kind) return null;
+  const t = plainText(html);
+  const both = (a, b) => `\\b${a}\\b[^.]{0,25}\\bor\\b[^.]{0,14}\\b${b}\\b`;
+  if (new RegExp(`${both(own, kind)}|${both(kind, own)}|\\b${kind}\\b[^.]*\\binstead of [^.]{0,14}\\b${own}\\b|\\bchang\\w+ (?:the|its) sav\\w+ [^.]{0,14}\\b${kind}\\b`, "i").test(t))
+    return null;
+  const asks = new RegExp(
+    `\\bDC \\d+ ${kind} sav|\\b(?:attempts?|succeeds? (?:at|on)|makes?|rolls?|fails?|passe?s?|with|successful) (?:an? |the |their |its )?(?:new |additional |second |basic |successful )*${kind} sav`,
+    "i"
+  );
+  const checked = new RegExp(`@Check\\[(?:type:)?${kind}\\b`, "i").test(String(html ?? ""));
+  const text = t.split(/(?<=[.!])\s+/).find(x => asks.test(x)) ?? (checked ? t.split(/(?<=[.!])\s+/).find(x => new RegExp(`\\b${kind}\\b`, "i").test(x)) : null);
+  return text || checked ? { main: own, text: (text ?? "").replace(/\bsave save\b/g, "save") } : null;
 }
 
 /** 0.14.1 (part 1): "or until it Escapes (DC 26)", "until it Escapes", "unless it Escapes (the vine's Escape DC is equal to your spell DC)",
@@ -269,7 +390,7 @@ export function escapeSentence(sentence) {
     or end it entirely on a critical success."): { text (the sentence without it), how ("end" | "duration"), dcDrop } or null. */
 export function newSaveClause(sentence) {
   const t = String(sentence ?? "");
-  const SAVE = "(?:a |another |a new )(?:DC \\d+ )?(?:(?:Fortitude|Reflex|Will) )?(?:save|saving throw)(?: save)?";
+  const SAVE = "(?:a new |a |another )(?:DC \\d+ )?(?:(?:Fortitude|Reflex|Will) )?(?:save|saving throw)(?: save)?";
   const a = new RegExp(
     `,?\\s*(?:(?:but|and) )?(?:(?:it|they|the (?:target|creature)) )?(?:can )?(?:attempt|attempts|try|tries|roll|rolls) ${SAVE} at the end of (?:each of )?(?:its|their) turns?(?:,? (?:to end (?:the|this|that) (?:effect|condition|[a-z-]+ condition)(?: early)?|,? ?ending (?:the|this) effect (?:on a success|if it succeeds))|;? on a success, (?:the (?:effect|condition)|it) ends)?(?:,? and the DC (?:cumulatively )?(?:decreases|is reduced|drops) by (\\d+) (?:on|after|with) each (?:such )?(?:attempt|save|saving throw))?`,
     "i"
@@ -279,6 +400,12 @@ export function newSaveClause(sentence) {
     "i"
   );
   if (b.test(t.trim())) return { text: "", how: "duration", dcDrop: 0 };
+  /* 0.14.4: "At the end of each of its turns, it can attempt a new DC 41 Will save to end this effect early." */
+  const c = new RegExp(
+    `^At the end of (?:each of )?(?:its|their) turns?, (?:it|they|the (?:target|creature)) can attempt ${SAVE} to end (?:the|this|that) (?:effect|condition|[a-z-]+ condition)(?: early)?\\.?$`,
+    "i"
+  );
+  if (c.test(t.trim())) return { text: "", how: "end", dcDrop: 0 };
   const m = a.exec(t);
   if (!m) return null;
   /* review L3: "must attempt a Will save at the end of each of its turns, taking 2d6 ..." is another save, not a way out: only "can" /
@@ -401,7 +528,8 @@ export function readResult(words, { base = null, spellDur = null, crit = false }
     .split(/(?<=[.!])\s+/)
     .map(x => x.trim())
     .filter(Boolean);
-  const as = /^As (?:a )?(critical failure|failure|critical success|success),?\s*(?:but|except)\s*/i.exec(sentences[0] ?? "");
+  const as = REF.exec(sentences[0] ?? "");
+  let instead = false;
   if (as) {
     if (!base) {
       out.gm = true;
@@ -413,26 +541,28 @@ export function readResult(words, { base = null, spellDur = null, crit = false }
     if (base.newSave) out.newSave = base.newSave; /* 0.14.1: what the base degree allows comes with it */
     if (base.dcDrop) out.dcDrop = base.dcDrop;
     if (base.already) out.already = base.already; /* 0.14.2: "As failure, plus ..." keeps what an already-affected creature gets */
-    sentences[0] = sentences[0].slice(as[0].length);
-  } else {
-    const same = /^(?:The effect is )?(?:the same )?as (?:a )?(critical failure|failure|critical success|success)[,.]?\s*/i.exec(
-      sentences[0] ?? ""
-    );
-    if (same) {
-      if (!base) {
-        out.gm = true;
-        return out;
-      }
-      out.conds = base.conds.map(c => ({ ...c }));
-      out.rest = base.rest;
-      out.gm = base.gm;
-      if (base.newSave) out.newSave = base.newSave;
-      if (base.dcDrop) out.dcDrop = base.dcDrop;
-      if (base.already) out.already = base.already;
-      sentences[0] = sentences[0].slice(same[0].length); /* review 4: only the prefix; what follows is read like any sentence */
+    let own = sentences[0].slice(as[0].length); /* review 4: only the prefix; what follows is read like any sentence */
+    /* 0.14.4: "As failure, but for 1 minute", "but permanently", "but the conditions are permanent": the same conditions with that time */
+    const time =
+      /^(?:the (?:conditions?|effects?) (?:lasts?|is|are) )?(for (?:\d+|one|two|three|four|five|six|ten|a|an) (?:round|minute|hour|day)s?|permanent(?:ly)?)\.?$/i.exec(own);
+    if (time) {
+      const d = /^permanent/i.test(time[1]) ? { unit: "unlimited" } : durationOf(time[1]);
+      if (out.conds.length && out.conds.every(c => c.duration)) out.conds.forEach(c => (c.duration = { ...d }));
+      else out.gm = true;
+      own = "";
     }
+    /* 0.14.4: "As success, except the creature is Blinded for 1 round instead of dazzled": the dazzled goes */
+    const of = new RegExp(`\\s*\\binstead of (?:being |becoming )?(${COND_NAMES()})(?: \\d+)?(?=\\s*[,.;]|$)`, "i").exec(own);
+    if (of) {
+      const slug = of[1].toLowerCase().replace(/ /g, "-");
+      out.conds = out.conds.filter(c => c.slug !== slug);
+      own = own.slice(0, of.index) + own.slice(of.index + of[0].length);
+    } else instead = /\binstead\b/i.test(own) && out.conds.length > 0;
+    sentences[0] = own;
+    if (!own) sentences = sentences.slice(1);
   }
-  if ((as || out.conds.length) && /\bduration\b/i.test(sentences[0] ?? "")) {
+  /* 0.14.4: so is one that says how long they last or which saves they allow ("but the fatigue lasts until ...") */
+  if (((as || out.conds.length) && /\bduration\b/i.test(sentences[0] ?? "")) || (as && out.conds.length && /\b(?:lasts?|persists?|saves?)\b/i.test(sentences[0] ?? ""))) {
     out.gm = true;
     return out;
   }
@@ -582,6 +712,12 @@ export function readResult(words, { base = null, spellDur = null, crit = false }
       .replace(FILLER, " ")
       .replace(/[.,;!]/g, " ")
       .trim();
+    /* 0.14.4: words of another degree still in it ("Frightened 1, and on a critical failure becomes Fleeing"), or an "instead" that names
+       another condition than the ones it starts from, are the GM's */
+    if (/\bon a critical (?:failure|success)\b/i.test(s) || (instead && s === sentences[0] && found.some(f => !out.conds.some(c => c.slug === f[1].toLowerCase().replace(/ /g, "-"))))) {
+      out.gm = true;
+      continue;
+    }
     if (left || /\bif\b|\bunless\b|\bwhen\b|\buntil it\b|\bincreases?\b|\bdecreases?\b|\breduc|[()]|\bor\b|\bunconscious\b/i.test(s)) {
       out.gm = true;
       continue;
@@ -610,7 +746,9 @@ export function readResult(words, { base = null, spellDur = null, crit = false }
         next = found[i + 1] ? found[i + 1].index - (f.index + f[0].length) : after.length;
       /* 0.14.3: prone never takes the time of the condition named after it ("knocked prone and clumsy 2 for 1 round") */
       const own = durationOf(after.slice(0, next));
-      const dur = own ?? (slug === "prone" ? null : (durationOf(after) ?? (lead ? durationOf(lead) : null)));
+      /* 0.14.4: nor does any condition when the later one has a verb of its own ("is Sickened 1, and is Deafened for 1 round") */
+      const apart = found[i + 1] && /\b(?:is|are|be|becomes?|it|they)\b/i.test(after.slice(0, next));
+      const dur = own ?? (slug === "prone" ? null : ((apart ? null : durationOf(after)) ?? (lead ? durationOf(lead) : null)));
       const was = out.conds.find(x => x.slug === slug); /* "As failure, but Enfeebled 2": the failure's duration */
       if (dur?.spell && !spellDur) {
         out.gm = true;
@@ -737,7 +875,7 @@ export function cumulativeOf(sentence) {
   const names = [...t.matchAll(new RegExp(`\\b(${COND_NAMES()})\\b`, "gi"))].map(x => x[1].toLowerCase().replace(/ /g, "-"));
   const slug = names[0] ?? null;
   if (names.some(x => x !== slug)) return null;
-  const mx = /\b(?:to a maximum of|up to|maximum of) (?:([a-z-]+) )?(\d+)/i.exec(t);
+  const mx = /\b(?:to a maximum of|maximum (?:value )?of|up to) (?:([a-z-]+) )?(\d+)/i.exec(t);
   if (mx?.[1] && slug && mx[1].toLowerCase() !== slug) return null;
   const kin = /\bwith (?:any )?other [a-z-]+ conditions?\b(?! from)/i.test(t) ? "any" : /\bwith other [a-z-]+ conditions? from\b/i.test(t) ? "same" : "self";
   return { slug, max: mx ? Number(mx[2]) : null, kin };
@@ -836,13 +974,14 @@ export function readResults(html, { durationText = "", sustained = false, sustai
   const texts = degreeTexts(html),
     spellDur = sustained ? (max ? { ...max, sustained: true } : null) : spellDuration(durationText, false),
     out = {};
-  const order = [1, 2, 3, 0];
-  for (const d of order)
-    if (texts[d] != null) {
-      const ref = /^As (?:a )?(critical failure|failure|critical success|success)\b/i.exec(texts[d]);
-      const base = ref ? (out[DEGREES[ref[1].toLowerCase()]] ?? null) : null;
-      out[d] = readResult(texts[d], { base, spellDur, crit: d === 0 });
-    }
+  /* 0.14.4: the degree a result starts from is read first, whichever it is ("As success, and ..." on a failure) */
+  const read = (d, from = []) => {
+    if (texts[d] == null || out[d]) return out[d] ?? null;
+    const ref = refOf(texts[d]);
+    const base = ref == null || ref === d || from.includes(ref) ? null : read(ref, [...from, d]);
+    return (out[d] = readResult(texts[d], { base, spellDur, crit: d === 0 }));
+  };
+  for (const d of [1, 2, 3, 0]) read(d);
   /* review 4 (0.14.2): an "already ... (by 2 on a critical failure)" is read again for the critical failure */
   if (texts.fail && out[0] == null && out[1])
     out[0] = out[1].already ? readResult(texts[1], { base: null, spellDur, crit: true }) : { ...out[1], conds: out[1].conds.map(c => ({ ...c })) };

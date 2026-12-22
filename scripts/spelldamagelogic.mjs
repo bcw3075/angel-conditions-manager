@@ -2,6 +2,9 @@
    more reliable"): this module applies a spell's damage or healing to each of its targets by that target's own save or attack result,
    and PF2e Toolbelt's Target Helper buttons stand down for every target it applied. */
 
+import { plainText } from "./dclogic.mjs";
+import { degreeHtml, degreeTexts } from "./spellsavelogic.mjs";
+
 /** PF2e Toolbelt's save words, and PF2e's outcome words, as a degree (0 critical failure ... 3 critical success). */
 const DEGREE_WORDS = {
   criticalFailure: 0,
@@ -33,6 +36,18 @@ export function attackMultiplier(degree, rolledCrit = false) {
   return null;
 }
 
+/** 0.14.4: does a spell attack's text still give damage at this degree of a miss ("Failure The target takes the electricity damage, but
+    not the slashing damage", "deals half damage on a failure (but not a critical failure)")? Then the miss isn't "no damage": the GM's. */
+export function missDamage(html, degree) {
+  if (degree !== 0 && degree !== 1) return false;
+  const para = degreeTexts(html)[degree];
+  if (para != null && Object.keys(degreeHtml(html)).length) return /\bdamage\b/i.test(para) && !/\bno damage\b|\bunaffected\b|\bdoesn't (?:take|deal)\b/i.test(para);
+  const text = plainText(html);
+  return degree === 1
+    ? /\bdamage (?:on|even on) a (?:failure|miss|failed)\b|\bon a (?:miss|failure|failed [^,.]*), [^.]*(?<!\bno )\bdamage\b|\b(?:if|when) (?:you|the attack|it|your attack) miss(?:es)?, [^.]*(?<!\bno )\bdamage\b/i.test(text)
+    : /\bdamage (?:on|even on) a critical (?:failure|miss)\b|\bon a critical (?:miss|failure), [^.]*(?<!\bno )\bdamage\b/i.test(text);
+}
+
 /** How a healing or vitality/void roll meets this creature.
     roll: { healing (the roll is a healing roll), types: damage types in it }; target: { undeadHealing (PF2e's negativeHealing: void
     heals it, vitality harms it), mode: "living" | "undead" | "construct" | ... }.
@@ -59,7 +74,7 @@ export function meets(roll, target) {
       basic: the spell has a basic save, save: the target's degree or null (not rolled yet),
       otherSave: the spell has a save that isn't basic (its damage by degree is the spell saves feature's or the GM's),
       attack: the spell is an attack, attackDegree: this target's attack result or null (no attack card found),
-      rolledCrit: the damage was rolled as a critical,
+      rolledCrit: the damage was rolled as a critical, missDamage: its text still gives damage on this miss,
       done: what was already done for it on this card ("cm" by this module, "hand" by Toolbelt's own button) }
     Answers { state: "apply", multiplier, why } | { state: "wait", why } | { state: "none", why } | { state: "gm", why } | { state: "skip" }. */
 export function planTarget(f) {
@@ -78,6 +93,7 @@ export function planTarget(f) {
     if (f.attackDegree == null) return { state: "gm", why: "no attack roll at it was found: left to you" };
     const m = attackMultiplier(f.attackDegree, !!f.rolledCrit);
     const word = ["critical miss", "miss", "hit", "critical hit"][f.attackDegree];
+    if (!m && f.missDamage) return { state: "gm", why: `${word}, but its text still gives damage then: left to you` };
     if (!m) return { state: "none", why: `${word}, no damage` };
     return { state: "apply", multiplier: m, why: m === 2 ? `${word}, double damage` : m === 0.5 ? `${word}, half the critical roll` : word };
   }

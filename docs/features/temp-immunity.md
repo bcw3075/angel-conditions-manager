@@ -15,6 +15,7 @@ Temporary immunity: after a save against a source whose text says the creature b
 - **Not blocked** (the review): a hero point's reroll is never blocked by an immunity, and an immunity a card gave doesn't block a second save on that same card. A "temporarily immune" sentence in a degree is this feature's, never "the rest of the result" for the GM.
 - **The Undo and a reroll**: the GM's Undo of the save's row takes the immunity off with the rest; a hero point's reroll takes the first result's immunity off before the new result puts its own on.
 - **Spells too**: the same reader runs on a spell's save (the same 98 spells), since the save path is one.
+- **Its time** (0.14.4) is the one said after "temporarily immune", never the condition's before it ("Slowed 1 for 1 round and is temporarily immune ... for 24 hours" is 24 hours).
 
 ## How it works
 `spellsaves.mjs`'s `onSpellSave`, after a reroll's take-back: `immuneNow(actor, item)` looks for a running effect on the creature whose flag `tempImmune` (`{ name, uuid, by, all }`) `covers` the source; if one does, the row is `{ state: "immune", why: "temporary" }` and nothing else goes on (no conditions, no damage). Otherwise, after the conditions, `immunityOf(item, html, degree)` (`readImmunity`, `immunityFor`) gives the degree's immunity and `putImmunity` makes the effect (its duration in rounds, minutes, hours or days, expiring at a turn start; the source creature's name left out when players can't see it) and answers a row `{ state: "immunity", effect }`, which `undoRows` deletes. World setting `tempImmunity` (on by default).
@@ -23,6 +24,7 @@ Temporary immunity: after a save against a source whose text says the creature b
 - (ti-1) {live} {player} A GM-played monster's Frightful Presence: Test Player rolls the Will save from its card and fails: Frightened 2 goes on Test Hero, and "Immune: Frightful Presence (<monster>)" for 1 minute, both on the card's line, visible to Test Player; a second save from the same card puts nothing on and the line says still immune; another creature's Frightful Presence is not covered.
 - (ti-2) {live} The GM's Undo takes the immunity effect off with the condition; with the setting off no immunity is put on.
 - (ti-3) {unit} `readImmunity` on the compendium's own wordings (degrees, durations, "all", the GM cases), `covers`, the names and the card's words.
+- (ti-4) {unit} 0.14.4: the immunity's own time (`tools/test/sweep-a.mjs`).
 
 ## Traps
 - PF2e ends a timed effect by the world clock only outside an encounter (foundry-mod-tools traps): inside one the effect can stay a moment after it ran out, so `immuneNow` also reads the effect's own `expired`.

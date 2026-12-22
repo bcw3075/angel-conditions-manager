@@ -31,13 +31,14 @@ const EB = "lythara-encounter-builder",
   TOOLBELT = "pf2e-toolbelt";
 const WITHIN = 600000; /* a save is remembered for 10 minutes (real time) for the condition it gives */
 
-const on = () => {
+export const dcsOn = () => {
   try {
     return game.settings.get(ID, "dcs");
   } catch {
     return false;
   }
 };
+const on = dcsOn;
 const showDC = () => {
   if (game.user.isGM) return true;
   try {
@@ -736,7 +737,8 @@ export function dcHooks() {
       options[`${ID}From`] = Number(item.value ?? 0);
   });
   Hooks.on("updateItem", (item, change, options) => {
-    if (!isActiveGM() || !on() || item.type !== "condition" || !foundry.utils.hasProperty(change, "system.value.value")) return;
+    /* 0.14.4: an Undo's own write (a Retch put back) is no new raise: the condition keeps the DC it has */
+    if (!isActiveGM() || !on() || item.type !== "condition" || options?.[ID]?.raw || !foundry.utils.hasProperty(change, "system.value.value")) return;
     later(() => onCondition(item, { raised: true, from: options?.[`${ID}From`] ?? null }));
   });
   for (const hook of ["createItem", "updateItem", "deleteItem"])
