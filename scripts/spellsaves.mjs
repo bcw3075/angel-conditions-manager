@@ -9,6 +9,7 @@ import { ownedElsewhere } from "./buffs.mjs";
 import { putTimed } from "./timers.mjs";
 import {
   readResults,
+  conditionsIn,
   readResult,
   degreeTexts,
   damagePlan,
@@ -201,8 +202,11 @@ export async function onSpellSave(saver, save, message, slot) {
   }
   if (r) {
     const text = texts[save.degree] ?? "";
-    if (r.gm) rows.push({ state: "gm", name, text, hidden: true });
-    else {
+    if (r.gm) {
+      /* 0.14.4 (seen live, Synesthesia): the effect that went on gives every condition the words name: nothing is left to the GM */
+      const named = conditionsIn(text);
+      if (!(effected && named.length && named.every(c => granted.has(c)))) rows.push({ state: "gm", name, text, hidden: true });
+    } else {
       const imm = new Set((actor.attributes?.immunities ?? []).map(x => x.type));
       /* a spell trait or its "-effects" immunity (fear: "fear-effects", PF2e's immunity names) */
       const traitImm =

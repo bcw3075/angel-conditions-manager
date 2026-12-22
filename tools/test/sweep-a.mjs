@@ -355,14 +355,15 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
       uuid = "Compendium.pf2e.spell-effects.Item.Spell Effect: Synesthesia (Failure)";
     const system = {
       duration: { value: 1, unit: "minutes", expiry: "turn-start" },
-      rules: [{ key: "ChoiceSet", flag: "degree", choices: [{ label: "PF2E.Check.Result.Degree.Check.failure", value: "failure" }, { label: "PF2E.Check.Result.Degree.Check.criticalFailure", value: "critical-failure" }] }],
+      rules: [{ key: "ChoiceSet", flag: "degree", choices: [{ label: "PF2E.Check.Result.Degree.Check.failure", value: "failure" }, { label: "PF2E.Check.Result.Degree.Check.criticalFailure", value: "critical-failure" }] }, { key: "GrantItem", uuid: "Compendium.pf2e.conditionitems.Item.stunned" }],
     };
     const src = { type: "effect", name: "Spell Effect: Synesthesia (Failure)", system, flags: {} };
     w.know({ uuid, ...src, toObject: () => structuredClone(src) });
     for (const [degree, on] of [[1, 1], [0, 1], [2, 0]]) {
       const a = goblin();
-      await save(a, s, degree, { stat: "will" });
-      assert.deepEqual([degree, a.itemTypes.effect.filter(e => e.name === src.name).length], [degree, on]);
+      const m = await save(a, s, degree, { stat: "will" });
+      /* seen live: the critical failure's "Stunned 2" is the effect's, so nothing is "left to you" */
+      assert.deepEqual([degree, a.itemTypes.effect.filter(e => e.name === src.name).length, states(m).includes("gm")], [degree, on, false]);
     }
   });
   await check("A14: 'it can attempt a new DC 41 Will save to end this effect early' is a new save (Whispered Revelation)", async () => {

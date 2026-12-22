@@ -45,6 +45,7 @@ Dying, wounded and unconscious by the rules: knocked out at 0 HP, damage while d
 `stabilized` (0.12.1, called by the restoration feature for the Stabilize spell): dying ends with the state kept first, wounded as for any loss of dying, unconscious kept at 0 HP, one card with the Undo.
 
 - 0.14.4: `atZeroAbility` (pure) reads Ferocity, "falls unconscious" and the GM's cases from a creature's abilities; `staysUp` adds the regeneration (`regenWorks`, turns). `letDie` answers "Let it die" ("dyingLet"); on a Ferocity card it is the card's Undo. `setInitiative` moves the times (`moveClocks`), kept in the card's `snap.clocks`.
+- **PF2e's own defeated mark** (0.14.4, seen live, sweep item D15): with "actors dead at zero" on, PF2e marks an NPC at 0 HP defeated in a started fight before its damage card comes, and takes the mark off above 0 HP, neither awaited by the HP update. A creature brought down from above 0 HP is read as not dead before the blow (`enemyDown`), so a nonlethal blow knocks it out and a lethal one still brings its card. Every change of the mark goes through `setDefeated`, which lets PF2e's own finish first: two at once throw "ActiveEffect does not exist!" and stopped a Ferocity before its wounded.
 
 ## Checks
 - (dy-1) {live} A goblin's Strike (applied with PF2e's damage button) takes a character from above 0 to 0: dying 1 (plus its wounded value), unconscious, prone; held weapon dropped, shield worn; initiative just before the goblin; one card. A critical Strike: dying 2. Workbench added nothing.
@@ -66,7 +67,7 @@ Dying, wounded and unconscious by the rules: knocked out at 0 HP, damage while d
 - (dy-17) {unit} 0.14.3: the undos in every order, Orc Ferocity, doomed while dying: the whole-feature checks in a stand-in world (`tools/test/features.mjs`, run by the unit tests).
 - (dy-18) {live} 0.14.4: an orc with Ferocity hit to 0 in a fight, with PF2e's "actors dead at zero" on and off: 1 HP, wounded 1, not defeated; Let it die: 0 HP and defeated.
 - (dy-19) {live} 0.14.4: a troll hit to 0 by a sword: unconscious, not defeated, a card to the GMs only; up again at its turn start; the same by fire: dead. A vampire hit to 0: unconscious, and its fast healing does nothing.
-- (dy-20) {live} To see live (D15): PF2e's setting "actors dead at zero" on for NPCs and a nonlethal blow that takes a goblin to 0 HP: PF2e's code marks it defeated before its damage card comes, and this module then takes it for dead, so no "knocked out" card would come. Expected by the rules: unconscious, not defeated.
+- (dy-20) {live} 0.14.4 (D15): with PF2e's "actors dead at zero" on, in a started fight: a nonlethal blow that takes a goblin to 0 HP leaves it unconscious and not defeated; a lethal one brings the "dies" card with Undo and Knocked out instead.
 - (dy-21) {live} {player} 0.14.4: Test Player's familiar at 0 HP: at the master's turn start the Recovery Check button shows for the familiar, and the roll is applied once.
 - (dy-22) {live} 0.14.4: a hero with a 1-round timed effect counted on it is knocked out by the last creature in the order: the effect ends at the hero's new place, and the Undo puts its start back.
 - (dy-23) {unit} 0.14.4: Ferocity, regeneration, the late recovery check, failed calls and the moved times (`tools/test/sweep-d.mjs`).

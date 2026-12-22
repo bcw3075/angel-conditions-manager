@@ -174,9 +174,38 @@ async function die(actor, combatant, failed = []) {
   await step(failed, "marking it dead", () => markDead(actor, combatant));
 }
 async function markDead(actor, combatant) {
-  if (combatant) {
-    if (!combatant.isDefeated && !combatant.defeated) await combatant.toggleDefeated({ to: true });
-  } else if (!actor.statuses?.has?.("dead")) await actor.toggleStatusEffect?.("dead", { active: true, overlay: true });
+  if (combatant) await setDefeated(actor, combatant, true);
+  else if (!actor.statuses?.has?.("dead")) await actor.toggleStatusEffect?.("dead", { active: true, overlay: true });
+}
+/** In a started fight PF2e marks a creature at 0 HP defeated, and takes the mark off above 0, by itself ("actors dead at zero"). */
+function hostMarks(actor, combatant) {
+  if (!combatant?.parent?.started) return false;
+  let v = null;
+  try {
+    v = game.settings.get("pf2e", "automation.actorsDeadAtZero");
+  } catch {
+    /* no such setting: nothing to wait for */
+  }
+  return v === "both" || (v === "npcsOnly" && actor.type === "npc");
+}
+const pause = ms => new Promise(r => setTimeout(r, ms));
+/** The defeated mark with its dead status, on or off. PF2e's own change of the same mark, not awaited by its HP update, is given time to
+    finish first: both taking the status off at once throws "ActiveEffect does not exist!" and stops the rest (seen live, 0.14.4), and
+    PF2e's toggle of the status with no direction, run twice, puts it back. */
+async function setDefeated(actor, combatant, to) {
+  const marked = () => !!(combatant.isDefeated || combatant.defeated),
+    dead = () => !!actor.statuses?.has?.("dead"),
+    done = () => marked() === to && (to || !dead());
+  if (hostMarks(actor, combatant) && hpOf(actor) <= 0 === to) for (let i = 0; i < 10 && !done(); i++) await pause(50);
+  for (let i = 0; i < 3 && !done(); i++) {
+    try {
+      if (marked() !== to) await (dead() === to ? combatant.update({ defeated: to }) : combatant.toggleDefeated({ to }));
+      if (!to && dead()) await actor.toggleStatusEffect?.("dead", { active: false });
+    } catch (e) {
+      if (i === 2) throw e;
+      await pause(100);
+    }
+  }
 }
 
 /** What can be put back by the GM's Undo. */
@@ -213,7 +242,8 @@ async function restore(actor, s, { keepHp = false } = {}) {
       cb = combat?.combatants.get(s.combatant) ?? null;
     if (cb) {
       await putClocksBack(s.clocks);
-      if (!!(cb.isDefeated ?? cb.defeated) !== s.defeated) await cb.toggleDefeated({ to: s.defeated });
+      if (!s.defeated && hpOf(actor) <= 0 && hostMarks(actor, cb)) await pause(150); /* 0 HP put back: PF2e's own mark comes first */
+      if (!!(cb.isDefeated ?? cb.defeated) !== s.defeated) await setDefeated(actor, cb, s.defeated);
       if (s.initiative != null && cb.initiative !== s.initiative) await setInitiative(combat, cb, s.initiative);
     } else if (!!actor.statuses?.has?.("dead") !== s.dead) await actor.toggleStatusEffect?.("dead", { active: s.dead, overlay: true });
   });
@@ -517,8 +547,8 @@ async function monsterFerocity(actor, token, combatant, snap, facts, { name, hou
 }
 /** PF2e may have marked it defeated at 0 HP already ("actors dead at zero"): that mark goes, since it isn't. */
 async function notDead(actor, combatant) {
-  if (combatant?.isDefeated || combatant?.defeated) await combatant.toggleDefeated({ to: false });
-  if (actor.statuses?.has?.("dead")) await actor.toggleStatusEffect?.("dead", { active: false });
+  if (combatant) await setDefeated(actor, combatant, false);
+  else if (actor.statuses?.has?.("dead")) await actor.toggleStatusEffect?.("dead", { active: false });
 }
 
 /** Any other creature at 0 HP (0.9.0, cm-7): it dies (destroyed, for undead and constructs), or a nonlethal blow knocks it out unconscious
@@ -528,6 +558,9 @@ export async function enemyDown(actor, facts = {}) {
   const token = tokenOf(actor),
     combatant = combatantOf(actor, token),
     snap = snapshot(actor, combatant);
+  /* 0.14.4 (D15, seen live): in a started fight PF2e's "actors dead at zero" marks it defeated before the damage card comes. A creature
+     this blow brought down from above 0 HP wasn't dead before it: that mark is the blow's, neither a reason to do nothing nor the Undo's */
+  if (facts.dropped) snap.dead = snap.defeated = false;
   /* 0.14.4: Ferocity, a regeneration, a vampire: not dead by itself. Already down, another blow changes nothing for these */
   const kept = facts.noSave ? null : staysUp(actor, facts, snap),
     up =
@@ -551,8 +584,10 @@ export async function enemyDown(actor, facts = {}) {
   });
   if (!how) return null;
   return change(actor, async () => {
-    if (how === "ko") await setUnconscious(actor, true);
-    else await markDead(actor, combatant);
+    if (how === "ko") {
+      await setUnconscious(actor, true);
+      await notDead(actor, combatant);
+    } else await markDead(actor, combatant);
     return card(actor, token, { kind: "enemy", how, instant: facts.instant ?? null }, { snap, facts, combatant });
   });
 }

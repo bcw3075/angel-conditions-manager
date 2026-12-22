@@ -288,6 +288,68 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     await down(a);
     assert.deepEqual([hp(a), c.turns[0].isDefeated], [1, false]);
   });
+  /* seen live (D15): in a started fight PF2e marks an NPC at 0 HP defeated before the damage card comes */
+  const marking = async () => {
+    const a = w.actor({ type: "npc", name: "Goblin", hp: 20, max: 20 }),
+      c = fight(a),
+      update = a.update.bind(a);
+    a.update = async (ch, o) => {
+      await update(ch, o);
+      const now = hp(a);
+      if (now === 0 && !c.turns[0].isDefeated && ch["system.attributes.hp.value"] === 0) await c.turns[0].toggleDefeated({ to: true });
+      if (now > 0 && c.turns[0].isDefeated) await c.turns[0].toggleDefeated({ to: false });
+      return a;
+    };
+    return { a, c };
+  };
+  await check("D15 a nonlethal blow knocks out a monster PF2e itself marked defeated; the Undo leaves no mark", async () => {
+    const { a, c } = await marking();
+    await a.applyDamage({ damage: 25, nonlethal: true });
+    await idle();
+    assert.deepEqual([conds(a), c.turns[0].isDefeated, lastCard(a)?.flags[ID].dyingCard.words.how], ["unconscious", false, "ko"]);
+    await D.undoDying(lastCard(a));
+    assert.deepEqual([conds(a), c.turns[0].isDefeated], ["", false]);
+  });
+  await check("D15 a lethal blow on one PF2e marked still brings the card, its Undo and Knocked out instead", async () => {
+    const { a, c } = await marking();
+    await a.applyDamage({ damage: 25 });
+    await idle();
+    assert.deepEqual([c.turns[0].isDefeated, lastCard(a)?.flags[ID].dyingCard.words.how], [true, "dies"]);
+    await D.knockedOutInstead(lastCard(a));
+    assert.deepEqual([c.turns[0].isDefeated, D.dyingOf(a).dying], [false, 1]);
+  });
+  await check("D15 PF2e taking the dead mark off at the same moment stops nothing: Ferocity still raises wounded", async () => {
+    const a = await orc(),
+      c = fight(a),
+      t = c.turns[0],
+      get = game.settings.get,
+      update = a.update.bind(a);
+    let busy = false;
+    game.settings.get = (m, k) => (k === "automation.actorsDeadAtZero" ? "both" : get.call(game.settings, m, k));
+    /* the host's own change, not awaited by the update; two at once throw, as live */
+    const plain = t.toggleDefeated;
+    t.toggleDefeated = async ({ to }) => {
+      if (busy) throw new Error('ActiveEffect "x" does not exist!');
+      busy = true;
+      await new Promise(r => setTimeout(r, 20));
+      await plain({ to });
+      busy = false;
+    };
+    a.update = async (ch, o) => {
+      await update(ch, o);
+      if (hp(a) === 0 && !t.isDefeated) await t.toggleDefeated({ to: true });
+      if (hp(a) > 0 && t.isDefeated) t.toggleDefeated({ to: false });
+      return a;
+    };
+    try {
+      await a.applyDamage({ damage: 25 });
+      await new Promise(r => setTimeout(r, 900));
+      await idle();
+      assert.deepEqual([hp(a), a.getCondition("wounded")?.value, t.isDefeated], [1, 1, false]);
+    } finally {
+      game.settings.get = get;
+    }
+  });
   const troll = async (by = ["electricity", "fire"], name = "Troll") => {
     const a = w.actor({ type: "npc", name });
     await ability(a, "Regeneration 20 (Deactivated by Electricity or Fire)", "<p>@Localize[PF2E.NPC.Abilities.Glossary.Regeneration]</p>", {
