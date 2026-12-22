@@ -6,6 +6,8 @@
 import { ID, restoreCopies, handedOver } from "./effect.mjs";
 import { mirrorSettled } from "./mirror.mjs";
 import { usesDying } from "./dying.mjs";
+import { addHolds, dropHolds, holdsOf } from "./sources.mjs";
+import { putTimed } from "./timers.mjs";
 import {
   button as cardButton,
   actorsAround,
@@ -29,11 +31,15 @@ import {
   exposeAgain,
   stageAfterSave,
   afflictWords,
+  gmWords,
+  otherSave,
+  immuneTo,
   nextDue,
   secondsOf,
   stageWords,
   pickOneOf,
   conditionWords,
+  durationWords,
 } from "./afflictlogic.mjs";
 import { REROLL_WITHIN, cap } from "./commonlogic.mjs";
 
@@ -69,7 +75,7 @@ const fighting = actor => {
   const c = actor?.combatant;
   return !!(c && c.parent?.started);
 };
-const maxStage = aff => Math.max(...aff.stages.map(s => s.n));
+const maxStage = aff => Math.min(aff.cap ?? Infinity, Math.max(...aff.stages.map(s => s.n))); /* 0.14.4: cap: Curse of Death on a success */
 const stageLen = aff => {
   const s = aff.stages.find(x => x.n === aff.stage);
   return s?.rolled ?? s?.duration ?? null;
@@ -90,19 +96,22 @@ function recipients(actor) {
   return [...new Set([...gms, ...game.users.filter(u => !u.isGM && actor.testUserPermission?.(u, "OWNER")).map(u => u.id)])];
 }
 
-/** The module's card about an affliction. kind: start, onset, again, save, due, max, cured, exposed. extra: { kept, seq, undo, ... }. */
+/** The module's card about an affliction. kind: start, onset, again, save, due, max, cured, exposed; to the GM alone (0.14.4): immune, other,
+    unsure, unread. extra: { kept, seq, undo, ... }; gm in it: more lines only the GM sees. */
+const GM_ONLY = ["immune", "other", "unsure", "unread"];
 async function postCard(actor, effect, kind, r, extra = {}) {
   const token = tokenOf(actor),
     name = token?.name ?? actor.name;
-  const words = afflictWords({ ...r, name, kind });
+  const words = afflictWords({ ...r, name, kind }),
+    gm = [...gmWords({ ...r, name, kind }), ...(extra.gm ?? [])];
   return ChatMessage.implementation.create({
     speaker: ChatMessage.implementation.getSpeaker({ token: token?.document ?? token, actor }),
     content: `<p>${esc(words)}</p>`,
-    whisper: recipients(actor),
+    whisper: GM_ONLY.includes(kind) ? game.users.filter(u => u.isGM).map(u => u.id) : recipients(actor),
     flags: {
       [ID]: {
         handled: true,
-        afflictCard: { kind, actor: actor.uuid, effect: effect?.id ?? null, words, at: Date.now(), undone: false, stageSeq: r.aff?.seq ?? null, ...extra },
+        afflictCard: { kind, actor: actor.uuid, effect: effect?.id ?? null, words, at: Date.now(), undone: false, stageSeq: r.aff?.seq ?? null, ...extra, ...(gm.length ? { gm } : {}) },
       },
     },
   });
@@ -111,31 +120,83 @@ async function postCard(actor, effect, kind, r, extra = {}) {
 /** The effect's name: the affliction, with its stage. */
 const effectName = aff => `${aff.source} (${aff.stage ? `stage ${aff.stage}` : "onset"})`;
 
-/** Put a stage's conditions on (the last stage's ones go first), with the effect as their giver. */
+const pause = ms => new Promise(r => setTimeout(r, ms));
+const hpOf = actor => actor?.system?.attributes?.hp ?? null;
+/** What putting drained on, or raising it, takes from a creature's hit points (0.14.4): PF2e takes its level for each step (at least 1), and
+    doesn't wait for that write when the condition is new. Waits for it (a second at most), so the stage's damage counts from the right hit points. Answers how many it took. */
+async function drainedTook(actor, before, steps) {
+  const due = Math.min(before ?? 0, Math.max(1, Number(actor.level) || 1) * steps);
+  if (before == null || due <= 0) return 0;
+  for (let i = 0; i < 20 && hpOf(actor).value > before - due; i++) await pause(50);
+  return Math.max(0, Math.min(due, before - hpOf(actor).value));
+}
+/** Hit points a stage's drained took, given back (an Undo, a reroll, a stage put back): no healing, so nothing reacts to it. */
+async function giveBack(actor, n) {
+  const hp = hpOf(actor);
+  if (!hp || !(n > 0)) return;
+  await actor.update({ "system.attributes.hp.value": Math.min(hp.max, hp.value + n) }, { damageUndo: true });
+}
+
+const givenBy = (actor, effect) => actor.items.filter(i => i.type === "condition" && i.flags?.[ID]?.afflicted === effect.id);
+
+/** Put a stage's conditions on, with the effect as their giver: the last stage's others go, one both stages have only changes its value
+    (0.14.4: put on anew, drained took its hit points again at every save). Its floors and locks go with it. Answers the hit points taken. */
 async function stageConditions(actor, effect, aff) {
-  const old = actor.items.filter(i => i.type === "condition" && i.flags?.[ID]?.afflicted === effect.id).map(i => i.id);
-  if (old.length) await actor.deleteEmbeddedDocuments("Item", old);
-  const s = aff.stages.find(x => x.n === aff.stage);
-  if (!s) return [];
+  const s = aff.stages.find(x => x.n === aff.stage),
+    want = new Map();
+  for (const c of [...(s?.conditions ?? []), ...(s?.picked ?? [])]) {
+    const had = want.get(c.slug);
+    if (!had || Number(c.value) > Number(had.value ?? 1)) want.set(c.slug, c);
+  }
+  const old = givenBy(actor, effect),
+    keep = old.filter((i, n) => want.has(i.slug) && old.findIndex(x => x.slug === i.slug) === n),
+    gone = old.filter(i => !keep.includes(i)).map(i => i.id);
+  if (gone.length) await actor.deleteEmbeddedDocuments("Item", gone);
+  const before = hpOf(actor)?.value ?? null;
+  let steps = 0;
+  for (const i of keep) {
+    const v = Number(want.get(i.slug).value) || 1;
+    if (!i.system?.value?.isValued || Number(i.value) === v) continue;
+    if (i.slug === "drained") steps += Math.max(0, v - Number(i.value));
+    await i.update({ "system.value.value": v });
+  }
   const make = [];
-  for (const c of [...s.conditions, ...(s.picked ?? [])]) {
+  for (const c of want.values()) {
+    if (keep.some(i => i.slug === c.slug)) continue;
     const cond = game.pf2e.ConditionManager.getCondition(c.slug);
     if (!cond) continue;
     cond.updateSource({ "flags.pf2e.grantedBy.id": effect.id, [`flags.${ID}.afflicted`]: effect.id });
     if (cond.system?.value?.isValued && Number(c.value) > 1) cond.updateSource({ "system.value.value": Number(c.value) });
     make.push(cond.toObject());
   }
-  return make.length ? actor.createEmbeddedDocuments("Item", make) : [];
+  const made = make.length ? await actor.createEmbeddedDocuments("Item", make) : [];
+  for (const m of made) if (m?.slug === "drained") steps += Number(actor.items.get(m.id)?.value ?? m.value) || 1;
+  const took = steps ? await drainedTook(actor, before, steps) : 0;
+  await stageHolds(actor, effect, aff, s);
+  return took;
 }
 
+/** The floors and the locks that magic opens (0.14.4: "can't reduce its sickened value below 1"), on the creature while the affliction, or
+    this stage of it, lasts. A plain lock is on the affliction's own copy instead (noReduce). */
+async function stageHolds(actor, effect, aff, s) {
+  const old = holdsOf(actor).filter(h => h.source?.affliction === effect.id).map(h => h.id);
+  if (old.length) await dropHolds(actor, old);
+  const rows = [...(aff.holds ?? []), ...(s?.holds ?? []).filter(h => !plainLock(h))].map(h => ({
+    ...h,
+    ties: [{ k: "affliction" }, ...(h.while ? [{ k: "persistent", type: h.while }] : [])],
+  }));
+  if (rows.length) await addHolds(actor, rows, { name: aff.source, affliction: effect.id });
+}
+const plainLock = h => h.kind === "lock" && !h.except && !h.while;
+
 /** A stage's damage, applied through PF2e (immunities and resistances count); persistent damage goes on as its condition.
-    Answers { words, undo: { cards: [damage-taken card ids], items: [persistent condition ids] } } for a later Undo or reroll. */
-async function stageDamage(actor, aff) {
+    Answers its words; undo ({ cards: [damage-taken card ids], items: [persistent condition ids] }) is filled as it goes, for a later Undo
+    or reroll. */
+async function stageDamage(actor, aff, undo) {
   const s = aff.stages.find(x => x.n === aff.stage),
-    undo = { cards: [], items: [] };
-  if (!s?.damage?.length) return { words: "", undo };
-  const plain = s.damage.filter(d => !d.persistent),
     out = [];
+  if (!s?.damage?.length) return "";
+  const plain = s.damage.filter(d => !d.persistent);
   if (plain.length) {
     const DamageRoll = damageRollClass() ?? Roll; /* code review CM-6 (0.13.5): warned once when PF2e no longer has it */
     const f = plain.length > 1 ? `{${plain.map(d => `${d.formula}[${d.type}]`).join(",")}}` : `${plain[0].formula}[${plain[0].type}]`;
@@ -166,18 +227,42 @@ async function stageDamage(actor, aff) {
     if (made) undo.items.push(made.id);
     out.push(`persistent ${d.formula} ${d.type}`);
   }
-  return { words: out.join("; "), undo };
+  return out.join("; ");
+}
+
+/** A stage's conditions with a time of their own (0.14.4: "paralyzed for 2d4 hours"): timed conditions, which the affliction's end leaves. */
+async function stageTimed(actor, aff, undo) {
+  const out = [];
+  for (const c of aff.stages.find(x => x.n === aff.stage)?.timed ?? []) {
+    const len = await rolled(c.duration),
+      made = await putTimed(actor, {
+        slug: c.slug,
+        value: c.value ?? 1,
+        duration: { value: len.value, unit: len.unit, expiry: "turn-start" },
+        hidden: aff.hidden,
+        source: aff.source,
+      });
+    if (!made) continue;
+    undo.items.push(made.id);
+    out.push(`${conditionWords([c])} for ${durationWords(len)}`);
+  }
+  return out;
 }
 
 /** Take back what a card's stage did to hit points (PF2e's own damage Undo) and the persistent damage it put on. */
 async function revertDamage(actor, undo) {
+  await giveBack(actor, undo?.took); /* 0.14.4: what its drained took */
   for (const id of undo?.cards ?? []) {
     const m = game.messages.get(id),
       applied = m?.flags?.pf2e?.appliedDamage;
     if (!applied || applied.isReverted) continue;
     const target = docSync(applied.uuid);
     if (target?.undoDamage) {
+      const was = hpOf(target)?.value,
+        back = (applied.updates ?? []).some(u => /hp\.value$/.test(u.path) && u.value);
       await target.undoDamage(applied);
+      /* 0.14.4: PF2e doesn't wait for its own write; the next stage's damage must count from the hit points it gives back */
+      for (let i = 0; back && i < 20 && hpOf(target)?.value === was && was < hpOf(target)?.max; i++) await pause(50);
       await m.update({ "flags.pf2e.appliedDamage.isReverted": true });
     }
   }
@@ -192,12 +277,14 @@ const writeAff = (effect, aff) => effect.update({ name: effectName(aff), [`flags
     the GM's answer; keepPick: as they were), the next save, the conditions, and its damage when asked. */
 async function enterStage(actor, effect, aff, stage, { at = now(), damage = true, passes = 0, keepPick = false } = {}) {
   aff = foundry.utils.deepClone(aff);
+  aff.locks ??= aff.noReduce ?? []; /* 0.14.4: the affliction's own locks; a stage may add some ("can't recover from drained until cured") */
   aff.stage = stage;
   aff.passes = passes;
   aff.seq = (aff.seq ?? 0) + 1;
   aff.asked = null;
   aff.stageAt = at;
   const s = aff.stages.find(x => x.n === stage);
+  aff.noReduce = [...new Set([...aff.locks, ...(s?.holds ?? []).filter(plainLock).map(h => h.slug)])];
   if (s) {
     delete s.rolled;
     if (s.duration && !Number.isFinite(Number(s.duration.value))) s.rolled = await rolled(s.duration);
@@ -210,17 +297,41 @@ async function enterStage(actor, effect, aff, stage, { at = now(), damage = true
   aff.nextAt = nextDue(aff, at);
   aff.turns = turnsFor(actor, stageLen(aff));
   await writeAff(effect, aff);
-  await stageConditions(actor, effect, aff);
-  const hurt = damage ? await stageDamage(actor, aff) : { words: "", undo: { cards: [], items: [] } };
-  return { aff, hurt: hurt.words, undo: hurt.undo };
+  const undo = { cards: [], items: [], took: 0 },
+    gm = [];
+  /* 0.14.4: the stage has moved, so a write that fails is said to the GM on the card, which still goes out */
+  const step = async (what, job) => {
+    try {
+      return await job();
+    } catch (e) {
+      console.error(`${ID} | ${aff.source}, stage ${stage}: ${what}`, e);
+      gm.push(`By hand: this stage's ${what} couldn't be put on (${e?.message ?? "an error"}).`);
+      return null;
+    }
+  };
+  const took = (await step("conditions", () => stageConditions(actor, effect, aff))) ?? 0;
+  if (!damage) {
+    await giveBack(actor, took); /* a stage lowered or put back takes nothing */
+    return { aff, hurt: "", undo, gm };
+  }
+  undo.took = took;
+  const timed = (await step("timed conditions", () => stageTimed(actor, aff, undo))) ?? [],
+    hurt = (await step("damage", () => stageDamage(actor, aff, undo))) ?? "";
+  return { aff, hurt, undo, gm, timed };
 }
 
-/** Lower an affliction by stages (Restoration, Cleanse Affliction: 0.12.1): never below stage 1 and no damage; marked (`restored`, `cleansed`) so it happens once. Answers
-    { was, to } (the affliction as it was, for the Undo), or null. */
+/** Lower an affliction by stages (Restoration, Cleanse Affliction: 0.12.1): never below stage 1 and no damage; marked (`restored`, `cleansed`) so it happens once. At stage 1 only
+    Cleanse Affliction does something, and only to one that can't go below it until then (0.14.4: its mark). Answers { was, to } (the affliction as it was, for the Undo), or null. */
 export async function lowerStage(actor, effect, by, mark = "restored") {
   const aff = afflictionOf(effect);
-  if (!actor || !aff?.stage || aff.stage <= 1 || aff[mark]) return null;
-  const was = foundry.utils.deepClone(aff),
+  if (!actor || !aff?.stage || aff[mark]) return null;
+  const was = foundry.utils.deepClone(aff);
+  if (aff.stage <= 1) {
+    if (mark !== "cleansed" || aff.floor?.by !== "cleanse") return null;
+    await writeAff(effect, { ...aff, cleansed: true });
+    return { was, to: aff.stage };
+  }
+  const
     to = Math.max(1, aff.stage - by);
   const done = await enterStage(actor, effect, aff, to, { damage: false });
   await writeAff(effect, { ...done.aff, [mark]: true });
@@ -231,6 +342,8 @@ export async function lowerStage(actor, effect, by, mark = "restored") {
 /** The Undo of lowerStage: the stage it was at, with its conditions, timed from now. */
 export async function restoreStage(actor, effect, was) {
   if (!actor || !effect || !was?.stage) return;
+  const live = afflictionOf(effect);
+  if (live?.stage === was.stage && live.seq === was.seq) return void (await writeAff(effect, { ...live, cleansed: !!was.cleansed })); /* 0.14.4: only its mark was set */
   /* review: the stage starts again from now (as lowerStage did), so an old next-save time in the past doesn't fire at once */
   const done = await enterStage(actor, effect, was, was.stage, { damage: false, keepPick: true });
   await writeAff(effect, { ...done.aff, restored: !!was.restored, cleansed: !!was.cleansed });
@@ -248,11 +361,13 @@ async function keepExposure(actor, rec) {
 /** A failed save against a poison or disease (or the GM's drop): the affliction goes on, at stage 1 (2 on a critical failure) or
     in its onset; a poison already in its stages goes up instead; a disease or curse already there changes nothing. A reroll of a
     save already acted on (Toolbelt's row: the same key; PF2e: a new card, so the latest exposure from the same source) takes back
-    what the first result did and acts on the new one. Answers { state, effect }. opts: { degree, dc, stat, key, by, reroll }. */
-export async function afflict(actor, item, { degree = 1, dc = null, stat = null, key = null, by = null, reroll = false } = {}) {
+    what the first result did and acts on the new one. Answers { state, effect }. opts: { degree, dc, stat, key, by, reroll; 0.14.4: rank (the rank
+    the spell was cast at), saved (a save on the item brought it, not the GM's own hand: immunity and "is it this save?" are asked) }. */
+export async function afflict(actor, item, { degree = 1, dc = null, stat = null, key = null, by = null, reroll = false, rank = null, saved = false } = {}) {
   if (!actor || !item) return { state: "none" };
   const traits = item.system?.traits?.value ?? [];
-  const parsed = parseAffliction(item.system?.description?.value, { traits });
+  const html = item.system?.description?.value,
+    parsed = parseAffliction(html, { traits, rank });
   if (!isAfflictionItem(traits, parsed)) return { state: "none" };
   let had = key ? exposures(actor).find(x => x.key === key) : null;
   if (!had && reroll)
@@ -274,6 +389,15 @@ export async function afflict(actor, item, { degree = 1, dc = null, stat = null,
     key
       ? keepExposure(actor, { key, origin: item.uuid, degree, state, effect: effect?.id ?? null, card: card?.id ?? null, at: Date.now() })
       : null;
+  /* 0.14.4: a save on the item that isn't the affliction's (a Horn of Rust, a Serpent Dagger's critical hit) starts nothing. A spell's own save
+     is the one that starts it, whatever DC its text shows */
+  const other = saved && item.type !== "spell" ? otherSave(html, { stat, dc }, parsed) : null;
+  if (other) {
+    if (degree >= 2) return { state: "saved" };
+    const card = await postCard(actor, null, other, { source: item.name, save: parsed.save, rolled: { stat, dc } });
+    await keep(other, null, card);
+    return { state: other };
+  }
   const poison = traits.includes("poison");
   const same = afflictionsOf(actor).find(e => {
     const a = afflictionOf(e);
@@ -283,33 +407,40 @@ export async function afflict(actor, item, { degree = 1, dc = null, stat = null,
     const a = afflictionOf(same);
     if (!a.stage && degree < 2 && had) {
       /* a reroll in the onset: the stage it will start at */
-      const to = initialStage(degree, maxStage(a));
+      const to = initialStage(degree, maxStage(a), parsed.start);
       if (to && to !== a.onsetStage) await writeAff(same, { ...a, onsetStage: to });
       await keep("again", same);
       return { state: "again", effect: same };
     }
-    const to = exposeAgain(a.stage, degree, { maxStage: maxStage(a), poison });
+    const to = exposeAgain(a.stage, degree, { maxStage: maxStage(a), poison, onceOnly: parsed.onceOnly });
     if (to === a.stage) {
       await keep("already", same);
       return { state: "already", effect: same };
     }
     const kept = same.toObject();
-    const { aff, hurt, undo } = await enterStage(actor, same, { ...a, restored: false }, to, {
+    const { aff, hurt, undo, gm, timed } = await enterStage(actor, same, { ...a, restored: false }, to, {
       damage: true,
     }); /* a new exposure: Restoration may lessen it again (0.12.1); Cleanse Affliction's mark stays for the case */
-    const card = await postCard(actor, same, "again", { source: aff.source, from: a.stage, to, aff, hurt }, { kept, hurt, undo });
+    const card = await postCard(actor, same, "again", { source: aff.source, from: a.stage, to, aff, hurt, timed }, { kept, hurt, undo, gm });
     await keep("again", same, card);
     return { state: "again", effect: same };
   }
-  const first = initialStage(degree, maxStage(parsed));
+  const began = parsed.start?.[degree] ?? {}, /* 0.14.4: what its text says of this degree: its stage, a highest one, its end */
+    first = initialStage(degree, maxStage({ stages: parsed.stages, cap: began.cap }), parsed.start);
   if (!first) {
     await keep("saved");
     return { state: "saved" };
   }
+  const immune = saved ? immuneTo(traits, actor.attributes?.immunities ?? []) : null;
+  if (immune) {
+    const card = await postCard(actor, null, "immune", { source: item.name, immune });
+    await keep("immune", null, card);
+    return { state: "immune" };
+  }
   const save = { dc: Number(dc) > 0 ? Number(dc) : (parsed.save?.dc ?? null), stat: stat || parsed.save?.stat || "fortitude" };
   if (!save.dc) return { state: "nodc" };
   const onset = await rolled(parsed.onset),
-    max = await rolled(parsed.max); /* a length in dice ("1d4 days") is rolled once */
+    max = await rolled(began.max ?? parsed.max); /* a length in dice ("1d4 days") is rolled once */
   const hidden = !actor.hasPlayerOwner;
   const aff = {
     source: item.name,
@@ -320,6 +451,11 @@ export async function afflict(actor, item, { degree = 1, dc = null, stat = null,
     stat: save.stat,
     virulent: parsed.virulent,
     noReduce: parsed.noReduce,
+    ...(parsed.holds ? { holds: parsed.holds } : {}),
+    ...(parsed.lasting || began.lasting ? { lasting: [...(parsed.lasting ?? []), ...(began.lasting ?? [])] } : {}),
+    ...(parsed.floor ? { floor: parsed.floor } : {}),
+    ...(began.cap ? { cap: began.cap } : {}),
+    ...(parsed.save?.guessed && !stat ? { guessed: true } : {}),
     stages: parsed.stages,
     onset,
     onsetSeconds: secondsOf(onset),
@@ -367,24 +503,49 @@ export async function afflict(actor, item, { degree = 1, dc = null, stat = null,
   if (!effect) return { state: "error" };
   const words = { source: aff.source, to: 0, aff, onsetStage: first };
   let hurt = "",
-    undo = null;
+    undo = null,
+    gm = [];
   if (!aff.onsetSeconds) {
     const done = await enterStage(actor, effect, aff, first, { damage: true });
     words.aff = done.aff;
     words.to = first;
-    hurt = done.hurt;
-    undo = done.undo;
+    words.timed = done.timed;
+    ({ hurt, undo, gm } = done);
   }
-  const card = await postCard(actor, effect, "start", { ...words, hurt }, { created: true, hurt, undo });
+  const card = await postCard(actor, effect, "start", { ...words, hurt }, { created: true, hurt, undo, gm });
   await keep("on", effect, card);
   return { state: "on", effect };
 }
 
-/** End an affliction: its conditions, then the effect. */
-async function endAffliction(actor, effect) {
-  const ids = actor.items.filter(i => i.type === "condition" && i.flags?.[ID]?.afflicted === effect.id).map(i => i.id);
+/** The conditions an affliction leaves behind when it ends (0.14.4: "the drained condition persists after the poison's duration ends"): its copy
+    becomes a plain condition; one with a time ("lasts for 24 hours") becomes a timed one. Answers { ids: [conditions let go], items: [timed
+    effects made], words }. */
+async function leaveBehind(actor, effect, aff) {
+  const out = { ids: [], items: [], words: [] };
+  for (const { slug, duration } of aff?.lasting ?? []) {
+    const c = givenBy(actor, effect).find(i => i.slug === slug);
+    if (!c) continue;
+    const was = conditionWords([{ slug, value: c.value }]);
+    if (duration) {
+      const made = await putTimed(actor, { slug, value: Number(c.value) || 1, duration: { ...duration, expiry: "turn-start" }, hidden: aff.hidden, source: aff.source });
+      if (made) out.items.push(made.id);
+      else continue;
+    } else {
+      await c.update({ "flags.pf2e.grantedBy": null, [`flags.${ID}.afflicted`]: null });
+      out.ids.push(c.id);
+    }
+    out.words.push(`${was} ${duration ? `for ${durationWords(duration)}` : "stays"}`);
+  }
+  return out;
+}
+
+/** End an affliction: its conditions, then the effect. never: it never happened (an Undo), so it leaves nothing behind. */
+async function endAffliction(actor, effect, { never = false } = {}) {
+  const left = never ? { ids: [], items: [], words: [] } : await leaveBehind(actor, effect, afflictionOf(effect));
+  const ids = givenBy(actor, effect).map(i => i.id);
   if (ids.length) await actor.deleteEmbeddedDocuments("Item", ids);
   if (actor.items.has(effect.id)) await actor.deleteEmbeddedDocuments("Item", [effect.id]);
+  return left;
 }
 
 /** Roll the save at a stage's end against the affliction's DC, on this page (the Save button, or the active GM for a creature no
@@ -462,14 +623,14 @@ async function checkOne(actor, effect) {
        the clock has gone on for ANSWER_WITHIN since it was asked is not waited for */
     const tooLate = aff.due?.seq === aff.seq && t >= aff.due.at + ANSWER_WITHIN;
     if (aff.endsAt != null && t >= aff.endsAt && (!due || aff.nextAt >= aff.endsAt || (inFight && aff.asked === aff.seq) || tooLate)) {
-      await endAffliction(actor, live);
-      await postCard(actor, null, "max", { source: aff.source, aff });
+      const left = await endAffliction(actor, live);
+      await postCard(actor, null, "max", { source: aff.source, aff, left: left.words });
       return;
     }
     if (!due) return;
     if (!aff.stage) {
-      const { aff: a2, hurt } = await enterStage(actor, live, aff, aff.onsetStage ?? 1, { at: aff.nextAt, damage: true });
-      await postCard(actor, live, "onset", { source: a2.source, to: a2.stage, aff: a2, hurt }, { hurt });
+      const { aff: a2, hurt, gm, timed } = await enterStage(actor, live, aff, aff.onsetStage ?? 1, { at: aff.nextAt, damage: true });
+      await postCard(actor, live, "onset", { source: a2.source, to: a2.stage, aff: a2, hurt, timed }, { hurt, gm });
       continue;
     }
     await saveDue(actor, live);
@@ -510,10 +671,18 @@ async function onTurn(combatant, when) {
     await writeAff(e, { ...aff, turns: { left: 0, armed: false }, nextAt: Math.min(aff.nextAt ?? now(), now()) });
     const live = actor.items.get(e.id);
     if (!aff.stage) {
-      const { aff: a2, hurt } = await enterStage(actor, live, afflictionOf(live), aff.onsetStage ?? 1, { at: now(), damage: true });
-      await postCard(actor, live, "onset", { source: a2.source, to: a2.stage, aff: a2, hurt }, { hurt });
+      const { aff: a2, hurt, gm, timed } = await enterStage(actor, live, afflictionOf(live), aff.onsetStage ?? 1, { at: now(), damage: true });
+      await postCard(actor, live, "onset", { source: a2.source, to: a2.stage, aff: a2, hurt, timed }, { hurt, gm });
     } else await saveDue(actor, live);
   }
+}
+
+/** The stage a creature's affliction can't go below now (0.14.4): "until it's successfully treated with Cleanse Affliction" (its mark lets go),
+    "until it has been restored to full HP"; anything else is the GM's to end. */
+function floorOf(actor, aff) {
+  const f = aff.floor;
+  if (!f || (f.by === "cleanse" && aff.cleansed) || (f.by === "hp" && hpOf(actor) && hpOf(actor).value >= hpOf(actor).max)) return 0;
+  return f.n ?? aff.stage;
 }
 
 /** The active GM's page: a stage save's card moves the affliction on (a reroll replaces the result it rerolls, its damage too). */
@@ -540,25 +709,31 @@ export async function handleStageSave(message, facts) {
   await message.update({ [`flags.${ID}.afflictSave`]: true });
   const kept = effect.toObject(),
     from = aff.stage;
-  const r = stageAfterSave(aff.stage, facts.degree, { maxStage: maxStage(aff), virulent: aff.virulent, passes: aff.passes ?? 0 });
+  const r = stageAfterSave(aff.stage, facts.degree, { maxStage: maxStage(aff), virulent: aff.virulent, passes: aff.passes ?? 0, floor: floorOf(actor, aff) });
   const at = aff.nextAt != null && aff.nextAt <= now() ? aff.nextAt : now(); /* the clock may have run past several stages */
   let hurt = "",
     undo = null,
+    gm = [],
+    timed = [],
+    left = [],
     a2 = aff;
-  if (r.ended) await endAffliction(actor, effect);
-  else if (r.same && facts.degree >= 2) {
+  if (r.ended) {
+    const gone = await endAffliction(actor, effect);
+    left = gone.words;
+    undo = { cards: [], items: gone.items, left: gone.ids };
+  } else if (r.same && facts.degree >= 2) {
     /* virulent: one success, the stage stays and its time starts again */
     a2 = { ...aff, passes: r.passes, seq: aff.seq + 1, asked: null, stageAt: at };
     a2.nextAt = nextDue(a2, at);
     a2.turns = turnsFor(actor, stageLen(a2));
     await writeAff(effect, a2);
-  } else ({ aff: a2, hurt, undo } = await enterStage(actor, effect, aff, r.stage, { at, damage: true, passes: r.passes }));
+  } else ({ aff: a2, hurt, undo, gm, timed } = await enterStage(actor, effect, aff, r.stage, { at, damage: true, passes: r.passes }));
   await postCard(
     actor,
     r.ended ? null : effect,
     "save",
-    { source: aff.source, from, to: r.ended ? 0 : r.stage, ended: r.ended, degree: facts.degree, passes: r.passes, aff: a2, hurt },
-    { kept, seq: facts.afflict.seq, effect: effect.id, hurt, undo, save: message.id }
+    { source: aff.source, from, to: r.ended ? 0 : r.stage, ended: r.ended, degree: facts.degree, passes: r.passes, held: r.held, aff: a2, hurt, timed, left },
+    { kept, seq: facts.afflict.seq, effect: effect.id, hurt, undo, gm, save: message.id }
   );
   if (!r.ended) await checkOne(actor, actor.items.get(effect.id));
   return { from, to: r.ended ? 0 : r.stage, ended: r.ended };
@@ -570,13 +745,16 @@ export async function handleStageSave(message, facts) {
 async function restore(actor, card, { bump = true } = {}) {
   const c = card?.flags?.[ID]?.afflictCard;
   if (!actor || !c) return false;
-  await revertDamage(actor, c.undo);
   const live = actor.items.get(c.effect ?? c.kept?._id);
   if (c.created && !c.kept) {
-    if (live) await endAffliction(actor, live);
+    if (live) await endAffliction(actor, live, { never: true });
+    await revertDamage(actor, c.undo); /* 0.14.4: after the conditions, so drained no longer lowers the most it can have */
     return true;
   }
   if (!c.kept) return false;
+  /* 0.14.4: what it left behind at its end is its own again */
+  for (const id of c.undo?.left ?? [])
+    await actor.items.get(id)?.update({ "flags.pf2e.grantedBy": { id: c.kept._id }, [`flags.${ID}.afflicted`]: c.kept._id });
   const back = foundry.utils.deepClone(c.kept.flags[ID].affliction);
   if (bump) {
     back.seq = Math.max(back.seq ?? 0, afflictionOf(live)?.seq ?? 0) + 1;
@@ -589,7 +767,8 @@ async function restore(actor, card, { bump = true } = {}) {
       foundry.utils.mergeObject(foundry.utils.deepClone(c.kept), { [`flags.${ID}.affliction`]: back }),
     ]);
   if (!effect) return false;
-  await stageConditions(actor, effect, afflictionOf(effect));
+  const took = await stageConditions(actor, effect, afflictionOf(effect));
+  await revertDamage(actor, { ...c.undo, took: (c.undo?.took ?? 0) + took }); /* putting drained back took hit points of its own */
   await carryPick(actor, effect, card);
   return true;
 }
@@ -606,7 +785,8 @@ async function pickCondition(message, { slug } = {}) {
   aff.choice = [...new Set([...(aff.choice ?? []), slug])];
   s.picked = pickOneOf(s.oneOf, { choice: aff.choice });
   await writeAff(effect, aff);
-  if (s.picked) await stageConditions(actor, effect, aff);
+  const took = s.picked ? await stageConditions(actor, effect, aff) : 0;
+  if (took) await message.update({ [`flags.${ID}.afflictCard.undo`]: { ...(c.undo ?? { cards: [], items: [] }), took: (c.undo?.took ?? 0) + took } });
   return s.picked;
 }
 onAsk("afflictPick", (message, data) => pickCondition(message, data));
@@ -642,16 +822,23 @@ export async function undoAfflict(message) {
 undoFor("afflictCard", undoAfflict);
 
 /** A save against a poison or disease from its source (a save card or a Toolbelt row): the affliction, when it failed. */
-export async function afflictFromSave(actor, { origin, dc, stat, degree, key, reroll = false }) {
+export async function afflictFromSave(actor, { origin, dc, stat, degree, key, card = null, reroll = false }) {
   if (!afflictOn() || !actor || !origin || degree == null) return null;
   const item = await fromUuid(origin).catch(() => null);
   if (!item) return null;
-  return afflict(actor, item, { degree, dc, stat, key, reroll });
+  return afflict(actor, item, { degree, dc, stat, key, reroll, rank: castRank(item, card), saved: true });
+}
+/** The rank a spell was cast at (0.14.4), from the save's card or the newest cast card of it, or null. */
+function castRank(item, card) {
+  if (item.type !== "spell") return null;
+  const of = m => (m?.flags?.pf2e?.origin?.uuid === item.uuid ? Number(m.flags.pf2e.origin.castRank) || null : null);
+  return of(game.messages.get(card)) ?? of(game.messages.contents.findLast(of));
 }
 
 /* ---------- a Strike that hits with a poison ---------- */
 
-/** The afflictions a hit gives: the attack's attack effects that are the attacker's poison or disease abilities. */
+/** The afflictions a hit gives: the attack's attack effects that are the attacker's poison or disease abilities. One whose text gives no DC
+    the module can read has no save (0.14.4: the GM is told). */
 function hitAfflictions(attacker, weapon) {
   const out = [];
   for (const slug of weapon?.system?.attackEffects?.value ?? []) {
@@ -659,7 +846,7 @@ function hitAfflictions(attacker, weapon) {
     if (!ab) continue;
     const traits = ab.system?.traits?.value ?? [],
       parsed = parseAffliction(ab.system?.description?.value, { traits });
-    if (isAfflictionItem(traits, parsed) && parsed.save?.dc) out.push({ item: ab, save: parsed.save });
+    if (isAfflictionItem(traits, parsed)) out.push({ item: ab, save: parsed.save?.dc ? parsed.save : null });
   }
   return out;
 }
@@ -680,11 +867,25 @@ export async function onStrikeHit(message) {
   const mi = await mirrorSettled(message, target, { wait: 0 }).catch(() => null);
   if (mi?.why === "image") return;
   for (const { item, save } of list) {
+    /* 0.14.4: no save to roll: an immune creature, a DC the text doesn't give; and a further exposure that needs none */
+    const traits = item.system?.traits?.value ?? [],
+      immune = immuneTo(traits, target.attributes?.immunities ?? []);
+    if (immune || !save) {
+      const said = game.messages.contents.slice(-100).some(m => {
+        const c = m.flags?.[ID]?.afflictCard;
+        return GM_ONLY.includes(c?.kind) && c.actor === target.uuid && c.ability === item.uuid;
+      }); /* once, not at every hit */
+      if (said) continue;
+      await postCard(target, null, immune ? "immune" : "unread", { source: item.name, immune }, { ability: item.uuid, hit: message.id });
+      continue;
+    }
+    const on = afflictionsOf(target).some(e => afflictionOf(e).origin === item.uuid || afflictionOf(e).source === item.name);
+    if (on && parseAffliction(item.system?.description?.value, { traits })?.onceOnly) continue;
     const card = await postCard(
       target,
       null,
       "exposed",
-      { source: item.name, stat: cap(save.stat) },
+      { source: item.name, stat: cap(save.stat), guessed: save.guessed },
       { ability: item.uuid, dc: save.dc, stat: save.stat, hit: message.id, used: null }
     );
     if (!target.hasPlayerOwner) await rollExposure(target, card, { auto: true });
@@ -755,7 +956,9 @@ export function afflictHooks() {
     if (!afflictionOf(item) || !isActiveGM()) return;
     const actor = item.actor;
     go(async () => {
-      const ids = actor?.items?.filter(i => i.type === "condition" && i.flags?.[ID]?.afflicted === item.id).map(i => i.id) ?? [];
+      if (!actor?.items || actor.items.has(item.id)) return; /* 0.14.4: put back meanwhile */
+      await leaveBehind(actor, item, afflictionOf(item));
+      const ids = givenBy(actor, item).map(i => i.id);
       if (ids.length) await actor.deleteEmbeddedDocuments("Item", ids);
     });
   });
@@ -805,6 +1008,7 @@ export function renderAfflict(message, html) {
     box.append(p);
   };
   if (c.hurt) line(`Damage: ${c.hurt}.`);
+  if (game.user.isGM) for (const text of c.gm ?? []) line(text); /* 0.14.4 */
   if (c.undone) line(c.rerolled ? "Replaced by a reroll." : "Undone by the GM.");
   const mine = game.user.isGM || actor?.isOwner;
   if (c.kind === "due" && aff && aff.seq === c.seq && mine)
