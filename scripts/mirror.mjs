@@ -276,8 +276,8 @@ export function mirrorHooks() {
   });
 }
 
-/* review R2: a wrapper that may skip PF2e's applyDamage is its own, MIXED under libWrapper (a WRAPPER must always call on) */
-async function mirrorWrap(wrapped, params = {}, ...rest) {
+/** Mirror Image's part of the applyDamage wrap (0.13.7), round the one that notes what a blow deals: it may skip PF2e's own. */
+export async function mirrorWrap(wrapped, params = {}, ...rest) {
   let p = params;
   try {
     const m = mirrorCheck(this, params);
@@ -295,25 +295,4 @@ async function mirrorWrap(wrapped, params = {}, ...rest) {
     console.warn(`${ID} | mirror image damage`, e);
   }
   return wrapped(p, ...rest);
-}
-
-/** PF2e's applyDamage, wrapped on every page for Mirror Image (0.13.7): libWrapper MIXED when it is on, otherwise a plain wrap. */
-export function wrapMirrorDamage() {
-  const path = "CONFIG.Actor.documentClass.prototype.applyDamage";
-  if (globalThis.libWrapper) {
-    try {
-      libWrapper.register(ID, path, mirrorWrap, "MIXED");
-      return "libWrapper";
-    } catch (e) {
-      console.warn(`${ID} | libWrapper (mirror)`, e);
-    }
-  }
-  const proto = CONFIG.Actor.documentClass?.prototype;
-  if (!proto?.applyDamage || proto.applyDamage[`${ID}Mirror`]) return null;
-  const orig = proto.applyDamage;
-  proto.applyDamage = function (...args) {
-    return mirrorWrap.call(this, (...a) => orig.apply(this, a), ...args);
-  };
-  proto.applyDamage[`${ID}Mirror`] = true;
-  return "plain";
 }

@@ -108,12 +108,19 @@ async function applyDamageWrap(wrapped, params = {}, ...rest) {
   }
 }
 
-/** PF2e's applyDamage, wrapped on every page (it runs where the damage is applied): libWrapper when it is on, otherwise a plain wrap. */
-export function wrapApplyDamage() {
+/** PF2e's applyDamage, wrapped on every page (it runs where the damage is applied): libWrapper when it is on, otherwise a plain wrap.
+    outer: a wrap to put round this one (Mirror Image's, which may skip the damage). Both go in as one, since libWrapper takes a single
+    wrapper of a function from each module, and MIXED, since a WRAPPER must always call on (0.14.5). */
+export function wrapApplyDamage(outer = null) {
   const path = "CONFIG.Actor.documentClass.prototype.applyDamage";
+  const wrap = outer
+    ? function (wrapped, ...args) {
+        return outer.call(this, (...a) => applyDamageWrap.call(this, wrapped, ...a), ...args);
+      }
+    : applyDamageWrap;
   if (globalThis.libWrapper) {
     try {
-      libWrapper.register(ID, path, applyDamageWrap, "WRAPPER");
+      libWrapper.register(ID, path, wrap, outer ? "MIXED" : "WRAPPER");
       return "libWrapper";
     } catch (e) {
       console.warn(`${ID} | libWrapper`, e);
@@ -123,7 +130,7 @@ export function wrapApplyDamage() {
   if (!proto?.applyDamage || proto.applyDamage[`${ID}Wrapped`]) return null;
   const orig = proto.applyDamage;
   proto.applyDamage = function (...args) {
-    return applyDamageWrap.call(this, (...a) => orig.apply(this, a), ...args);
+    return wrap.call(this, (...a) => orig.apply(this, a), ...args);
   };
   proto.applyDamage[`${ID}Wrapped`] = true;
   return "plain";

@@ -239,6 +239,37 @@ export async function featureTests(root = new URL("../../", import.meta.url).hre
     assert.equal(n, 2); /* minutes 1 and 2; at minute 3 the maximum ends it */
     assert.equal(AF.afflictionsOf(a).length, 0);
   });
+  await check("applyDamage is wrapped once, with Mirror Image's part round the note of what a blow deals", async () => {
+    const T = await from("triggers.mjs");
+    const seen = [],
+      had = globalThis.libWrapper;
+    /* libWrapper takes one wrapper of a function from each module */
+    globalThis.libWrapper = {
+      register: (id, path, fn, type) => {
+        if (seen.some(r => r.path === path)) throw new Error("already registered");
+        seen.push({ path, fn, type });
+      },
+    };
+    try {
+      let block = false;
+      const outer = async function (wrapped, params) {
+        return block ? this : wrapped({ ...params, halved: true });
+      };
+      assert.equal(T.wrapApplyDamage(outer), "libWrapper");
+      assert.deepEqual([seen.length, seen[0].type], [1, "MIXED"]);
+      const a = w.actor({ type: "npc" }),
+        got = [];
+      const real = p => (got.push(p), "applied");
+      assert.equal(await seen[0].fn.call(a, real, { damage: 5 }), "applied");
+      assert.deepEqual(got, [{ damage: 5, halved: true }]);
+      block = true;
+      assert.equal(await seen[0].fn.call(a, real, { damage: 5 }), a);
+      assert.equal(got.length, 1);
+    } finally {
+      if (had === undefined) delete globalThis.libWrapper;
+      else globalThis.libWrapper = had;
+    }
+  });
   await check("an affliction's own \"can't reduce\" isn't left to the GM: its lock is held by the affliction", async () => {
     const SO = await from("sources.mjs");
     const a = w.actor({ type: "npc", saves: [1] });
