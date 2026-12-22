@@ -138,13 +138,13 @@ async function step(failed, what, fn) {
   }
 }
 const tellFailed = (actor, failed) =>
-  failed.length ? tellGM(actor, `${nameOf(actor)}: this didn't work and is yours to do by hand: ${failed.join("; ")}.`) : null;
+  failed.length ? tellGM(actor, `Do by hand for ${nameOf(actor)}: ${failed.join("; ")}. It didn't work here.`) : null;
 /** A whole job of ours on a creature (0.14.4): hushed, and when it fails the GM is told instead of being left with half of it. */
 const change = (actor, fn) =>
   hushed(actor, fn).catch(async e => {
     await tellGM(
       actor,
-      `${nameOf(actor)}: a change to its dying, wounded or unconscious stopped halfway (${e.message}). Check them by hand.`
+      `Check ${nameOf(actor)}'s dying, wounded and unconscious by hand: a change to them stopped halfway (${e.message}).`
     );
     throw e;
   });
@@ -761,7 +761,7 @@ export async function recovery(message) {
   const fight = (done?.flags[ID].recoveryTurn.combat ? game.combats.get(done.flags[ID].recoveryTurn.combat) : null) ?? null;
   if (!ctx.isReroll && done?.flags[ID].recoveryTurn.rolled && fight?.started && done.flags[ID].recoveryTurn.round === fight.round) {
     await ChatMessage.implementation.create({
-      content: `<p>${esc(`${actor.name} already rolled a recovery check this turn: this one isn't applied (the GM can change dying by hand).`)}</p>`,
+      content: `<p>${esc(`This recovery check isn't applied: ${actor.name} already rolled one this turn. If it should count, change dying by hand.`)}</p>`,
       whisper: ChatMessage.implementation.getWhisperRecipients("GM").map(u => u.id),
       flags: { [ID]: { handled: true } },
     });
@@ -1096,7 +1096,7 @@ export function renderDying(message, html) {
   html.querySelector(".acm-dying")?.remove();
   const box = document.createElement("div");
   box.className = "acm-dying";
-  box.style.cssText = "margin-top:4px;font-size:var(--font-size-12, 12px);";
+  box.style.marginTop = "4px";
   const button = (label, title, fn) => cardButton(label, fn, { title, style: "margin:0 0 4px;", what: "dying" });
   if (d) {
     if (d.undone) {

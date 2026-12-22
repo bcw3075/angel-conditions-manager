@@ -11,6 +11,7 @@ import { stabilized } from "./dying.mjs";
 import { RELIEF, reliefOptions, restoredToday, reliefWords } from "./relieflogic.mjs";
 import { lowerCondition, restoreLowered } from "./sources.mjs";
 import { asRaw } from "./lowering.mjs";
+import { CARD_LINE } from "./ui.mjs";
 
 export const reliefOn = () => {
   try {
@@ -255,8 +256,7 @@ export function renderRelief(message, html) {
   if (!words.length) return;
   const box = document.createElement("div");
   box.className = "acm-relief";
-  box.style.cssText =
-    "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
+  box.style.cssText = CARD_LINE;
   const p = document.createElement("p");
   p.style.margin = "0";
   p.textContent = words.join(" ");

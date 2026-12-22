@@ -5,6 +5,7 @@
 import { ID, applyEffect, escHTML } from "./effect.mjs";
 import { button, askUndo, undoFor, undoOnce, tokenOf } from "./shared.mjs";
 import { championAlly, championWords, RESIST_EFFECT, CHAMPION_REACTIONS } from "./championlogic.mjs";
+import { CARD_LINE } from "./ui.mjs";
 
 export const championOn = () => {
   try {
@@ -213,8 +214,7 @@ export function renderChampion(message, html) {
   if (!words) return;
   const box = document.createElement("div");
   box.className = "acm-champion";
-  box.style.cssText =
-    "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
+  box.style.cssText = CARD_LINE;
   const p = document.createElement("p");
   p.style.margin = "0";
   p.innerHTML = escHTML(words);

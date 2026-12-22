@@ -593,7 +593,6 @@ export function renderTrigger(message, html) {
   content.querySelectorAll(".acm-trigger").forEach(n => n.remove());
   const box = document.createElement("div");
   box.className = "acm-trigger";
-  box.style.cssText = "font-size:var(--font-size-12, 12px);";
   const gm = game.user.isGM;
   const shown = gm
     ? c

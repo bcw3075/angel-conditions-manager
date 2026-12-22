@@ -5,6 +5,7 @@ import { ID, restoreCopies } from "./effect.mjs";
 import { askUndo, button, undoFor, undoOnce } from "./shared.mjs";
 import { ONE_STRIKE, ONE_STRIKE_EFFECTS, oneStrikeFits, strikeStep, weaponOf, oneStrikeAction, oneStrikeWords } from "./onestrikelogic.mjs";
 import { REROLL_WITHIN } from "./commonlogic.mjs";
+import { CARD_LINE } from "./ui.mjs";
 
 /** The one-Strike effects on a creature that this Strike ends (the ChoiceSet's answer is the weapon's id). missed: 0.14.4, one whose
     text waits for a hit stays. */
@@ -111,8 +112,7 @@ export function renderOneStrike(message, html) {
   if (!words.length) return;
   const box = document.createElement("div");
   box.className = "acm-onestrike";
-  box.style.cssText =
-    "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
+  box.style.cssText = CARD_LINE;
   const p = document.createElement("p");
   p.style.margin = "0";
   p.textContent = words.join(" ");

@@ -39,6 +39,7 @@ import {
 } from "./sources.mjs";
 import { counteractSlugs } from "./counteract.mjs";
 import { MAGIC } from "./commonlogic.mjs";
+import { CARD_LINE } from "./ui.mjs";
 
 export const loweringOn = () => {
   try {
@@ -806,8 +807,7 @@ export function renderLowering(message, html) {
   const lines = cardLines(rec, game.user.isGM);
   const box = document.createElement("div");
   box.className = "acm-lowering";
-  box.style.cssText =
-    "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
+  box.style.cssText = CARD_LINE;
   for (const l of lines) {
     const p = document.createElement("p");
     p.style.margin = "0";

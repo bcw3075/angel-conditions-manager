@@ -26,6 +26,7 @@ import { copiesOf, lowerCondition, restoreLowered } from "./sources.mjs";
 import { asRaw } from "./lowering.mjs";
 import { RELIEF } from "./relieflogic.mjs";
 import { MAGIC } from "./commonlogic.mjs";
+import { CARD_LINE } from "./ui.mjs";
 
 export const counterOn = () => {
   try {
@@ -761,8 +762,7 @@ export function renderCounter(message, html) {
   if (!words.length) return;
   const box = document.createElement("div");
   box.className = "acm-counter";
-  box.style.cssText =
-    "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
+  box.style.cssText = CARD_LINE;
   for (const w of words) {
     const p = document.createElement("p");
     p.style.margin = "0";

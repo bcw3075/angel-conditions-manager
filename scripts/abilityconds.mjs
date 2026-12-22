@@ -7,6 +7,7 @@ import { ownedElsewhere } from "./buffs.mjs";
 import { isCastCard } from "./logic.mjs";
 import { serverNow } from "./clock.mjs";
 import { readAbilityCond, cumulate, fadeRecord, fadeStep, abilityWords, fadeWords } from "./abilitycondlogic.mjs";
+import { CARD_LINE } from "./ui.mjs";
 
 export const abilityCondsOn = () => {
   try {
@@ -259,7 +260,7 @@ undoFor("faded", undoFade);
 function box(lines) {
   const b = document.createElement("div");
   b.className = "acm-ability";
-  b.style.cssText = "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
+  b.style.cssText = CARD_LINE;
   for (const l of lines) {
     const p = document.createElement("p");
     p.style.margin = "0";

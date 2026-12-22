@@ -238,7 +238,7 @@ export function dcCardWords(kind, r, { showDC = true } = {}) {
     case "remembered":
       return `${r.name} is ${what.toLowerCase()}: the ${dc} is remembered${from}.${r.slug === RETCH.slug ? " Retch (1 action) rolls it." : r.how === "walk" ? ` ${walkWords(r)}` : r.how ? ` A new save at the end of each of ${r.name}'s turns ${r.how === "reduce" ? "reduces it" : r.how === "duration" ? "shortens it (a critical success ends it)" : "ends it"}${r.dcDrop ? `, and its DC drops by ${r.dcDrop} after each failed try` : ""}.` : ""}${r.escape ? ` ${escapeWords(r, showDC)}` : ""}`;
     case "nodc":
-      return `${r.name} is ${what.toLowerCase()}, but no DC is known for it. The GM can set one for Retch.`;
+      return `Retch needs a DC from the GM: ${r.name} is ${what.toLowerCase()}, and none is known.`;
     case "remind":
       return `${r.name} is ${what.toLowerCase()}: Retch (1 action) is a ${dc}${from}.`;
     case "retry":

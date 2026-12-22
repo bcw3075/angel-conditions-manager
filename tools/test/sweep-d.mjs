@@ -549,7 +549,7 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     c.next();
     const lines = await said(() => regenerate(a, c));
     assert.equal(hp(a), 10);
-    assert.ok(lines.some(m => toGM(m) && /regeneration doesn't work this turn: it took fire damage/.test(text(m))));
+    assert.ok(lines.some(m => toGM(m) && /^Nothing healed: .*regeneration doesn't work this turn, after the fire damage/.test(text(m))));
     c.next();
     c.next();
     await regenerate(a, c, 5);

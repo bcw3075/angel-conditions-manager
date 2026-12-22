@@ -36,6 +36,7 @@ import { fadeRecord } from "./abilitycondlogic.mjs";
 import { RETCH } from "./dclogic.mjs";
 import { immuneNow, immunityOf, putImmunity, tempImmunityOn } from "./immunity.mjs";
 import { postCard, dcsOn } from "./dcs.mjs";
+import { CARD_LINE } from "./ui.mjs";
 
 const EB = "lythara-encounter-builder";
 export const spellSavesOn = () => {
@@ -729,7 +730,7 @@ async function degreeDamage(actor, token, base, html, save, { caster, casterToke
   await ChatMessage.implementation.create({
     speaker,
     rolls: [roll],
-    flavor: `<strong>${escHTML(spell.name)}</strong>: ${escHTML(name)}, ${["critical failure", "failure", "success", "critical success"][save.degree]}${kept ? " (the same roll as the others it caught)" : ""} (already applied by Conditions Manager)`,
+    flavor: `<strong>${escHTML(spell.name)}</strong>: ${escHTML(name)}, ${["critical failure", "failure", "success", "critical success"][save.degree]}${kept ? " (the same roll as the others it caught)" : ""} (already applied)`,
     ...(secret ? { whisper: gms } : {}),
     flags: { [ID]: { degreeDamage: { card: save.card ?? null, actor: actor.uuid } } },
   });
@@ -888,8 +889,7 @@ export function renderSpellSaves(message, html) {
   if (!game.user.isGM && message.isContentVisible === false) return;
   const box = document.createElement("div");
   box.className = "acm-spellsaves";
-  box.style.cssText =
-    "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
+  box.style.cssText = CARD_LINE;
   for (const [slot, s] of Object.entries(all)) {
     if (s.replaced) continue;
     const rows = (s.rows ?? []).filter(r => game.user.isGM || !r.hidden);
@@ -987,7 +987,7 @@ export function renderAreaSave(message, html) {
   if (!line) return;
   const p = document.createElement("p");
   p.className = "acm-areasave";
-  p.style.cssText = "margin:4px 0 0;font-size:var(--font-size-12, 12px);";
+  p.style.margin = "4px 0 0";
   p.textContent = line;
   const content = html.querySelector(".message-content");
   if (content) content.append(p);

@@ -257,7 +257,7 @@ function downedSince(actor, own = []) {
 }
 const tellKept = (actor, n) =>
   ChatMessage.implementation.create({
-    content: `<p>${esc(tokenOf(actor)?.name ?? actor.name)} is down from something else, so the Undo left its Hit Points alone: ${n} to give back by hand if it should have them.</p>`,
+    content: `<p>Give ${esc(tokenOf(actor)?.name ?? actor.name)} ${n} Hit Points back by hand if it should have them: it is down from something else, so the Undo left them alone.</p>`,
     whisper: game.users.filter(u => u.isGM).map(u => u.id),
     flags: { [ID]: { handled: true } },
   });

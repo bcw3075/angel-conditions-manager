@@ -33,6 +33,8 @@ Remembered DCs and the save buttons: a condition put on after a save keeps that 
 - **Sickened from a save this module answered** (0.14.4): its record always says Retch and Fortitude, so the remembered-DC card with its button and the turn-start reminder come for it too (before, only for a sickened put on by hand).
 - **An Undo is no new raise** (0.14.4): putting a value back leaves each copy its own DC (two sources of sickened keep theirs), and undoing the save that raised sickened gives the earlier DC back.
 
+- **Set DC opens beside its card** (0.14.5, CM-6), level with the button; the "no DC known" card starts with what is needed ("Retch needs a DC from the GM: ...").
+
 ## How it works
 - `recordSave` keeps a save on its bearer as the module's actor flag `saves` (`[{ key, dc, stat, degree, origin, source, by, names, how, at, card }]`, the newest 6 of the last 10 minutes): `names` are the conditions the source's text names (`conditionsNamed(plainText(...))`, PF2e's `@Localize` turned into words first), `how` whether it allows a new save (`newSaveRule`).
 - Hooks (active GM only, through the module's queue): `createChatMessage` for PF2e's save cards (`onSaveCard`: a save with `flags.pf2e.origin`, or this module's own roll, which carries the roll option `acm:reduce:<slug>:<item id>:<retch|end|reduce>`); `updateChatMessage` for Toolbelt's save rows (Toolbelt's `targetHelper` flag: `saveVariants` with each row's result, the DC on the variant); `createItem` and `updateItem` (value raised) of a condition (`onCondition`, `pickSave`); `pf2e.startTurn` / `pf2e.endTurn` (`onTurn`).

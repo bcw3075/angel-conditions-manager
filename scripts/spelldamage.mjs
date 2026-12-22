@@ -16,6 +16,7 @@ import { ownedElsewhere } from "./buffs.mjs";
 import { degreeOf, planTarget, missDamage, damageWords, meets, squareCentres, casterCounts } from "./spelldamagelogic.mjs";
 import { otherSave } from "./spellsavelogic.mjs";
 import { saveFacts } from "./dclogic.mjs";
+import { CARD_LINE } from "./ui.mjs";
 
 const TB = "pf2e-toolbelt",
   EB = "lythara-encounter-builder";
@@ -567,11 +568,11 @@ function standDown(message, html) {
     if (!ANSWERED.has(rows[id]?.state)) continue;
     for (const b of sec.querySelectorAll("[data-action^='target-'][data-action$='Damage'], [data-action='target-shieldBlock']"))
       b.style.display = "none";
-    if (!sec.querySelector(".acm-sd-done")) {
+    /* 0.14.5: a row this module answered needs no words; one the GM applied by hand says so to her */
+    if (game.user.isGM && rows[id].state === "hand" && !sec.querySelector(".acm-sd-done")) {
       const tag = document.createElement("span");
-      tag.className = "acm-sd-done";
-      tag.style.cssText = "font-size:var(--font-size-11, 11px);opacity:0.8;";
-      tag.textContent = rows[id].state === "hand" ? "applied by hand" : "done by Conditions Manager";
+      tag.className = "acm-sd-done hint";
+      tag.textContent = "applied by hand";
       sec.append(tag);
     }
   }
@@ -591,21 +592,31 @@ export function renderSpellDamage(message, html) {
   html.querySelector(".acm-spelldamage")?.remove();
   const gm = !!game.user.isGM;
   if (!gm && message.isContentVisible === false) return;
-  const rows = Object.values(rec.rows ?? {}).filter(r => !r.twin); /* a troop is named once */
+  const inRow = new Set((message.flags[TB]?.targetHelper?.targets ?? []).map(u => String(u).split(".").pop()));
+  const rows = Object.entries(rec.rows ?? {})
+    .filter(([, r]) => !r.twin) /* a troop is named once */
+    .map(([id, r]) => ({ ...r, inRow: inRow.has(id) }));
   const words = damageWords(rows, { gm, undone: !!rec.undone });
-  if (!words.length) return;
+  /* second review: a card where every row came to nothing keeps an Undo too, so the GM can get Toolbelt's buttons back */
+  const undo = gm && !rec.undone && rows.some(r => r.state === "applied" || r.state === "none");
+  if (!words.length && !undo) return;
   const box = document.createElement("div");
   box.className = "acm-spelldamage";
-  box.style.cssText =
-    "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
-  const p = document.createElement("p");
-  p.style.margin = "0";
-  p.textContent = words.join(" ");
-  box.append(p);
-  /* second review: a card where every row came to nothing keeps an Undo too, so the GM can get Toolbelt's buttons back */
-  if (gm && !rec.undone && rows.some(r => r.state === "applied" || r.state === "none"))
+  box.style.cssText = CARD_LINE;
+  for (const text of words) {
+    const p = document.createElement("p");
+    p.style.margin = "0";
+    p.textContent = text;
+    box.append(p);
+  }
+  if (undo)
     box.append(
-      button("Undo", () => askUndo(message, "spellDamage"), { style: "margin:2px 0 4px;", what: "undo", data: { acmUndoSpelldamage: 1 } })
+      button(rows.filter(r => r.state === "applied").length > 1 ? "Undo for everyone" : "Undo", () => askUndo(message, "spellDamage"), {
+        title: "Take back what this spell's roll did to everyone",
+        style: "margin:2px 0 4px;",
+        what: "undo",
+        data: { acmUndoSpelldamage: 1 },
+      })
     );
   const content = html.querySelector(".message-content");
   if (content) content.after(box);

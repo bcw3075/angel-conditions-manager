@@ -12,6 +12,7 @@ import { HIT_BOONS, HIT_GAINS, FOE_CONDITIONS, boonOfOrigin, boonStep, boonInTim
 import { mirrorSettled } from "./mirror.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { REROLL_WITHIN } from "./commonlogic.mjs";
+import { CARD_LINE } from "./ui.mjs";
 
 const on = () => game.settings.get(ID, "afterEffects");
 const isDead = actor => !!actor?.isDead || (actor?.hitPoints?.value === 0 && actor?.hasCondition?.("dead"));
@@ -220,7 +221,7 @@ export async function boonPassed(message) {
   const eff = await fromUuid(HIT_BOONS[slug]?.effect).catch(() => null),
     what = eff?.name?.replace(/^Effect:\s*/i, "") ?? slug;
   return ChatMessage.implementation.create({
-    content: `<p>${esc(message.token?.name ?? message.actor?.name ?? "It")} hit after all, but its turn or another Strike has passed since: what ${esc(what)} gives for that hit is yours to put on.</p>`,
+    content: `<p>Put on by hand what ${esc(what)} gives for a hit: ${esc(message.token?.name ?? message.actor?.name ?? "the creature")} hit after all, but its turn or another Strike has passed since.</p>`,
     whisper: game.users.filter(u => u.isGM).map(u => u.id),
     flags: { [ID]: { handled: true } },
   });
@@ -361,8 +362,7 @@ function boonBox(message, html, key, cls, parts) {
   if (!words.length) return;
   const box = document.createElement("div");
   box.className = cls;
-  box.style.cssText =
-    "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
+  box.style.cssText = CARD_LINE;
   const p = document.createElement("p");
   p.style.margin = "0";
   p.textContent = words.join(" ");

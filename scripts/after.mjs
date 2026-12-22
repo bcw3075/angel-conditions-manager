@@ -23,6 +23,7 @@ import { ageOf } from "./clock.mjs";
 import { gainPlain } from "./sources.mjs";
 import { plainText } from "./dclogic.mjs";
 import { feetBetween, spaceOf } from "./logic.mjs";
+import { CARD_LINE } from "./ui.mjs";
 
 const sourceOf = e => e?._stats?.compendiumSource ?? e?.flags?.core?.sourceId ?? e?.sourceId ?? null;
 /* feats and class features (PF2e keeps both as items of type feat) */
@@ -553,8 +554,7 @@ export function renderAfter(message, html) {
   if (!words.length) return;
   const box = document.createElement("div");
   box.className = "acm-after";
-  box.style.cssText =
-    "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
+  box.style.cssText = CARD_LINE;
   const p = document.createElement("p");
   p.style.margin = "0";
   p.textContent = words.join(" ");

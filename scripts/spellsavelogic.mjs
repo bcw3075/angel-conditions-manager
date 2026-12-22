@@ -1384,7 +1384,8 @@ export function toolbeltSave(variant, row) {
     private: !!row.private,
   };
 }
-/** 0.13.9: the line a damage card gets for the save behind it: "Reflex 33 vs DC 26: success, half damage." (value and DC left out when null). */
+/** 0.13.9: the line a damage card gets for the save behind it: "Reflex 33 vs DC 26: success, half damage." (value and DC left out when null).
+    0.14.5: full damage isn't said, the card's first line is that. */
 export function areaSaveLine(save) {
   if (!save || save.degree == null) return "";
   const stat = save.statistic ? save.statistic[0].toUpperCase() + save.statistic.slice(1) : "Save";
@@ -1396,5 +1397,5 @@ export function areaSaveLine(save) {
       : save.dc != null
         ? ` against DC ${save.dc}`
         : "";
-  return `${stat}${roll}: ${DEGREE_WORDS[save.degree]}${save.basic ? `, ${BASIC_WORDS[save.degree]}` : ""}.`;
+  return `${stat}${roll}: ${DEGREE_WORDS[save.degree]}${save.basic && save.degree !== 1 ? `, ${BASIC_WORDS[save.degree]}` : ""}.`;
 }

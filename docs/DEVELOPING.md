@@ -40,6 +40,7 @@ Since 0.13.6 a GitHub Action runs the unit tests (and doccheck) on every push to
 | flat-checks | `docs/features/flat-checks.md` | scripts/flat.mjs, scripts/flatlogic.mjs | 13 |
 | helps | `docs/features/helps.md` | scripts/helps.mjs, scripts/helplogic.mjs | 6 |
 | hit-boons | `docs/features/hit-boons.md` | scripts/hitboons.mjs, scripts/hitboonlogic.mjs | 7 |
+| look | `docs/features/look.md` | scripts/ui.mjs, scripts/uilogic.mjs | 5 |
 | lowering | `docs/features/lowering.md` | scripts/lowering.mjs, scripts/lowerlogic.mjs | 15 |
 | maneuvers | `docs/features/maneuvers.md` | scripts/maneuvers.mjs, scripts/maneuverlogic.mjs | 15 |
 | mirror-image | `docs/features/mirror-image.md` | scripts/mirror.mjs, scripts/mirrorlogic.mjs | 9 |
@@ -48,10 +49,10 @@ Since 0.13.6 a GitHub Action runs the unit tests (and doccheck) on every push to
 | restoration | `docs/features/restoration.md` | scripts/relief.mjs, scripts/relieflogic.mjs | 8 |
 | smite | `docs/features/smite.md` | scripts/smite.mjs, scripts/smitelogic.mjs | 9 |
 | sources | `docs/features/sources.md` | scripts/sources.mjs, scripts/sourcelogic.mjs | 11 |
-| spell-damage | `docs/features/spell-damage.md` | scripts/spelldamage.mjs, scripts/spelldamagelogic.mjs | 13 |
+| spell-damage | `docs/features/spell-damage.md` | scripts/spelldamage.mjs, scripts/spelldamagelogic.mjs | 14 |
 | spell-ending | `docs/features/spell-ending.md` | scripts/spellend.mjs, scripts/spellendlogic.mjs | 11 |
 | spell-saves | `docs/features/spell-saves.md` | scripts/spellsaves.mjs, scripts/spellsavelogic.mjs | 34 |
 | temp-immunity | `docs/features/temp-immunity.md` | scripts/immunity.mjs, scripts/immunitylogic.mjs | 4 |
-| timers | `docs/features/timers.md` | scripts/timers.mjs, scripts/timerlogic.mjs | 15 |
+| timers | `docs/features/timers.md` | scripts/timers.mjs, scripts/timerlogic.mjs | 19 |
 | turns | `docs/features/turns.md` | scripts/turns.mjs, scripts/turnlogic.mjs, scripts/takeover.mjs | 19 |
 <!-- feature-index:end -->

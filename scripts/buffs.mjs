@@ -20,6 +20,7 @@ import {
   effectWords,
   harmingParts,
 } from "./logic.mjs";
+import { CARD_LINE } from "./ui.mjs";
 
 const EB = "lythara-encounter-builder";
 
@@ -259,8 +260,7 @@ export function renderLine(message, html) {
   html.querySelector(".acm-buff")?.remove();
   const box = document.createElement("div");
   box.className = "acm-buff";
-  box.style.cssText =
-    "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
+  box.style.cssText = CARD_LINE;
   const words = cardWords(buff.effect, buff.rows ?? [], { undone: buff.undone, aura: buff.aura, gm: game.user.isGM });
   if (!words.length) return;
   const p = document.createElement("p");

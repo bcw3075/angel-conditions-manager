@@ -295,7 +295,7 @@ export async function holdsFromEffect(effect) {
       .create({
         speaker: ChatMessage.implementation.getSpeaker({ actor, token: tok }),
         whisper: gmIds(),
-        content: `<p>${esc(`${effect.name} on ${tok?.name ?? actor.name}: "${left.join(" ")}" When that ends can't be told here, so nothing is held: yours to keep.`)}</p>`,
+        content: `<p>${esc(`Yours to keep track of: ${effect.name} on ${tok?.name ?? actor.name}, "${left.join(" ")}" When that ends can't be told here, so nothing is held.`)}</p>`,
         flags: { [ID]: { handled: true, holdLeft: { actor: actor.uuid, effect: effect.id } } },
       })
       .catch(e => console.warn(`${ID} | holds`, e));

@@ -26,6 +26,7 @@ import {
   conditionName,
   dcWords,
 } from "./dclogic.mjs";
+import { CARD_LINE, settle } from "./ui.mjs";
 
 const EB = "lythara-encounter-builder",
   TOOLBELT = "pf2e-toolbelt";
@@ -612,8 +613,8 @@ export function refreshCards(item) {
   }
 }
 
-/** The GM's Set DC window. */
-async function askDC(item) {
+/** The GM's Set DC window, beside the card its button is on (0.14.5). beside: the card's and the button's rectangles. */
+async function askDC(item, beside = null) {
   const rec = recordOf(item) ?? {},
     retch = item.slug === RETCH.slug;
   const stats = ["fortitude", "reflex", "will"]
@@ -623,15 +624,17 @@ async function askDC(item) {
     .join("");
   const data = await foundry.applications.api.DialogV2.input({
     window: { title: `DC for ${conditionName(item.slug)}: ${item.actor?.name ?? ""}` },
+    position: { width: 400 },
     content:
-      `<div class="form-group"><label>DC</label><input type="number" name="dc" min="1" max="60" value="${rec.dc ?? ""}" autofocus></div>` +
+      `<div class="form-group"><label>DC</label><div class="form-fields"><input type="number" name="dc" min="1" max="60" value="${rec.dc ?? ""}" autofocus></div>${retch ? `<p class="hint">Retch is a Fortitude save.</p>` : ""}</div>` +
       (retch
-        ? `<p>Retch is a Fortitude save.</p>`
-        : `<div class="form-group"><label>Save</label><select name="stat">${stats}</select></div>`) +
+        ? ""
+        : `<div class="form-group"><label>Save</label><div class="form-fields"><select name="stat">${stats}</select></div></div>`) +
       (rec.escape
-        ? `<div class="form-group"><label>Escape DC</label><input type="number" name="escape" min="1" max="60" value="${rec.escape.dc ?? ""}"></div>`
+        ? `<div class="form-group"><label>Escape DC</label><div class="form-fields"><input type="number" name="escape" min="1" max="60" value="${rec.escape.dc ?? ""}"></div></div>`
         : ""),
     ok: { label: "Set DC" },
+    render: (_event, dialog) => settle(dialog, { beside }),
   }).catch(() => null);
   if (data?.dc) await setDC(item, data.dc, data.stat, data.escape);
 }
@@ -810,7 +813,12 @@ export function renderDcs(message, html) {
       content.append(
         button("Escape", `Athletics or Acrobatics${showDC() ? ` against DC ${rec.escape.dc}` : ""} (1 action)`, () => rollReduce(actor, item, "escape"))
       );
-    if (game.user.isGM) content.append(button(rec.dc ? "Change DC" : "Set DC", "The GM sets the DC", () => askDC(item)));
+    if (game.user.isGM) {
+      const b = button(rec.dc ? "Change DC" : "Set DC", "The GM sets the DC", () =>
+        askDC(item, b.ownerDocument !== document ? null : { card: (b.closest(".chat-message") ?? b).getBoundingClientRect(), button: b.getBoundingClientRect() })
+      );
+      content.append(b);
+    }
     return;
   }
   const res = message?.flags?.[ID]?.reduce;
@@ -819,8 +827,7 @@ export function renderDcs(message, html) {
   if (!game.user.isGM && message.isContentVisible === false) return;
   const box = document.createElement("div");
   box.className = "acm-reduce";
-  box.style.cssText =
-    "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
+  box.style.cssText = CARD_LINE;
   const p = document.createElement("p");
   p.style.margin = "0";
   p.textContent = `${res.how === "retch" ? "Retch" : res.how === "escape" ? "Escape" : "New save"}: ${resultWords(res, { gm: game.user.isGM })}`;

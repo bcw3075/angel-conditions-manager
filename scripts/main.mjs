@@ -7,6 +7,7 @@ import { ID, applyEffect, effectsFrom } from "./effect.mjs";
 import { isCastCard, stampTargets, handleCast, renderLine, ownedElsewhere } from "./buffs.mjs";
 import { flatCardKind, handleFlat, voidFlat, renderFlat, flatToTarget } from "./flat.mjs";
 import { afterCardKind, wantsTargets, handleAfter, renderAfter } from "./after.mjs";
+import { addStyles, uiSettings } from "./ui.mjs";
 import { timerHooks, openTimers, openTool, putTimed, timersOf, timerList, switchOffToolbelt, putBackToolbelt } from "./timers.mjs";
 import {
   afflictHooks,
@@ -119,6 +120,8 @@ const undoById = (id, key, data = {}) => {
 
 Hooks.once("init", () => {
   guardSettings();
+  uiSettings();
+  addStyles();
   game.settings.register(ID, "flatChecks", {
     name: "Roll flat checks by themselves",
     hint: "For the party's and the GM's own actions: targeting a concealed, hidden or undetected creature, attacking while blinded or dazzled, casting while stupefied, a manipulate action while grabbed, an auditory action while deafened, and confused's recovery check on taking damage from an attack or spell. The check goes on its own card, with a Void for the GM.",

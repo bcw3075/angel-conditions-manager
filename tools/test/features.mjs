@@ -449,6 +449,15 @@ export async function featureTests(root = new URL("../../", import.meta.url).hre
 
   /* ---------- how long a timed condition lasts ---------- */
   const T = await from("timers.mjs");
+  await check("the Timers button sits with the fight tools when that group is there, else in the token controls", () => {
+    const both = { tokens: { tools: {} }, encounters: { tools: {} } },
+      alone = { tokens: { tools: {} } };
+    T.timersTool(both);
+    T.timersTool(alone);
+    const [a, b] = [Object.values(both.encounters.tools), Object.values(alone.tokens.tools)];
+    assert.deepEqual([a.length, a[0].order, a[0].title, Object.keys(both.tokens.tools).length], [1, 3, "Timers", 0]);
+    assert.deepEqual([b.length, b[0].order, b[0].title], [1, 90, "Timers"]);
+  });
   /* three creatures in order 0, 1, 2; the condition is put on in `now`'s turn and ends at the start (or the end) of `owner`'s next turn */
   await check("a round ends on the right creature's next turn, whoever's turn it was put on in", async () => {
     const wrong = [];

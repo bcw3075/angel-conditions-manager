@@ -44,6 +44,7 @@ import {
   maneuverWords,
 } from "./maneuverlogic.mjs";
 import { REROLL_WITHIN } from "./commonlogic.mjs";
+import { CARD_LINE } from "./ui.mjs";
 
 const on = () => {
   try {
@@ -352,7 +353,7 @@ async function fallDamage(message, tok, targetTok, formula) {
     /* roll.toMessage drops a whisper (found live): the card is made here */
     await ChatMessage.implementation.create({
       speaker: ChatMessage.implementation.getSpeaker({ token: tok }),
-      flavor: `Trip: critical success, ${esc(shownName(targetTok))} falls (1d6 bludgeoning, applied by the Conditions Manager)`,
+      flavor: `Trip: critical success, ${esc(shownName(targetTok))} falls (1d6 bludgeoning, already applied)`,
       rolls: [roll],
       whisper: ChatMessage.implementation.getWhisperRecipients("GM").map(u => u.id),
       flags: { [ID]: { handled: true } },
@@ -967,8 +968,7 @@ export function renderManeuver(message, html) {
   if (!words.length) return;
   const box = document.createElement("div");
   box.className = "acm-maneuver";
-  box.style.cssText =
-    "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
+  box.style.cssText = CARD_LINE;
   const p = document.createElement("p");
   p.style.margin = "0";
   p.textContent = words.join(" ");

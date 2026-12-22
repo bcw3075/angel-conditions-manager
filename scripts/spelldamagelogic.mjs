@@ -100,19 +100,25 @@ export function planTarget(f) {
   return { state: "apply", multiplier: 1, why: "full damage" };
 }
 
-/** The card's line, one entry a target: rows { name, state, why, hidden, total? }. Players see no hidden row. */
+const theirs = why => why.replace(/^waiting on its save$/, "waiting on their saves").replace(/\bits (save|flat check)\b/, "their $1");
+
+/** The spell card's own lines: only what nothing else on screen says (0.14.5). A creature that took damage or was healed has its own card
+    saying so, and the save behind it; only an attack's doubled or halved damage is said here, since that card doesn't (r.taken: that card; without one the result is said here). Creatures with the
+    same result share a line. gm: the GM sees hidden creatures, what is left to her and what was applied by hand (r.inRow: Toolbelt's row
+    says that one). */
 export function damageWords(rows, { gm = true, undone = false } = {}) {
   const shown = (rows ?? []).filter(r => r && r.state !== "skip" && (gm || (!r.hidden && r.state !== "gm")));
   if (!shown.length) return [];
-  if (undone) return [`Spell damage: undone by the GM (${shown.map(r => r.name).join(", ")}).`];
-  const parts = shown.map(r => {
-    if (r.state === "applied") return `${r.name}: ${r.why}${r.healed ? "" : ", applied"}`;
-    if (r.state === "wait") return `${r.name}: ${r.why}`;
-    if (r.state === "hand") return `${r.name}: applied by hand`;
-    if (r.state === "gm") return gm ? `${r.name}: ${r.why}` : null;
-    return `${r.name}: ${r.why}`;
-  });
-  return [`Spell damage: ${parts.filter(Boolean).join("; ")}.`];
+  if (undone) return [`${shown.every(r => r.healed || r.state !== "applied") && shown.some(r => r.healed) ? "Healing" : "Damage"} undone by the GM: ${shown.map(r => r.name).join(", ")}.`];
+  const lines = new Map();
+  for (const r of shown) {
+    if (r.state === "applied" && r.taken && (r.degree != null || !/double|half/.test(r.why ?? ""))) continue;
+    if (r.state === "hand" && (!gm || r.inRow)) continue;
+    /* its row shows the save already */
+    const why = r.inRow && r.state === "none" && r.degree != null ? r.why.replace(/^.*, (?=no damage$)/, "") : r.why;
+    lines.set(why, [...(lines.get(why) ?? []), r.name]);
+  }
+  return [...lines].map(([why, names]) => `${names.join(", ")}: ${names.length > 1 ? theirs(why) : why}.`);
 }
 
 /** The square centres a token covers (its space, for an area test by square: a creature is in an area when any square of its space is). */

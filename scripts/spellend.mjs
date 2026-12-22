@@ -34,6 +34,7 @@ import {
 } from "./spellendlogic.mjs";
 import { capSlug } from "./commonlogic.mjs";
 import { SPELL_COOLDOWN } from "./afterlogic.mjs";
+import { CARD_LINE } from "./ui.mjs";
 
 export const spellEndsOn = () => {
   try {
@@ -483,8 +484,7 @@ export function renderSpellEnd(message, html) {
   if (!words.length) return;
   const box = document.createElement("div");
   box.className = "acm-spellend";
-  box.style.cssText =
-    "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
+  box.style.cssText = CARD_LINE;
   for (const w of words) {
     const p = document.createElement("p");
     p.style.margin = "0";

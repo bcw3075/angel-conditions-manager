@@ -7,6 +7,7 @@ import { askUndo, button, docSync, isActiveGM, later, undoFor, undoOnce } from "
 import { ownedElsewhere } from "./buffs.mjs";
 import { BH, BH_FLAG, optionValues, bhUnderstands, wronglyLeftOut, bhRange, songSide, gapWords } from "./bardgaplogic.mjs";
 import { ageOf, madeAt, serverNow } from "./clock.mjs";
+import { CARD_LINE } from "./ui.mjs";
 
 const sourceOf = e => e?._stats?.compendiumSource ?? e?.flags?.core?.sourceId ?? null;
 const theirs = e => !!e?.flags?.[BH_FLAG]?.stamped && !e?.flags?.[ID]?.bardGap; /* Bard Helper's own, not our copy */
@@ -275,8 +276,7 @@ export function renderBardGap(message, html) {
   if (!words.length) return;
   const box = document.createElement("div");
   box.className = "acm-bardgap";
-  box.style.cssText =
-    "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
+  box.style.cssText = CARD_LINE;
   const p = document.createElement("p");
   p.style.margin = "0";
   p.textContent = words.join(" ");

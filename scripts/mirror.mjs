@@ -18,6 +18,7 @@ import {
   mirrorDamage,
 } from "./mirrorlogic.mjs";
 import { REROLL_WITHIN } from "./commonlogic.mjs";
+import { CARD_LINE } from "./ui.mjs";
 
 export const mirrorOn = () => {
   try {
@@ -217,8 +218,7 @@ export function renderMirror(message, html) {
   if (!game.user.isGM && (m.hidden || message.isContentVisible === false)) return;
   const box = document.createElement("div");
   box.className = "acm-mirror";
-  box.style.cssText =
-    "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
+  box.style.cssText = CARD_LINE;
   const p = document.createElement("p");
   p.style.margin = "0";
   p.textContent = `${m.words}${m.undone ? " (Undone by the GM.)" : ""}`;

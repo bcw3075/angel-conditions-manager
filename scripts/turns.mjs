@@ -169,7 +169,7 @@ export function renderStun(message, html) {
   html.querySelector(".acm-stun")?.remove();
   const box = document.createElement("div");
   box.className = "acm-stun";
-  box.style.cssText = "margin-top:4px;font-size:var(--font-size-12, 12px);";
+  box.style.marginTop = "4px";
   if (s.undone) {
     const p = document.createElement("p");
     p.style.margin = "2px 0";
@@ -253,7 +253,7 @@ async function applyTurnCard(message, kind) {
       await ChatMessage.implementation.create({
         speaker: ChatMessage.implementation.getSpeaker({ actor, token }),
         whisper: gmIds(),
-        content: `<p>${esc(`${name}'s regeneration doesn't work this turn: it took ${off.replace(/-/g, " ")} damage since its last turn. Nothing was healed.`)}</p>`,
+        content: `<p>${esc(`Nothing healed: ${name}'s regeneration doesn't work this turn, after the ${off.replace(/-/g, " ")} damage it took since its last turn.`)}</p>`,
         flags: { [ID]: { handled: true, regenOff: { actor: actor.uuid, by: off } } },
       });
       return { kind, amount: 0, off };

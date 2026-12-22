@@ -1,0 +1,35 @@
+---
+feature: look
+files: [scripts/ui.mjs, scripts/uilogic.mjs]
+functions: []
+dependsOn: [module]
+since: 0.14.5
+---
+How the module's chat lines and windows look, and where its windows open: Foundry's own look in whichever theme the person picked.
+
+## Decisions
+- **The redesign** (Rhea, 2026-12-22, 5:23 PM, after seeing the review of all five modules' windows: "Make all changes and then do another retest looking for any additional enhancements on all windows from our mods"). This module's part is CM-1 to CM-8 of the private build specs.
+- **Foundry's look only**: no colour, font or text size of our own. Lines on a card use the card's own size (they were 12 px, the smallest text on it) under a hairline in the card's own border colour (`CARD_LINE`); only a `hint` is smaller, at Foundry's hint size.
+- **A thing is said once** (CM-1): what a creature's own card says isn't repeated on the spell's (`spell-damage.md`). No module name on a card (CM-2).
+- **A GM's whisper starts with what she must do** (CM-7): "Do by hand for ...", "Put on by hand ...", "Give ... Hit Points back by hand", "Yours to keep track of: ...".
+- **A window opens where it was left** (this browser), and never exactly over another window: it steps one title bar down and right. The Set DC window opens beside the card its button is on instead (CM-6; it opened about 900 px away, mid-map). Only the person's own drag is kept as its place, not Foundry's nudge when a window grows (0.14.5's review).
+- **A form's button never leaves the screen**: the fields scroll, the button bar doesn't.
+- **What doesn't apply is greyed and says why** (the timed-condition form's Value, number and ending). The creature it is from is never greyed: it is kept with the condition for every length.
+
+## How it works
+- `addStyles` puts one `<style>` on the page at `init` (`acm-form` for forms, `acm-timers` for the list), since browsers keep a module's stylesheet across releases.
+- `settle(app, { key, beside })`, called once as a window opens: the place kept in the client setting `windowPlaces` under `key`, or `besideSpot`, then `freeSpot` against every other framed window; with a key `keepPlace` then keeps each drag of its title bar or corner (and a resizable window's size). `uilogic.mjs` holds the sums.
+- User settings (they follow the person to any browser): `timersEveryone`, `timedMore`.
+
+## Checks
+- (lk-1) {live} The Timers window, the timed-condition form and Set DC in the dark and the light theme, at 1600 by 1000 and 1000 by 760: everything readable, nothing cut off, the main button on screen.
+- (lk-2) {live} {player} The changed cards (a spell's damage card, the damage-taken card, a condition's DC card, a line with Undo) as the GM and as Test Player, dark and light.
+- (lk-3) {live} Timers moved, closed and opened again opens where it was left, also after a reload; a second timed-condition form opens beside the first, not over it.
+- (lk-4) {live} Set DC opens beside its card, level with the button, whole on the screen for the lowest card too.
+- (lk-5) {unit} The sums of where a window opens.
+
+## Traps
+- A `disabled` field is left out of a DialogV2 form's answer: read what it stood for from the choice that greyed it (`openTool`).
+- A `<details>` opening makes a dialog taller without moving it: `setPosition()` again, or its button goes off the screen.
+
+## Open items

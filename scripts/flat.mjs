@@ -11,6 +11,7 @@ import { handleCounter } from "./counteract.mjs";
 import { handleAreaFoes } from "./lowering.mjs";
 import { isCastCard, heldItemTarget } from "./logic.mjs";
 import { flatKind, targetFlat, actionFlats, damageFromAttackOrSpell, flatWords, otherPreciseSense } from "./flatlogic.mjs";
+import { CARD_LINE } from "./ui.mjs";
 
 const VISIONER = "pf2e-visioner";
 
@@ -302,7 +303,7 @@ export function renderFlat(message, html) {
       return; /* a secret roll (undetected): its words stay hidden too (found live) */
     const box = document.createElement("div");
     box.className = "acm-flat";
-    box.style.cssText = "margin-top:4px;font-size:var(--font-size-12, 12px);";
+    box.style.marginTop = "4px";
     fc.rows.forEach((r, i) => {
       const p = document.createElement("p");
       p.style.margin = "2px 0";
@@ -344,8 +345,7 @@ export function renderFlat(message, html) {
   if (!failed.length) return;
   const p = document.createElement("p");
   p.className = "acm-flatline";
-  p.style.cssText =
-    "margin:4px 0 0;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
+  p.style.cssText = `${CARD_LINE}margin-bottom:0;`;
   p.textContent = failed
     .map(r =>
       r.kind === "action"

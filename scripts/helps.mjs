@@ -27,6 +27,7 @@ import { firstAidKind, assistDC, flatPassed, helpWords, interactLabel, formulaAv
 import { copiesOf, lowerCondition, restoreLowered } from "./sources.mjs";
 import { asRaw } from "./lowering.mjs";
 import { stabilized, hurt, undoDying } from "./dying.mjs";
+import { CARD_LINE } from "./ui.mjs";
 
 export const helpsOn = () => {
   try {
@@ -319,8 +320,7 @@ const boxOf = (html, cls) => {
   html.querySelector(`.${cls}`)?.remove();
   const box = document.createElement("div");
   box.className = cls;
-  box.style.cssText =
-    "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
+  box.style.cssText = CARD_LINE;
   return box;
 };
 const place = (html, box) => {

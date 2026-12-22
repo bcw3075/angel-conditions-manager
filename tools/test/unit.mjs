@@ -14,6 +14,7 @@ import {
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { OUTSIDE, outsideWords } from "../../scripts/outsidelogic.mjs";
+import { freeSpot, besideSpot } from "../../scripts/uilogic.mjs";
 import * as SD from "../../scripts/spelldamagelogic.mjs";
 import * as COMMON from "../../scripts/commonlogic.mjs";
 import { degreeTexts, durationOf, spellDuration, readResult, readResults, spellSaveWords } from "../../scripts/spellsavelogic.mjs";
@@ -978,7 +979,7 @@ t("dcs: the cards' words", () => {
   assert.equal(dcCardWords("remind", r), "Ana is sickened 2: Retch (1 action) is a DC 20 Fortitude save (from Gob's Stench).");
   assert.equal(
     dcCardWords("nodc", { name: "Ana", slug: "sickened", value: 1 }),
-    "Ana is sickened 1, but no DC is known for it. The GM can set one for Retch."
+    "Retch needs a DC from the GM: Ana is sickened 1, and none is known."
   );
   const s = { name: "Bo", slug: "slowed", value: 1, dc: 19, stat: "will", source: "Slow", how: "end" };
   assert.equal(
@@ -2833,19 +2834,45 @@ t("0.13.11: spell damage for every caster (sd-1): degrees, multipliers, healing 
   assert.deepEqual(SD.planTarget({ meets: "harm" }), { state: "apply", multiplier: 1, why: "full damage" });
   /* the words: players never see hidden rows or the GM's */
   const rows = [
-    { name: "Goblin", state: "applied", why: "success, half damage" },
-    { name: "Hidden One", state: "applied", why: "failure, full damage", hidden: true },
+    { name: "Goblin", state: "applied", why: "success, half damage", degree: 2, taken: "c" },
+    { name: "Hidden One", state: "none", why: "critical success, no damage", degree: 3, hidden: true },
+    { name: "Valeros", state: "none", why: "critical success, no damage", degree: 3 },
     { name: "Orc", state: "wait", why: "waiting on its save" },
+    { name: "Ogre", state: "wait", why: "waiting on its save" },
+    { name: "Imp", state: "applied", why: "critical hit, double damage", degree: null, taken: "c" },
+    { name: "Rat", state: "applied", why: "hit", degree: null, taken: "c" },
+    { name: "Bat", state: "hand", why: "applied by hand" },
+    { name: "Cat", state: "hand", why: "applied by hand", inRow: true },
     { name: "Wight", state: "gm", why: "no attack roll at it was found: left to you" },
-    { name: "Cleric", state: "applied", why: "healed", healed: true },
+    { name: "Cleric", state: "applied", why: "healed", healed: true, taken: "c" },
+    { name: "Monk", state: "applied", why: "healed", healed: true, taken: null },
+    { name: "Bard", state: "none", why: "critical success, no damage", degree: 3, inRow: true },
   ];
   assert.deepEqual(SD.damageWords(rows), [
-    "Spell damage: Goblin: success, half damage, applied; Hidden One: failure, full damage, applied; Orc: waiting on its save; Wight: no attack roll at it was found: left to you; Cleric: healed.",
+    "Hidden One, Valeros: critical success, no damage.",
+    "Orc, Ogre: waiting on their saves.",
+    "Imp: critical hit, double damage.",
+    "Bat: applied by hand.",
+    "Wight: no attack roll at it was found: left to you.",
+    "Monk: healed.",
+    "Bard: no damage.",
   ]);
   assert.deepEqual(SD.damageWords(rows, { gm: false }), [
-    "Spell damage: Goblin: success, half damage, applied; Orc: waiting on its save; Cleric: healed.",
+    "Valeros: critical success, no damage.",
+    "Orc, Ogre: waiting on their saves.",
+    "Imp: critical hit, double damage.",
+    "Monk: healed.",
+    "Bard: no damage.",
   ]);
-  assert.match(SD.damageWords(rows, { undone: true })[0], /^Spell damage: undone by the GM/);
+  assert.deepEqual(
+    SD.damageWords([
+      { name: "A", state: "gm", why: "its save isn't basic: left to you" },
+      { name: "B", state: "gm", why: "its save isn't basic: left to you" },
+    ]),
+    ["A, B: their save isn't basic: left to you."]
+  );
+  assert.deepEqual(SD.damageWords([rows[10]], { undone: true }), ["Healing undone by the GM: Cleric."]);
+  assert.match(SD.damageWords(rows, { undone: true })[0], /^Damage undone by the GM: Goblin, /);
   assert.deepEqual(SD.damageWords([]), []);
   /* squares: a large creature covers four, a small one shares one */
   assert.deepEqual(SD.squareCentres(0, 0, 2, 2, 100), [
@@ -3247,6 +3274,30 @@ t("0.14.2: another condition instead (B7), raised instead, a creature's own swap
   assert.ok(dmg.rest.some(x => /damage/.test(x)));
   const fq = ACL.readAbilityCond(`<p><strong>Frequency</strong> once per round; <strong>Requirements</strong> The shadow hit a creature with a Strike on its previous action. <strong>Effect</strong> The target is ${C("Enfeebled 1")}. This is cumulative with other enfeebled conditions from shadows, to a maximum of Enfeebled 4.</p>`); /* review 11 */
   assert.equal(fq?.needsHit, true);
+});
+
+t("0.14.5: where a window opens: not over another, beside its card, always on the screen", () => {
+  const view = { width: 1000, height: 760 },
+    size = { width: 420, height: 300 };
+  assert.deepEqual(freeSpot({ left: 100, top: 50 }, [], { size, view }), { left: 100, top: 50 });
+  assert.deepEqual(freeSpot({ left: 100, top: 50 }, [{ left: 105, top: 48 }], { size, view }), { left: 136, top: 86 });
+  assert.deepEqual(
+    freeSpot(
+      { left: 100, top: 50 },
+      [
+        { left: 100, top: 50 },
+        { left: 136, top: 86 },
+      ],
+      { size, view }
+    ),
+    { left: 172, top: 122 }
+  );
+  assert.deepEqual(freeSpot({ left: 580, top: 460 }, [{ left: 580, top: 460 }], { size, view }), { left: 0, top: 0 }); /* no room further down */
+  assert.deepEqual(freeSpot({ left: 4000, top: -20 }, [], { size, view }), { left: 580, top: 0 }); /* kept from a bigger screen */
+  const button = { top: 400 };
+  assert.deepEqual(besideSpot({ left: 700, right: 990 }, button, { size, view }), { left: 268, top: 250 });
+  assert.deepEqual(besideSpot({ left: 10, right: 300 }, button, { size, view }), { left: 312, top: 250 }); /* a popped-out card at the left */
+  assert.equal(besideSpot({ left: 700, right: 990 }, { top: 750 }, { size, view }).top, 460);
 });
 
 n += await (
