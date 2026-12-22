@@ -112,6 +112,7 @@ Save results: when a creature saves against a spell, or (since 0.14.0) an impuls
 
 ## Traps
 - PF2e writes "the spell's" as `&#39;` in descriptions: normalise before matching words.
+- A reader that finds nothing looks the same as a text with nothing to say. After a change to the readers, run every real text and also list those that name an outcome ("fails its save", "critical failure") and came out empty: 758 texts sat there unseen until one was cast live (0.14.4).
 
 ## Open items
 - A spell whose results belong to a save in its text and not to its own basic save (Ymeri's Mark): a save of that other kind gets the GM's "not the ... save" line; its results give no conditions, so nothing is lost (0.14.4).
