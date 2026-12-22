@@ -299,6 +299,10 @@ async function card(actor, token, e, data = {}) {
     items: data.items ?? [],
     made: data.made ?? [],
     facts: data.facts ?? null,
+    /* 0.14.3: the damage-taken card that made it (PF2e's own undo of that card takes back this one and no other), and for "back up" the
+       state before it, for when the healing itself is undone */
+    from: data.facts?.from ?? data.from ?? null,
+    before: data.before ?? null,
     undone: false,
   };
   const m = await ChatMessage.implementation.create({
@@ -407,20 +411,21 @@ export async function knockedOutInstead(message) {
     actor = doc?.actor ?? doc;
   if (!actor) return false;
   await hushed(actor, () => actor.setFlag(ID, MARK, true));
-  await knockout(actor, { ...(d.facts ?? {}), dropped: d.facts?.dropped !== false });
+  /* 0.14.3: the GM's word that it lives: a blow that would have killed outright (massive damage, a death effect) only knocks it out */
+  await knockout(actor, { ...(d.facts ?? {}), instant: null, dropped: d.facts?.dropped !== false });
   return true;
 }
 
 /** Waking (Player Core, Unconscious): damage that leaves it above 0 HP, or healing, wakes a creature that is asleep or knocked out with HP
     left. A card with the GM's Undo. */
-async function wake(actor, { healed = false } = {}) {
+async function wake(actor, { healed = false, from = null } = {}) {
   if (!canWake(actor)) return null;
   const token = tokenOf(actor),
     combatant = combatantOf(actor, token),
     snap = snapshot(actor, combatant);
   return hushed(actor, async () => {
     await setUnconscious(actor, false);
-    return card(actor, token, { kind: "woke", healed }, { snap, combatant });
+    return card(actor, token, { kind: "woke", healed }, { snap, combatant, from });
   });
 }
 
@@ -441,7 +446,7 @@ export async function hurt(actor, facts = {}) {
 }
 
 /** Back up at 1 HP or more: dying and unconscious end, and losing dying gives wounded. */
-export async function healedUp(actor) {
+export async function healedUp(actor, { from = null } = {}) {
   if (!actor || hpOf(actor) <= 0) return null; /* hit again to 0 meanwhile: the next job knocks it out */
   const dying = valueOf(actor, "dying"),
     unc = actor.getCondition?.("unconscious");
@@ -452,6 +457,7 @@ export async function healedUp(actor) {
   /* dead is dead (Player Core: healing doesn't bring back the dead): HP raised on a dead character is the GM's to settle (seen live in 0.8.0) */
   if (snap.dead || dying >= maxOf(actor)) return null;
   /* review 20: its Undo takes back only the wounded it gave (dying stays off at positive HP) */
+  const before = { ...snap };
   snap.dying = 0;
   snap.unconscious = false;
   return hushed(actor, async () => {
@@ -465,7 +471,7 @@ export async function healedUp(actor) {
       actor,
       token,
       { kind: "healed", hp: hpOf(actor), from: dying, wounded: w.wounded, woundedFrom: w.woundedFrom, spared: w.spared },
-      { snap, made: w.made, combatant }
+      { snap, before, from, made: w.made, combatant }
     );
   });
 }
@@ -476,6 +482,7 @@ export async function dyingLost(actor) {
   const token = tokenOf(actor),
     combatant = combatantOf(actor, token),
     snap = snapshot(actor, combatant);
+  if (hpOf(actor) <= 0) snap.unconscious = true; /* 0.14.3: dying took its unconscious with it: the Undo takes back the wounded, never leaves it awake at 0 HP */
   return hushed(actor, async () => {
     const w = await woundOnLosing(actor);
     if (hpOf(actor) <= 0) await setUnconscious(actor, true);
@@ -519,7 +526,7 @@ export async function recovery(message) {
   await message.update({ [`flags.${ID}.recoveryDone`]: true });
   const last = actor.flags?.[ID]?.lastRecovery;
   if (ctx.isReroll && last && !last.replaced && Date.now() - (last.at ?? 0) < REROLL_WITHIN) {
-    await restore(actor, last.snap);
+    await restore(actor, last.snap, { keepHp: true }); /* 0.14.3: a recovery check changes no HP */
     const old = game.messages.get(last.result);
     if (old) await old.update({ [`flags.${ID}.dyingCard.undone`]: true, [`flags.${ID}.dyingCard.rerolled`]: true }).catch(() => {});
     for (const id of last.made ?? []) if (actor.items.get(id)) await actor.deleteEmbeddedDocuments("Item", [id]).catch(() => {});
@@ -660,11 +667,11 @@ export async function damageTaken(message, hpAt = null) {
     /* 0.9.0: healing wakes a creature asleep or knocked out with HP left */
     if (was != null && was > 0 && now > was && canWake(actor)) {
       await message.update({ [`flags.${ID}.dyingApplied`]: "woke" });
-      return wake(actor, { healed: true });
+      return wake(actor, { healed: true, from: message.id });
     }
     if (was == null || was > 0 || now <= 0 || workbenchDoes("autoRemoveDyingAtGreaterThanZeroHP")) return null;
     await message.update({ [`flags.${ID}.dyingApplied`]: "healed" });
-    return healedUp(actor);
+    return healedUp(actor, { from: message.id });
   }
   const flat = foundry.utils.flattenObject(game.i18n.translations?.PF2E?.Actor?.ApplyDamage ?? {});
   const kind = damageWords(message.content, {
@@ -678,7 +685,7 @@ export async function damageTaken(message, hpAt = null) {
   if (now > 0 || hpOf(actor) > 0) {
     if (now > 0 && canWake(actor)) {
       await message.update({ [`flags.${ID}.dyingApplied`]: "woke" });
-      return wake(actor);
+      return wake(actor, { from: message.id });
     }
     return null;
   }
@@ -687,6 +694,7 @@ export async function damageTaken(message, hpAt = null) {
     ...hitFacts(ctx.options),
     instant: kind === "instant" ? "PF2e's instant death" : null,
     origin: message.flags?.pf2e?.origin?.actor ?? null,
+    from: message.id,
   };
   if (!facts.crit && ownCritFail(message))
     facts.crit = true; /* 0.13.2 (u-8): a basic save's critical failure applied from Toolbelt's row */
@@ -721,8 +729,89 @@ async function hpChanged(actor, was) {
   return null;
 }
 
-/** The GM's Undo: everything the card changed put back. Undoing Orc Ferocity knocks the character out as the rules would have. */
-export async function undoDying(message, { keepHp = false } = {}) {
+/** Doomed gained or raised (0.14.3): a character whose dying is now at its limit (4 less doomed), or whose limit is 0, dies. */
+export async function doomedNow(actor) {
+  if (!actor || !usesDying(actor)) return null;
+  const token = tokenOf(actor),
+    combatant = combatantOf(actor, token),
+    snap = snapshot(actor, combatant),
+    max = maxOf(actor);
+  if (snap.dead || snap.defeated || (max > 0 && snap.dying < max)) return null;
+  return hushed(actor, async () => {
+    await die(actor, combatant);
+    return card(actor, token, { kind: "doomed", dying: snap.dying, doomed: valueOf(actor, "doomed"), max }, { snap, combatant });
+  });
+}
+
+/** PF2e's own undo of a damage or healing card (0.14.3): what that card made this module do is taken back, and nothing another blow did.
+    message: the damage-taken card; null when only the HP change was seen (another module's undo): then the creature's latest card, when
+    the HP agrees with it. The HP stays as PF2e set it. */
+export async function damageUndone(actor, message = null) {
+  if (!actor || !on()) return null;
+  const cards = () =>
+    game.messages.contents.filter(x => x.flags?.[ID]?.dyingCard?.actor === actor.uuid && !x.flags[ID].dyingCard.undone);
+  const DOWN = ["knockout", "enemy", "ferocity"];
+  let mine = message ? cards().findLast(x => x.flags[ID].dyingCard.from === message.id) : null;
+  if (!mine) {
+    const applied = message?.flags?.[ID]?.dyingApplied;
+    /* a card made before 0.14.3 says no source: the kind the damage card was acted on as */
+    if (message)
+      mine = cards().findLast(x => {
+        const c = x.flags[ID].dyingCard;
+        return !!c.snap && c.from === undefined && !!applied && (c.kind === applied || (c.kind === "ferocity" && applied === "knockout"));
+      });
+    else {
+      /* an undo that names no card: only a drop the creature is still down from, and nothing since */
+      const last = cards().findLast(x => x.flags[ID].dyingCard.snap),
+        s = snapshot(actor);
+      if (["knockout", "enemy"].includes(last?.flags[ID].dyingCard.kind) && (s.dying || s.unconscious || s.dead || s.defeated)) mine = last;
+    }
+  }
+  const d = mine?.flags[ID].dyingCard;
+  /* PF2e doesn't wait for its HP change before it marks the card: give it a moment to arrive */
+  const back = () => (d?.kind === "healed" ? hpOf(actor) <= 0 : DOWN.includes(d?.kind) ? hpOf(actor) > 0 : true);
+  for (let i = 0; i < 20 && !back(); i++) await new Promise(res => setTimeout(res, 50));
+  if (!d) {
+    /* a heal undone after later damage: without it the creature is at 0 HP, so it drops as if hit */
+    if (!message?.flags?.pf2e?.appliedDamage?.isHealing || hpOf(actor) > 0) return null;
+    /* the GM already took back what the healing's own card did: down again as it was before the healing, not knocked out anew */
+    const was = game.messages.contents.findLast(x => {
+      const c = x.flags?.[ID]?.dyingCard;
+      return c?.actor === actor.uuid && c.from === message.id && c.undone && c.before;
+    });
+    if (!was) return hpChanged(actor, 1);
+    await restore(actor, was.flags[ID].dyingCard.before, { keepHp: true });
+    return true;
+  }
+  if (!back()) return null; /* still up from other healing, or still down from another blow: nothing to take back */
+  /* a drop that never happened takes what followed it along (its recovery checks, damage while dying), the newest first */
+  if (DOWN.includes(d.kind))
+    for (let i = 0; i < 12; i++) {
+      const newer = cards().findLast(x => x.flags[ID].dyingCard.snap && (x.timestamp ?? 0) > (mine.timestamp ?? 0) && x.id !== mine.id);
+      /* with it above 0 HP a later drop and the healing between never happened either; Ferocity's own change is the GM's */
+      if (!newer || newer.flags[ID].dyingCard.kind === "ferocity") break;
+      if (!(await undoDying(newer, { keepHp: true }))) break;
+    }
+  const newest = cards().findLast(x => x.flags[ID].dyingCard.snap);
+  if (DOWN.includes(d.kind) && newest && newest.id !== mine.id && (newest.timestamp ?? 0) > (mine.timestamp ?? 0)) return healedUp(actor); /* never left dying above 0 HP */
+  const done = await undoDying(mine, { keepHp: true, whole: true });
+  if (done && d.kind === "ferocity") {
+    /* Ferocity's own 1 HP, and its temporary HP, go too: PF2e added back what the blow took on top of them */
+    const temp = Number(actor.system?.attributes?.hp?.temp) || 0,
+      gave = Math.max(0, (Number(d.words?.temp) || 0) - (d.snap?.temp ?? 0));
+    await hushed(actor, () =>
+      actor.update({
+        "system.attributes.hp.value": Math.max(1, hpOf(actor) - 1),
+        ...(gave ? { "system.attributes.hp.temp": Math.max(0, temp - gave) } : {}),
+      })
+    );
+  }
+  return done;
+}
+
+/** The GM's Undo: everything the card changed put back. Undoing Orc Ferocity knocks the character out as the rules would have.
+    whole (0.14.3): the healing itself was undone, so "back up" puts dying and unconscious back too. */
+export async function undoDying(message, { keepHp = false, whole = false } = {}) {
   /* code review CM-2 (0.13.5): the one Undo, in the active GM's queue (askUndo; PF2e's own damage undo and helps call it from the queue) */
   return undoOnce(message, "dyingCard", async d => {
     /* review 10: only the creature's latest change can be undone, so an old card never puts back a state that has moved on */
@@ -737,7 +826,8 @@ export async function undoDying(message, { keepHp = false } = {}) {
       actor = doc?.actor ?? doc;
     if (!actor) return false;
     if (d.items?.length) await hushed(actor, () => putHeldBack(actor, d.items));
-    if (d.snap) await restore(actor, d.snap, { keepHp: keepHp || d.kind === "woke" }); /* waking changed no HP: later damage stays */
+    /* 0.14.3: only Orc Ferocity changes HP itself; every other card keeps the HP there now (healing or damage since then stays) */
+    if (d.snap) await restore(actor, (whole && d.before) || d.snap, { keepHp: keepHp || d.kind !== "ferocity" });
     for (const id of d.made ?? [])
       if (actor.items.get(id)) await hushed(actor, () => actor.deleteEmbeddedDocuments("Item", [id])).catch(() => {});
     if (actor.flags?.[ID]?.lastRecovery?.result === message.id)
@@ -794,6 +884,8 @@ export function renderDying(message, html) {
 const askInstead = message => askActiveGM(message, "dyingInstead");
 
 /* ---------- hooks ---------- */
+/* when PF2e last marked a damage card of each creature as undone */
+const reverted = new Map();
 export function dyingHooks() {
   /* every page: the HP before an update, for the active GM's page to compare (update options reach every page) */
   Hooks.on("preUpdateActor", (actor, changes, options) => {
@@ -803,14 +895,12 @@ export function dyingHooks() {
     if (!isActiveGM() || !on() || isQuiet(actor, userId) || !foundry.utils.hasProperty(changes, "system.attributes.hp.value")) return;
     if ("finePowder" in options) return; /* PF2e's applyDamage: its damage-taken card says more (critical, nonlethal) */
     if (options.damageUndo) {
-      /* review 2: PF2e's own undo of a damage card: what that damage made this module do is taken back too (HP as PF2e set it) */
-      const last = game.messages.contents.findLast(
-        x =>
-          x.flags?.[ID]?.dyingCard?.actor === actor.uuid &&
-          !x.flags[ID].dyingCard.undone &&
-          ["knockout", "hurt", "ferocity"].includes(x.flags[ID].dyingCard.kind)
-      );
-      if (last) later(() => undoDying(last, { keepHp: true }));
+      /* review 2: PF2e's own undo of a damage card: what that damage made this module do is taken back too (HP as PF2e set it). 0.14.3:
+         which card it was comes with the card's own update (below); this is only for an undo that marks no card */
+      const at = Date.now();
+      setTimeout(() => {
+        if ((reverted.get(actor.uuid) ?? 0) < at - 1000 && isActiveGM()) later(() => damageUndone(actor));
+      }, 3000);
       return;
     }
     const was = options[ID]?.hpWas;
@@ -827,6 +917,21 @@ export function dyingHooks() {
     if (isRecoveryCard(message.flags) && !message.flags?.[ID]?.handled && !workbenchDoes("handleDyingRecoveryRollAllow"))
       later(() => recovery(message));
   });
+
+  /* 0.14.3: PF2e marks the damage card it undid */
+  Hooks.on("updateChatMessage", (message, changes) => {
+    if (!isActiveGM() || !on() || !foundry.utils.getProperty(changes, "flags.pf2e.appliedDamage.isReverted")) return;
+    const actor = docSync(message.flags?.pf2e?.appliedDamage?.uuid ?? "") ?? message.actor;
+    if (!actor) return;
+    reverted.set(actor.uuid, Date.now());
+    later(() => damageUndone(actor, message));
+  });
+  /* 0.14.3: doomed gained or raised while dying */
+  for (const h of ["createItem", "updateItem"])
+    Hooks.on(h, (item, ...rest) => {
+      if (!isActiveGM() || !on() || item.type !== "condition" || item.slug !== "doomed" || isQuiet(item.parent, rest.at(-1))) return;
+      later(() => doomedNow(item.parent));
+    });
 
   Hooks.on("deleteItem", (item, options, userId) => {
     if (!isActiveGM() || !on() || item.type !== "condition" || item.slug !== "dying") return;

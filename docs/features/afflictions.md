@@ -25,6 +25,10 @@ Poisons and diseases run by themselves: a failed save against one puts it on as 
 - **The setting** `afflictions` (on by default) switches it all off.
 
 - **A hit that struck a mirror image exposes nobody** (0.13.7, found by Encounter Builder 0.64.0's review): before a poisonous Strike's exposure is queued, the hook waits (up to 6 seconds, only while the target still has Mirror Image) for the card's Mirror Image answer (`mirrorSettled`), outside the job queue (inside it, it held up the image's own job and went out after the wait ran out: seen live), and `onStrikeHit` stops when an image took the hit; a critical hit that struck an image counts as a hit on the creature, so it still exposes.
+- **A dead creature saves against nothing** (0.14.3): its affliction waits, and the stage it is in starts again from now if it lives again. A character is dead only when marked dead or defeated (PF2e's `isDead` is true for a moment before dying arrives), so a stage whose own damage drops a character keeps its clock.
+- **The maximum duration ends it** (0.14.3): a jump of the clock rolls the saves that came first, then ends the affliction; a save nobody rolls within 10 minutes no longer keeps it going for ever.
+- **Stages read as printed** (0.14.3): "as stage N, except", "increase the X condition by 1", "one of the following (at random)" (rolled when the text says at random, else the GM picks once on the newest card), a stage's length at its start or amid its words, months and years. What has no time, and what can't be read, is said on the GM's card.
+- **A roll that failed or an Undo asks again** (0.14.3): in a fight, a save that could not be rolled is tried again at the next turn end, and the Undo of a save asks again at once.
 
 ## How it works
 - `parseAffliction(html, { traits })` (pure): `damageWords` turns `@Damage[...]` into words, `plainText` the rest; `stageConditions`, `stageDamage`, `parseDuration`. `initialStage`, `exposeAgain`, `stageAfterSave`, `nextDue` are the rules; `afflictWords` the cards.
@@ -51,6 +55,8 @@ Restoration (restoration feature, 0.12.1) lessens a poison through `lowerStage` 
 - (af-10) {unit} The pure logic: reading the texts (PF2e 8.7.0's Arsenic, Giant Centipede Venom, Putrid Plague), the stage rules (virulent too), the words and the clock.
 - (af-12) {live} 0.13.7: a poisonous Strike at a creature with Mirror Image that hits an image posts no exposure card; one that hits the creature does.
 - (af-11) {live} A Runner monster's poisonous Strike hits a creature: its stamped attack card, handed over ("poison"), asks for the first save (rolled for a monster, a Save button for a player's creature); with no hand-over nothing happens.
+- (af-13) {live} 0.14.3: a creature with a poison is killed: no stage save is rolled and no stage climbs as its turns end; living again, the stage's time starts over.
+- (af-14) {unit} 0.14.3: dead and dropped creatures, the maximum duration, failed rolls, "one of these", "as stage N": the whole-feature checks in a stand-in world (`tools/test/features.mjs`, run by the unit tests).
 
 ## Traps
 - PF2e 8.7.0's affliction item can't be made in a release build (its constructor throws): don't plan on it.
@@ -58,3 +64,4 @@ Restoration (restoration feature, 0.12.1) lessens a poison through `lowerStage` 
 - A hero point's reroll is a new card with a new id: match it to what it rerolls by its source, not the card.
 
 ## Open items
+- A stage printed with no length in brackets has no next save (the card says the GM times it); Tremortoxin's stage 3 text is broken in PF2e's own data.

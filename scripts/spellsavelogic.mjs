@@ -363,17 +363,15 @@ export function stackOf(sentence) {
     { spell: true } for the spell's own duration, or null (no phrase). */
 export function durationOf(words) {
   const t = String(words ?? "").toLowerCase();
-  if (/until the start of your next turn/.test(t)) return { value: 1, unit: "rounds", expiry: "turn-start", whose: "caster" };
-  if (/until the end of your next turn/.test(t)) return { value: 1, unit: "rounds", expiry: "turn-end", whose: "caster" };
-  if (/until the start of (its|their|the target's|the creature's) next turn/.test(t))
-    return { value: 1, unit: "rounds", expiry: "turn-start", whose: "self" };
-  if (/until the end of (its|their|the target's|the creature's) next turn/.test(t))
-    return { value: 1, unit: "rounds", expiry: "turn-end", whose: "self" };
-  if (/for an unlimited duration|permanently/.test(t)) return { unit: "unlimited" };
-  if (/for the (spell's )?duration|for the duration of the spell|for as long as the spell lasts/.test(t)) return { spell: true };
-  const m = /for (\d+|one|two|three|four|five|six|ten|a|an) (round|minute|hour|day)s?\b/.exec(t);
-  if (m) return { value: num(m[1]), unit: `${m[2]}s`, expiry: "turn-start", whose: "caster" };
-  return null;
+  const m =
+    /until the (start|end) of (your|its|their|the target's|the creature's) next turn|(for an unlimited duration|permanently)|(for the (?:spell's )?duration|for as long as the spell lasts)|for (\d+|one|two|three|four|five|six|ten|a|an) (round|minute|hour|day)s?\b/.exec(
+      t
+    ); /* 0.14.3: the first phrase in the words, whichever kind it is ("enfeebled 3 for 1 minute and enfeebled 2 permanently") */
+  if (!m) return null;
+  if (m[1]) return { value: 1, unit: "rounds", expiry: `turn-${m[1]}`, whose: m[2] === "your" ? "caster" : "self" };
+  if (m[3]) return { unit: "unlimited" };
+  if (m[4]) return { spell: true };
+  return { value: num(m[5]), unit: `${m[6]}s`, expiry: "turn-start", whose: "caster" };
 }
 
 /** A spell's own duration text ("1 minute", "10 minutes", "1 round") as a duration, or null (sustained, varies, none). */
@@ -596,6 +594,9 @@ export function readResult(words, { base = null, spellDur = null, crit = false }
         .slice(0, es.at)
         .matchAll(/\b(?:for (?:\d+|one|two|three|four|five|six|ten|a|an) (?:round|minute|hour|day)s?|until the (?:start|end) of [^,.;]*? next turn)/gi))
         if (found.some(f => f.index > d.index + d[0].length && f.index < es.at)) durAt = d.index;
+    /* 0.14.3: a time said first ("Until the end of its next turn, the target is stupefied 2 and fascinated") is every condition's that
+       has none of its own after it */
+    const lead = /^(?:until|for) [^,]*,/i.exec(s)?.[0] ?? null;
     found.forEach((f, i) => {
       const slug = f[1].toLowerCase().replace(/ /g, "-"),
         value = f[2] ? Number(f[2]) : null;
@@ -607,13 +608,15 @@ export function readResult(words, { base = null, spellDur = null, crit = false }
          1 round"); none: no timer (prone, drained and the like end by their own rules) */
       const after = s.slice(f.index + f[0].length),
         next = found[i + 1] ? found[i + 1].index - (f.index + f[0].length) : after.length;
-      const dur = durationOf(after.slice(0, next)) ?? durationOf(after);
+      /* 0.14.3: prone never takes the time of the condition named after it ("knocked prone and clumsy 2 for 1 round") */
+      const own = durationOf(after.slice(0, next));
+      const dur = own ?? (slug === "prone" ? null : (durationOf(after) ?? (lead ? durationOf(lead) : null)));
       const was = out.conds.find(x => x.slug === slug); /* "As failure, but Enfeebled 2": the failure's duration */
       if (dur?.spell && !spellDur) {
         out.gm = true;
         return;
       }
-      const escape = es && f.index < es.at && f.index > durAt && !OWN_END.has(slug) ? { dc: es.dc } : null;
+      const escape = es && f.index < es.at && f.index > durAt && slug !== "prone" && !OWN_END.has(slug) ? { dc: es.dc } : null;
       const walk = walkStart && slug === "slowed" ? { ...walkStart } : was?.walk ? { ...was.walk } : null;
       const stack = stackIn && (stackIn.slug ? stackIn.slug === slug : i === found.length - 1) ? { by: stackIn.by, max: stackIn.max, any: true } : null;
       /* no phrase: the failure's (an "As failure, but"), else the spell's own duration (Befuddle: 1 round); a walking value has no
@@ -648,7 +651,9 @@ export function readResult(words, { base = null, spellDur = null, crit = false }
       };
       if (!open) delete c.open;
       const k = out.conds.findIndex(x => x.slug === slug);
-      if (k >= 0) out.conds[k] = c;
+      /* 0.14.3: twice in one sentence, each with its own time: both are given ("enfeebled 3 for 1 minute and enfeebled 2 permanently") */
+      if (k >= 0 && dur && was?.duration && found.slice(0, i).some(x => x[1].toLowerCase().replace(/ /g, "-") === slug)) out.conds.push(c);
+      else if (k >= 0) out.conds[k] = c;
       else out.conds.push(c);
     });
     if (walkStart) walking = "slowed";
@@ -941,6 +946,7 @@ export function spellSaveWords(rows, { undone = false, gm = true, head = null } 
         `${r.name}: ${label(r)}${when(r.duration)}${r.escape ? `${r.duration ? " or" : ""} until it Escapes` : ""}${r.walk ? ", a save at the end of each of its turns raises or lowers it" : r.how ? ", a new save at the end of each of its turns" : ""}.`
       );
     else if (r.state === "effect") out.push(`${r.name}: ${r.label}.`); /* 0.14.1 (part 2) */
+    else if (r.state === "kept") out.push(`${r.name} doesn't become ${r.cond.replace(/-/g, " ")}: its own ability keeps it off.`); /* 0.14.3 */
     else if (gm && r.state === "already") out.push(`${r.name} already has ${label(r)}.`);
     else if (r.state === "immune" && r.why === "temporary")
       out.push(`${r.name} is still temporarily immune to ${r.source ?? "it"}: nothing goes on.`); /* 0.14.0 (C4, cm-15: everyone sees) */

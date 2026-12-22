@@ -24,7 +24,7 @@ import { ownedElsewhere } from "./buffs.mjs";
 import { readOnGain, readWouldGain, readTurnAura, readUse, lowerWords, readInstead } from "./lowerlogic.mjs";
 import { putTimed } from "./timers.mjs";
 import { readHolds, sentences } from "./sourcelogic.mjs";
-import { lowerCondition, turnEndTime, restoreLowered, addHolds, dropHolds, runningOf, recordRunning, copiesOf } from "./sources.mjs";
+import { lowerCondition, turnEndTime, restoreLowered, addHolds, dropHolds, runningOf, recordRunning, copiesOf, gainPlain } from "./sources.mjs";
 import { counteracts } from "./counteract.mjs";
 import { MAGIC } from "./commonlogic.mjs";
 
@@ -276,22 +276,25 @@ async function swapInstead(actor, item, rule) {
   const to = rule.value ?? null;
   let said = `${rule.to}${to ? ` ${to}` : ""}`;
   if (time) {
-    const eff = await putTimed(tokenOf(actor) ?? actor, { slug: rule.to, value: to ?? 1, duration: time, source: rule.name });
+    const g = c.giver.system ?? {},
+      by = g.context?.origin?.actor ? docSync(g.context.origin.actor) : null;
+    /* 0.14.3: the same clock goes on (its start, and whose turn it ends on) */
+    const eff = await putTimed(tokenOf(actor) ?? actor, {
+      slug: rule.to,
+      value: to ?? 1,
+      duration: g.start ? { value: g.duration.value, unit: g.duration.unit, expiry: g.duration.expiry } : time,
+      source: rule.name,
+      ...(g.start ? { start: { ...g.start } } : {}),
+      ...(by ? { origin: { actor: by, token: g.context.origin.token ? docSync(g.context.origin.token) : null } } : {}),
+    });
     if (eff) made.push({ actor: actor.uuid, item: eff.id });
     said += ` for ${time.value} ${time.value === 1 ? time.unit.replace(/s$/, "") : time.unit}`;
   } else {
-    const had = actor.getCondition?.(rule.to) ?? null,
-      before = had ? Number(had.value ?? 1) || 1 : 0;
-    if (had && (!to || before >= to)) said += " (it had that already)";
-    else if (had) {
-      await game.pf2e.ConditionManager.updateConditionValue(had.id, actor, to);
-      made.push({ actor: actor.uuid, raised: had.id, from: before, to });
-    } else {
-      const m = await actor.increaseCondition(rule.to, to ? { value: to } : {});
-      const id = m?.id ?? actor.getCondition?.(rule.to)?.id ?? null;
-      if (id) made.push({ actor: actor.uuid, item: id, to });
-    }
-    if (!(had && (!to || before >= to))) said += " (with no end time: yours to end)"; /* review 15 */
+    const got = await gainPlain(actor, rule.to, to); /* 0.14.3: a copy that ends by itself is no reason to skip this one */
+    if (got.state === "already") said += " (it had that already)";
+    else if (got.state === "raised") made.push({ actor: actor.uuid, raised: got.id, from: got.from, to: got.to });
+    else if (got.state === "made") made.push({ actor: actor.uuid, item: got.id, to: got.to });
+    if (got.state !== "already") said += " (with no end time: yours to end)"; /* review 15 */
   }
   const lowered = [];
   for (const l of rule.lower ?? []) {
@@ -387,6 +390,8 @@ async function reach(message, row, user) {
   if (row.who === "self") return { list: [{ actor: user, token: tok }] };
   if (row.who === "target") {
     const t = (await Promise.all((message.flags?.[ID]?.targets ?? []).map(u => fromUuid(u).catch(() => null)))).filter(x => x?.actor);
+    /* a foe still targeted from the last Strike isn't who the salts are for */
+    if (row.orSelf && !t.some(x => x.actor === user || !enemyOf(x.actor, user))) return { list: [{ actor: user, token: tok }] }; /* 0.14.3: "used on yourself or a creature within your reach" */
     return t.length === 1
       ? { list: [{ actor: t[0].actor, token: t[0] }] }
       : { gm: t.length ? "more than one creature targeted" : "no creature targeted" };
@@ -475,7 +480,7 @@ export async function handleUse(message, kind = useCardKind(message)) {
     magic,
     rows: rows.map(({ changes, ...x }) => x),
     changes: rows.filter(r => r.changes?.length).map(r => ({ actor: r.actor, changes: r.changes })),
-    picks: picks.map(p => ({ who: p.row.who, feet: p.row.feet, options: p.options })),
+    picks: picks.map(p => ({ who: p.row.who, ...(p.row.orSelf ? { orSelf: true } : {}), feet: p.row.feet, options: p.options })),
     gm: read.gm,
     undone: false,
   };
@@ -495,7 +500,7 @@ export async function pickLowering(message, p, key) {
   if (!o) return null;
   const rows = await applyRow(
     message,
-    { who: pick.who, feet: pick.feet, slugs: [o.slug] },
+    { who: pick.who, orSelf: pick.orSelf, feet: pick.feet, slugs: [o.slug] },
     user,
     rec.magic,
     [o.slug],
@@ -676,25 +681,17 @@ export async function handleAreaFoes(message) {
     }
     const m = { actor: a.uuid, holds: [] };
     for (const g of give) {
-      const had = a.getCondition?.(g.slug),
-        before = had ? Number(had.value ?? 1) : 0;
-      if (had && (!g.value || before >= g.value))
-        rows.push({ name, slug: g.slug, from: before, to: before, already: true, hidden: !!t.hidden });
-      else if (had) {
-        await had.update({ "system.value.value": g.value });
-        const to = Number(a.items.get(had.id)?.value ?? g.value); /* review A6: what it really is now (Bravery may have lowered it) */
-        if (to > before) {
-          Object.assign(m, { raised: had.id, from: before, to });
-          rows.push({ name, slug: g.slug, from: before, to, gained: true, hidden: !!t.hidden });
-        } else rows.push({ name, slug: g.slug, from: before, to: before, already: true, hidden: !!t.hidden });
-      } else {
-        await a.increaseCondition(g.slug, g.value ? { value: g.value } : {});
-        const c = a.getCondition?.(g.slug);
-        if (c) {
-          Object.assign(m, { item: c.id, to: Number(c.value ?? 1) });
-          rows.push({ name, slug: g.slug, from: 0, to: Number(c.value ?? 1), gained: true, hidden: !!t.hidden });
-        } else rows.push({ name, slug: g.slug, from: 0, to: 0, kept: true, hidden: !!t.hidden });
-      }
+      const got = await gainPlain(a, g.slug, g.value); /* review A6: what it really is now (Bravery may have lowered it) */
+      if (got.state === "raised") Object.assign(m, { raised: got.id, from: got.from, to: got.to });
+      else if (got.state === "made") Object.assign(m, { item: got.id, to: got.to });
+      rows.push({
+        name,
+        slug: g.slug,
+        from: got.from,
+        to: got.to,
+        ...(got.state === "already" ? { already: true } : got.state === "kept" ? { kept: true } : { gained: true }),
+        hidden: !!t.hidden,
+      });
     }
     const res = await addHolds(a, holds, {
       name: spell.name,

@@ -21,6 +21,9 @@ The Timers list (every timed effect and affliction on the party and the scene's 
 - **Names by PF2e's name rule** (0.13.4, code review CM-1): a timed effect's origin name and the tool's combatant list hide a name from players only when `nameHidden` says so (PF2e's "tokens determine NPC name visibility" rule on and the token's name hidden), as every other card does. Before, every NPC's name was treated as hidden while that rule was off.
 - **New-save rules kept on the timed flag** (0.14.1): `putTimed` and `timedEffectData` take `rules` ({ how, dcDrop, escape }), kept on the timed flag, so a timed condition from a save keeps its Escape DC, its degree's new-save rule and a dropping DC (dcs.md).
 - **Toolbelt put back** (0.13.6, code review CMS-6): which users' Toolbelt Condition Manager this module switched off is kept in the world setting `toolbeltWas`; switching "Switch off PF2e Toolbelt's Condition Manager" off puts each of them back on (only while Toolbelt is on; users switched off by 0.13.5 or before aren't known).
+- **A length in rounds ends when the rules say** (0.14.3; Player Core, Durations: it goes down at the start of its owner's turns): PF2e counts an effect from the initiative of whoever's turn it is, so a condition put on during someone else's turn ran a round too long. The rounds given to PF2e are now worked out from whose turn it is and who it is counted on, for "until the end of its next turn" and "until the start of your next turn" as well.
+- **A stunned with its Value left empty** in the tool is stunned with no value: it takes every action until its time is up (turns). The tool's hint says so.
+- **An effect that takes over another's time keeps its start** (0.14.3): the swap for another condition (lowering) doesn't begin the time again.
 
 ## How it works
 - **Which creatures the list shows** (0.13.5, code review CM-10, kept on purpose): the Timers list is a window the GM reads, so it shows the party, the viewed scene's creatures and the encounter's combatants, not every scene's (shared.mjs's `actorsAround` is for sweeps that act).
@@ -44,6 +47,8 @@ The Timers list (every timed effect and affliction on the party and the scene's 
 - (tm-9) {unit} The pure logic: durations, time left in words, the tool's effect data, which effects are timers, their order and words.
 - (tm-10) {live} The tool as GM shows the three hold fields, as Test Player none; a hold given there shows on the Timers list and goes with the effect.
 - (tm-11) {live} {player} With PF2e's name visibility rule off, a condition timed to end on an NPC's turn keeps the NPC's name on the effect.
+- (tm-12) {live} 0.14.3: put on during another creature's turn, "1 round, turn end" ends at the end of the bearer's own next turn, and "1 round, turn start" counted on a caster ends at the start of the caster's next turn.
+- (tm-13) {unit} 0.14.3: every order of turn, bearer and origin: the whole-feature checks in a stand-in world (`tools/test/features.mjs`, run by the unit tests).
 
 ## Traps
 - A recreated effect gets a new start from PF2e: an Undo that makes the tool's effect again puts its old `system.start` back (test build 3 restarted 10 minutes).

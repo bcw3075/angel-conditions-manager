@@ -5,6 +5,7 @@
    on the active GM's page. (PF2e 8.7.0's own affliction item throws in a release build.) */
 import { ID, restoreCopies, handedOver } from "./effect.mjs";
 import { mirrorSettled } from "./mirror.mjs";
+import { usesDying } from "./dying.mjs";
 import {
   button as cardButton,
   actorsAround,
@@ -15,6 +16,8 @@ import {
   esc,
   isActiveGM,
   later,
+  askActiveGM,
+  onAsk,
   tokenOf,
   undoFor,
   undoOnce,
@@ -29,6 +32,8 @@ import {
   nextDue,
   secondsOf,
   stageWords,
+  pickOneOf,
+  conditionWords,
 } from "./afflictlogic.mjs";
 import { REROLL_WITHIN, cap } from "./commonlogic.mjs";
 
@@ -97,7 +102,7 @@ async function postCard(actor, effect, kind, r, extra = {}) {
     flags: {
       [ID]: {
         handled: true,
-        afflictCard: { kind, actor: actor.uuid, effect: effect?.id ?? null, words, at: Date.now(), undone: false, ...extra },
+        afflictCard: { kind, actor: actor.uuid, effect: effect?.id ?? null, words, at: Date.now(), undone: false, stageSeq: r.aff?.seq ?? null, ...extra },
       },
     },
   });
@@ -113,7 +118,7 @@ async function stageConditions(actor, effect, aff) {
   const s = aff.stages.find(x => x.n === aff.stage);
   if (!s) return [];
   const make = [];
-  for (const c of s.conditions) {
+  for (const c of [...s.conditions, ...(s.picked ?? [])]) {
     const cond = game.pf2e.ConditionManager.getCondition(c.slug);
     if (!cond) continue;
     cond.updateSource({ "flags.pf2e.grantedBy.id": effect.id, [`flags.${ID}.afflicted`]: effect.id });
@@ -183,8 +188,9 @@ async function revertDamage(actor, undo) {
 /** Write the affliction on its effect whole (a merge would keep keys of an older stage). */
 const writeAff = (effect, aff) => effect.update({ name: effectName(aff), [`flags.${ID}.affliction`]: Forced(aff) });
 
-/** Move an affliction to a stage at a time: its length (dice rolled), the next save, the conditions, and its damage when asked. */
-async function enterStage(actor, effect, aff, stage, { at = now(), damage = true, passes = 0 } = {}) {
+/** Move an affliction to a stage at a time: its length (dice rolled), which of its "one of these" conditions go on (0.14.3: at random, or
+    the GM's answer; keepPick: as they were), the next save, the conditions, and its damage when asked. */
+async function enterStage(actor, effect, aff, stage, { at = now(), damage = true, passes = 0, keepPick = false } = {}) {
   aff = foundry.utils.deepClone(aff);
   aff.stage = stage;
   aff.passes = passes;
@@ -195,6 +201,7 @@ async function enterStage(actor, effect, aff, stage, { at = now(), damage = true
   if (s) {
     delete s.rolled;
     if (s.duration && !Number.isFinite(Number(s.duration.value))) s.rolled = await rolled(s.duration);
+    if (s.oneOf && !(keepPick && s.picked)) s.picked = pickOneOf(s.oneOf, { choice: aff.choice ?? [] });
   }
   if (aff.stagesFrom == null) {
     aff.stagesFrom = at;
@@ -217,6 +224,7 @@ export async function lowerStage(actor, effect, by, mark = "restored") {
     to = Math.max(1, aff.stage - by);
   const done = await enterStage(actor, effect, aff, to, { damage: false });
   await writeAff(effect, { ...done.aff, [mark]: true });
+  await carryPick(actor, effect);
   return { was, to };
 }
 
@@ -224,8 +232,9 @@ export async function lowerStage(actor, effect, by, mark = "restored") {
 export async function restoreStage(actor, effect, was) {
   if (!actor || !effect || !was?.stage) return;
   /* review: the stage starts again from now (as lowerStage did), so an old next-save time in the past doesn't fire at once */
-  const done = await enterStage(actor, effect, was, was.stage, { damage: false });
+  const done = await enterStage(actor, effect, was, was.stage, { damage: false, keepPick: true });
   await writeAff(effect, { ...done.aff, restored: !!was.restored, cleansed: !!was.cleansed });
+  await carryPick(actor, effect);
 }
 
 /** The exposures already acted on, by the save's key (a reload reading a card's rows again changes nothing), with the card that
@@ -316,6 +325,7 @@ export async function afflict(actor, item, { degree = 1, dc = null, stat = null,
     onsetSeconds: secondsOf(onset),
     max,
     maxSeconds: secondsOf(max),
+    unread: parsed.unread,
     stage: 0,
     onsetStage: first,
     startedAt: now(),
@@ -410,23 +420,53 @@ async function saveDue(actor, effect) {
     });
   const live = actor.items.get(effect.id),
     now2 = afflictionOf(live);
-  if (done && now2?.seq === aff.seq) await writeAff(live, { ...now2, asked: aff.seq });
+  if (now2?.seq !== aff.seq) return;
+  const due = now2.due?.seq === aff.seq ? now2.due : { seq: aff.seq, at: now() }; /* when it was first asked */
+  if (done || due !== now2.due) await writeAff(live, { ...now2, due, ...(done ? { asked: aff.seq } : {}) });
 }
+
+/** A dead creature saves against nothing (0.14.3): its affliction waits, and its stage starts again from now if it comes back to life.
+    Answers true while it waits. */
+async function heldByDeath(actor, effect) {
+  const aff = afflictionOf(effect),
+    /* PF2e calls any creature at 0 HP dead until it has dying or unconscious, and those come a moment after the damage (its own stage's
+       too): one that goes dying is dead only when marked so */
+    dead = usesDying(actor) ? !!actor.hasCondition?.("dead") || !!actor.statuses?.has?.("dead") || !!actor.combatant?.isDefeated : !!actor.isDead;
+  if (!aff || dead === !!aff.waiting) return dead;
+  if (dead) {
+    await writeAff(effect, { ...aff, waiting: true });
+    return true;
+  }
+  const back = { ...aff, waiting: false, asked: null, seq: (aff.seq ?? 0) + 1, stageAt: now() };
+  back.nextAt = nextDue(back, now());
+  back.turns = turnsFor(actor, back.stage ? stageLen(back) : back.onset);
+  await writeAff(effect, back);
+  await carryPick(actor, effect);
+  return false;
+}
+
+/** How long past its maximum duration an affliction waits for a save that was asked and not made, in seconds of the world's clock. */
+const ANSWER_WITHIN = 600;
 
 /** What is due on one affliction now (the clock, an encounter's end): its maximum duration, the onset's end, a stage's save. */
 async function checkOne(actor, effect) {
-  for (let guard = 0; guard < 30; guard++) {
-    const live = actor.items.get(effect?.id),
-      aff = afflictionOf(live);
-    if (!aff) return;
-    const t = now();
-    if (aff.endsAt != null && t >= aff.endsAt) {
+  for (let guard = 0; guard < 100; guard++) {
+    const live = actor.items.get(effect?.id);
+    if (!afflictionOf(live) || (await heldByDeath(actor, live))) return;
+    const aff = afflictionOf(live);
+    const t = now(),
+      inFight = fighting(actor),
+      byTurns = inFight && (aff.turns?.left ?? 0) > 0, /* rounds count on its own turns; 0 left: its save is due (0.14.3: asked again after an Undo or a roll that failed) */
+      due = !byTurns && aff.nextAt != null && t >= aff.nextAt;
+    /* 0.14.3: a jump of the clock past the maximum duration: the saves that came before its end are rolled first. One still not made when
+       the clock has gone on for ANSWER_WITHIN since it was asked is not waited for */
+    const tooLate = aff.due?.seq === aff.seq && t >= aff.due.at + ANSWER_WITHIN;
+    if (aff.endsAt != null && t >= aff.endsAt && (!due || aff.nextAt >= aff.endsAt || (inFight && aff.asked === aff.seq) || tooLate)) {
       await endAffliction(actor, live);
       await postCard(actor, null, "max", { source: aff.source, aff });
       return;
     }
-    if (aff.turns && fighting(actor)) return; /* rounds count on its own turns */
-    if (aff.nextAt == null || t < aff.nextAt) return;
+    if (!due) return;
     if (!aff.stage) {
       const { aff: a2, hurt } = await enterStage(actor, live, aff, aff.onsetStage ?? 1, { at: aff.nextAt, damage: true });
       await postCard(actor, live, "onset", { source: a2.source, to: a2.stage, aff: a2, hurt }, { hurt });
@@ -454,8 +494,9 @@ async function onTurn(combatant, when) {
   const actor = combatant?.actor;
   if (!actor) return;
   for (const e of afflictionsOf(actor)) {
-    const aff = afflictionOf(e);
-    if (!aff.turns) continue;
+    if (await heldByDeath(actor, e)) continue;
+    const aff = afflictionOf(actor.items.get(e.id));
+    if (!aff?.turns) continue;
     if (when === "start") {
       if (!aff.turns.armed) await writeAff(e, { ...aff, turns: { ...aff.turns, armed: true } });
       continue;
@@ -549,7 +590,42 @@ async function restore(actor, card, { bump = true } = {}) {
     ]);
   if (!effect) return false;
   await stageConditions(actor, effect, afflictionOf(effect));
+  await carryPick(actor, effect, card);
   return true;
+}
+
+/** The GM says which of a stage's "one of these" conditions it is (0.14.3: "either clumsy 1, enfeebled 1 or stupefied 1"): kept for the
+    affliction's later stages, and put on once enough are said. */
+async function pickCondition(message, { slug } = {}) {
+  const c = message?.flags?.[ID]?.afflictCard,
+    actor = docSync(c?.actor)?.actor ?? docSync(c?.actor),
+    effect = actor?.items?.get(c?.effect),
+    aff = foundry.utils.deepClone(afflictionOf(effect)),
+    s = pendingPick(c, aff);
+  if (!s?.oneOf.of.some(x => x.slug === slug)) return null;
+  aff.choice = [...new Set([...(aff.choice ?? []), slug])];
+  s.picked = pickOneOf(s.oneOf, { choice: aff.choice });
+  await writeAff(effect, aff);
+  if (s.picked) await stageConditions(actor, effect, aff);
+  return s.picked;
+}
+onAsk("afflictPick", (message, data) => pickCondition(message, data));
+/** The stage a card can still ask the GM about: the affliction is at the stage this card put it at, and nothing is picked. */
+const pendingPick = (c, aff) => {
+  const s = aff?.stages?.find(x => x.n === aff.stage);
+  return s?.oneOf && !s.picked && c?.stageSeq === aff.seq ? s : null;
+};
+
+/** The stage moved on with no card of its own (an Undo, Restoration, back from the dead) and one of its conditions is still to be said:
+    the affliction's newest card asks (0.14.3). but: the card being undone. */
+async function carryPick(actor, effect, but = null) {
+  const aff = afflictionOf(actor.items.get(effect.id));
+  if (!pendingPick({ stageSeq: aff?.seq }, aff)) return;
+  const card = game.messages.contents.findLast(m => {
+    const c = m.flags?.[ID]?.afflictCard;
+    return c?.effect === effect.id && c.actor === actor.uuid && c.kind !== "due" && !c.undone && m.id !== but?.id;
+  });
+  if (card && card.flags[ID].afflictCard.stageSeq !== aff.seq) await card.update({ [`flags.${ID}.afflictCard.stageSeq`]: aff.seq });
 }
 
 /** The GM's Undo on an affliction card (afflicted, exposed again, a save's result, cured by a reroll). */
@@ -735,6 +811,14 @@ export function renderAfflict(message, html) {
     box.append(button("Save", `${cap(aff.stat)} save against ${aff.source}`, () => rollStageSave(actor, effect)));
   if (c.kind === "exposed" && !c.used && actor && mine)
     box.append(button("Save", `${cap(c.stat)} save`, () => rollExposure(actor, message)));
+  if (game.user.isGM && !c.undone && ["start", "onset", "again", "save"].includes(c.kind)) {
+    const s = pendingPick(c, aff);
+    if (s) {
+      line(`Which ${s.oneOf.n > 1 ? `${s.oneOf.n} of these` : "one of these"}?`);
+      for (const o of s.oneOf.of.filter(x => !(aff.choice ?? []).includes(x.slug)))
+        box.append(button(conditionWords([o]), "Put this one on, in the later stages too", () => askActiveGM(message, "afflictPick", { slug: o.slug })));
+    }
+  }
   if (game.user.isGM && !c.undone && ["start", "again", "save"].includes(c.kind))
     box.append(button("Undo", null, () => askUndo(message, "afflictCard")));
   if (box.childNodes.length) content.append(box);

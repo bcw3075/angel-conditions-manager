@@ -17,6 +17,7 @@ Abilities that fire when their creature takes damage: a monster's passive abilit
 - **The Encounter Runner** (cm-1, cm-7): the Runner (Encounter Builder 0.50.0) runs no passive ability, so nothing doubles. Damage it applies (its monsters' Strikes and areas, the away characters it plays) sets abilities off like any other, including on cards it stamped `handled`, since the damage-taken card is PF2e's own and this is bookkeeping, as dying is.
 - **Chains** (Angel's call): a splash's damage can set off another creature's ability (two festrogs side by side, if it dealt their type), at most two deep, and never the same ability from its own damage.
 - **Only the saver's own roll** (0.13.4, code review CMS-3): a damage ability's save card counts only when a GM or an owner of the creature that saved made it (a card's speaker is only data), as counteract checks are.
+- **Rounds are counted on the attacker's turns** (0.14.3): "for 1 round" from a creature's own ability set off by a blow counts on whoever dealt it (the damage's origin, else the creature whose turn it is); "until the end of its next turn" is its own. A condition with no time goes on beside a timed one, and the card says the value that arrived.
 
 ## How it works
 - `wrapApplyDamage` (ready, every page): PF2e's `applyDamage` is wrapped (libWrapper when on, else a plain wrap) to note what the blow deals now, `dealtOf`: the types of the instances taken now (persistent damage only starting is not taken yet; its end-of-turn roll is), each type's amount, a critical (the `outcome`, the roll's degree, or `check:outcome:critical-success`), the item's traits, a Strike. `stampDealt` (preCreateChatMessage, the same page) writes it on PF2e's damage-taken card as the module flag `dealt`. With no stamp (a page without this module), `dealtFromOptions` reads the card's roll options.
@@ -36,6 +37,7 @@ Abilities that fire when their creature takes damage: a monster's passive abilit
 - (da-7) {live} With the setting off nothing fires.
 - (da-8) {unit} The reading of the compendium's own texts (the fixture, 18 abilities), `setsOff`, the basic shares and the card's words.
 - (da-9) {live} The reader over every creature of the main bestiaries in PF2 Test (Monster Core 1 and 2, Bestiary 1 to 3, Rage of Elements, NPC Core): no error, and each ability it reads is one with a damage trigger on itself.
+- (da-10) {unit} 0.14.3: whose turns an own ability's round counts on: the whole-feature checks in a stand-in world (`tools/test/features.mjs`, run by the unit tests).
 
 ## Traps
 - `tokenOf` read `getActiveTokens(false, true)[0].document`, which is undefined (the call already answers documents): a linked creature (a PC, a linked NPC) had no token, so its splash had no center and its name came from the actor. Fixed in 0.13.0's review; not re-run live (u-15).

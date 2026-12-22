@@ -19,6 +19,7 @@ import {
 } from "./afterlogic.mjs";
 import { REROLL_WITHIN } from "./commonlogic.mjs";
 import { ageOf } from "./clock.mjs";
+import { gainPlain } from "./sources.mjs";
 
 const sourceOf = e => e?._stats?.compendiumSource ?? e?.flags?.core?.sourceId ?? e?.sourceId ?? null;
 /* feats and class features (PF2e keeps both as items of type feat) */
@@ -310,18 +311,13 @@ async function demoralize(message, rows, { actor: who, token: whoTok, degree, pa
     const imm = frightenedImmunity((target.attributes?.immunities ?? []).map(x => x.type));
     if (want && imm) out.immune = imm;
     else if (want) {
-      const cur = Number(target.getCondition?.("frightened")?.value ?? 0) || 0;
-      if (want > cur) {
-        /* PF2e 8.7.0 adds `value` to a condition already there, and makes a new one at `value` (read in increaseCondition) */
-        await target
-          .increaseCondition("frightened", { value: cur > 0 ? want - cur : want, max: want })
-          .catch(e => console.warn(`${ID} | frightened`, e));
-        const now = Number(target.getCondition?.("frightened")?.value ?? 0) || 0;
-        if (now > cur) {
-          out.frightened = now;
-          out.fromFrightened = cur;
-        }
-      } else out.frightenedKept = cur;
+      /* 0.14.3: a frightened with an end of its own (a timed copy) is no reason to skip this one */
+      const got = await gainPlain(target, "frightened", want).catch(e => (console.warn(`${ID} | frightened`, e), null));
+      if (got?.state === "made" || got?.state === "raised") {
+        out.frightened = got.to;
+        out.fromFrightened = got.from;
+        out.frightId = got.id;
+      } else if (got?.state === "already") out.frightenedKept = got.to;
     }
   }
   rows.push(out);
@@ -500,14 +496,14 @@ async function undoRows(rows) {
       await restoreCopies(actor, r.removed).catch(e => console.warn(`${ID} | undo`, e));
     if (r.state === "wounded" && r.woundedFrom) await putWoundedBack(actor, r.woundedFrom).catch(e => console.warn(`${ID} | undo`, e));
     if (r.frightened) {
-      const cond = actor.getCondition?.("frightened"),
+      const cond = r.frightId ? actor.items.get(r.frightId) : actor.getCondition?.("frightened"),
         now = Number(cond?.value ?? 0) || 0;
       if (now === r.frightened) {
         if (r.fromFrightened > 0)
           await game.pf2e.ConditionManager.updateConditionValue(cond.id, actor, r.fromFrightened).catch(e =>
             console.warn(`${ID} | undo`, e)
           );
-        else await actor.decreaseCondition("frightened", { forceRemove: true }).catch(e => console.warn(`${ID} | undo`, e));
+        else await actor.decreaseCondition(cond, { forceRemove: true }).catch(e => console.warn(`${ID} | undo`, e));
       }
     }
   }

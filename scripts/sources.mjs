@@ -322,6 +322,31 @@ export function copiesOf(actor, slug) {
     });
 }
 
+/** Put a plain condition (one with no end of its own) on a creature at a value (0.14.3). A copy that an effect, a timed condition or an
+    affliction gives ends with it, so it never counts as having it already: the plain copy goes on beside it. source: more data for a
+    new one ({ flags }). Answers { state: "made" | "raised" | "already" | "kept", id, from, to }: from and to are the plain copy's own
+    values, to what it really arrived at (Bravery lowers it on the way in); kept: refused altogether. */
+export async function gainPlain(actor, slug, value = null, { source = null } = {}) {
+  const had =
+      copiesOf(actor, slug)
+        .filter(c => c.kind === "base")
+        .sort((a, b) => (Number(b.value) || 0) - (Number(a.value) || 0))[0]?.item ?? null,
+    from = had ? Number(had.value ?? 1) || 1 : 0;
+  if (had && (!value || from >= value)) return { state: "already", id: had.id, from, to: from };
+  if (had) {
+    await game.pf2e.ConditionManager.updateConditionValue(had.id, actor, value);
+    const to = Number(actor.items.get(had.id)?.value ?? from) || from;
+    return { state: to > from ? "raised" : "already", id: had.id, from, to };
+  }
+  const cond = game.pf2e.ConditionManager.getCondition(slug);
+  if (!cond) return { state: "kept", id: null, from: 0, to: 0 };
+  if (value && cond.system?.value?.isValued) cond.updateSource({ "system.value.value": Number(value) });
+  if (source) cond.updateSource(source);
+  const [made] = await actor.createEmbeddedDocuments("Item", [cond.toObject()]);
+  const now = made ? actor.items.get(made.id) : null;
+  return now ? { state: "made", id: now.id, from: 0, to: Number(now.value ?? 1) || 1 } : { state: "kept", id: null, from: 0, to: 0 };
+}
+
 /** Lower a condition by `by` (Infinity: end it) on every copy, through its holds. opts: magic (opens an "except by magic" lock),
     turnEnd (the condition's own decline: a "steady" hold stops it), floor (a floor from outside: an aura at turn end), ignore (the
     holds a feature itself is ending), only: the ids of the copies to touch (ending one source's copy, not the others'). Answers { slug, from, to, rows: [{ id, from, to }], blocked, why, changes } where changes is

@@ -16,7 +16,7 @@ import {
   isPersistentHealing,
 } from "./turnlogic.mjs";
 import { takingOver, workbenchDoes } from "./takeover.mjs";
-import { lowerCondition, turnEndTime } from "./sources.mjs";
+import { copiesOf, lowerCondition, restoreLowered, turnEndTime } from "./sources.mjs";
 import { auraAtTurnEnd } from "./lowering.mjs";
 
 /** The creature and the minions that act on its turn (they have no combatant of their own: PF2e makes none for the minion trait): a
@@ -88,15 +88,26 @@ export async function reduceStunned(combatant) {
     const c = actor.getCondition?.("stunned");
     if (!c) continue;
     if (stunReduced(actor.getFlag(ID, "stunReduction"), combat.id, combat.round)) continue; /* already done this round */
-    const plan = stunPlan({ stunned: c.value, quickened: !!actor.hasCondition?.("quickened"), minion: !!actor.traits?.has?.("minion") });
+    /* 0.14.3: a stunned said with a duration and no value takes every action and is left to its time; a valued one beside it still goes down */
+    const copies = copiesOf(actor, "stunned"),
+      valued = copies.filter(x => !x.giver?.flags?.[ID]?.timed?.whole),
+      whole = valued.length < copies.length;
+    const plan = stunPlan({
+      stunned: c.value,
+      quickened: !!actor.hasCondition?.("quickened"),
+      minion: !!actor.traits?.has?.("minion"),
+      whole,
+    });
     if (!plan) continue;
     /* review 3: the count first, so whoever reads the lowered stunned value (the Runner) already sees what it took */
     const flag = stunFlag(combat.id, combat.round, plan.lose),
       upd = { [`flags.${ID}.stunReduction`]: flag };
     if (game.modules.get(WORKBENCH)?.active) upd[`flags.${WORKBENCH}.stunReduction`] = flag;
     await actor.update(upd);
-    if (plan.left <= 0) await actor.decreaseCondition("stunned", { forceRemove: true });
-    else await game.pf2e.ConditionManager.updateConditionValue(c.id, actor, plan.left);
+    /* 0.14.3: through the one lowering path, so a timed stunned (its effect holds the condition) really goes down and off */
+    const low = valued.length ? await lowerCondition(actor, "stunned", plan.lose, whole ? { only: valued.map(x => x.id) } : {}) : null,
+      changes = low?.changes ?? [];
+    if (!whole && low && low.to > plan.left) Object.assign(plan, { left: low.to, held: low.why || "something keeps it there" });
     const scene = combatant.token?.parent ?? game.scenes.current;
     const token = actor === combatant.actor ? combatant.token : (scene?.tokens?.find(x => x.actor === actor) ?? null);
     /* review 6: to the GM only when players can't see the creature or its name */
@@ -110,7 +121,10 @@ export async function reduceStunned(combatant) {
       content: `<p>${esc(stunWords(name, plan))}</p>`,
       whisper: hidden ? ChatMessage.implementation.getWhisperRecipients("GM").map(u => u.id) : [],
       flags: {
-        [ID]: { handled: true, stunCard: { actor: actor.uuid, lose: plan.lose, left: plan.left, combat: combat.id, round: combat.round } },
+        [ID]: {
+          handled: true,
+          stunCard: { actor: actor.uuid, lose: plan.lose, left: plan.left, combat: combat.id, round: combat.round, changes },
+        },
       },
     });
     done.push({ name, ...plan, card: card?.id ?? null });
@@ -124,9 +138,11 @@ export async function undoStun(message) {
     /* code review CM-2 (0.13.5): the one Undo ("undoing" first, so a second GM's click finds it under way) */
     const actor = await fromUuid(s.actor).catch(() => null);
     if (!actor) return false;
-    /* increaseCondition adds its value to a stunned still there (traps, PF2e 8.7.0): left + lose is the value before; with none left
+    /* 0.14.3: exactly what the turn lowered (its timed effect with it); a card from before has no changes.
+       increaseCondition adds its value to a stunned still there (traps, PF2e 8.7.0): left + lose is the value before; with none left
      it makes stunned at lose, which was the value before too */
-    await actor.increaseCondition("stunned", { value: s.lose });
+    if (s.changes) await restoreLowered(actor, s.changes);
+    else await actor.increaseCondition("stunned", { value: s.lose });
     await actor.unsetFlag(ID, "stunReduction");
     if (game.modules.get(WORKBENCH)?.active && actor.flags?.[WORKBENCH]?.stunReduction) await actor.unsetFlag(WORKBENCH, "stunReduction");
   });

@@ -102,7 +102,12 @@ export function formulaWords(f) {
 
 export function plainText(html) {
   let s = String(html ?? "");
-  s = s.replace(/\[\[[^\]]*\]\]\{([^}]*)\}/g, "$1").replace(/\[\[[^\]]*\]\]/g, "");
+  /* 0.14.3: "until they [[/act escape dc=42]]", "until it [[/act escape dc=20]]{Escapes}": its DC is said too */
+  s = s.replace(/\[\[\/act escape\b[^\]]*?\bdc=(\d+)[^\]]*\]\](?:\{(Escap(?:e[sd]?|ing))\}|(?!\{))(?!\s*(?:\(|<[^>]*>)*\s*(?:Escape )?DC\b)/gi, (m, dc, w) =>
+    Number(dc) > 0 ? `${w ?? "Escape"} (DC ${dc})` : (w ?? "Escape")
+  );
+  s = s.replace(/\[\[\/act ([a-z-]+)[^\]]*\]\](?!\{)/gi, (m, a) => a.split("-").map(cap).join(" ")); /* 0.14.3: "attempt to [[/act escape]]" */
+  s = s.replace(/\[\[[^\]]*\]\]\{([^}]*)\}/g, "$1").replace(/\[\[\/(?:gm|b|blind|public|self)?r(?:oll)?\s+([^\]#]*\dd\d[^\]#]*?)\s*(?:#[^\]]*)?\]\]/g, "$1").replace(/\[\[[^\]]*\]\]/g, ""); /* 0.14.3: a bare "[[/r 1d6]] minutes" keeps its dice: "1d6 minutes" */
   s = s.replace(/@Check\[([^\]]*)\](?:\{([^}]*)\})?/g, (m, inner, label) => {
     if (label) return label;
     const parts = inner.split("|"),

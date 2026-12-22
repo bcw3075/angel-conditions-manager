@@ -212,6 +212,10 @@ export function dyingWords(e) {
       return e.dead
         ? `${n} takes damage while dying and dies (dying ${e.from} → ${e.dying}).`
         : `${n} takes damage while dying: dying ${e.from} → ${e.dying}${e.crit ? " (a critical)" : ""}.`;
+    case "doomed":
+      return e.dying
+        ? `${n} dies: doomed ${e.doomed} brings the dying limit down to ${e.max}, and ${n} is dying ${e.dying}.`
+        : `${n} dies: doomed ${e.doomed} leaves no dying value to survive.`;
     case "recovery":
       if (e.dead) return `${n}'s recovery check: ${words(e.outcome)}. Dying ${e.from} → ${e.dying}: ${n} dies.`;
       if (e.stable) return `${n}'s recovery check: ${words(e.outcome)}. No longer dying, still unconscious at 0 HP.${w}${spare}`;

@@ -19,6 +19,9 @@ Counteract: a spell, feat, action or item that counteracts conditions finds each
 - **Dispel Magic** offers every spell effect on its target (a condition from a spell, or a buff like Haste) and ends the one it counteracts on that creature.
 - **Not built here** (each needs the item it rides on): alchemist additives (Invigorating Elixir, Merciful Elixir), Mental Balm's amp, Tender Ministrations' spellshape, reactions that counteract a spell being cast (Skeptic's Defense, Challenge Insight), Set Free's reroll, a ritual (Terminate Bloodline). A creature's own counteracting abilities used by the Encounter Runner stay the Runner's (cm-1).
 - **Setting** "Counteract conditions with spells, feats and items" (on by default).
+- **One choice for a whole spell** (0.14.3; Player Core, Counteracting: the effect ends, not one of its conditions): everything one spell or ability gave is one option that names it all ("Befuddle (clumsy 3, stupefied 3 and confused)"), all of it ends or is suppressed together, and the Undo gives it all back. Another spell's copy of the same condition is its own option. A card made before 0.14.3 still finds what it named.
+- **The Undo brings back only what is still off** (0.14.3): a condition that ran out after its suppression stays gone.
+- **More of the wording is read** (0.14.3): conditions as nouns ("counteract the paralysis"), "a fear effect"; rules about others' attempts and choices only the caster can say are left alone.
 
 ## How it works
 - **Which creatures it looks through** (0.13.5, code review CM-10): a suppression's return (at its caster's turn start, at the fight's end, and at load) searches shared.mjs's `actorsAround` (the world's creatures and every scene's tokens), not only the fight's scene.
@@ -35,6 +38,8 @@ Counteract: a spell, feat, action or item that counteracts conditions finds each
 - (ct-7) {live} Dispel Magic on a creature with a buff (Haste) and a spell's condition: both offered; the one counteracted ends.
 - (ct-8) {live} A Runner monster's cast of a counteracting spell changes nothing (cm-1).
 - (ct-9) {live} With the setting off nothing happens.
+- (ct-10) {live} 0.14.3: Clear Mind on a creature with Befuddle's critical failure: one option naming clumsy, stupefied and confused; chosen, all three end; the GM's Undo puts all three back.
+- (ct-11) {unit} 0.14.3: whole spells, another spell's copy, old cards, a late Undo, the words: the whole-feature checks in a stand-in world (`tools/test/features.mjs`, run by the unit tests).
 
 ## Traps
 - PF2e checks take `messageMode`, and a whisper in a roll's `toMessage` data is dropped: the item's own roll is posted with `ChatMessage.create({ rolls, whisper })` (foundry-traps).

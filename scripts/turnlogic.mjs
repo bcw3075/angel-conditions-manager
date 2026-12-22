@@ -55,13 +55,14 @@ export function frightenedDrop({ value, min = 0, locked = false, double = false 
 /** Stunned at the start of the creature's turn (Rules: each time you regain actions, reduce the number you regain by your stunned value,
     then reduce your stunned value by the number of actions you lost). Answers { lose, left } or null: a stunned with no value (one
     that lasts a duration) is left to its duration. The most it can take is what the creature regains (3, 4 quickened, 2 a minion),
-    as PF2e Workbench counts it, so the Encounter Runner reads the same number. */
-export function stunPlan({ stunned, quickened = false, minion = false } = {}) {
+    as PF2e Workbench counts it, so the Encounter Runner reads the same number. whole (0.14.3): "stunned for 1 round", with no value,
+    takes everything the creature regains and doesn't go down: only its time ends it. */
+export function stunPlan({ stunned, quickened = false, minion = false, whole = false } = {}) {
   const s = Number(stunned);
   if (!Number.isFinite(s) || s <= 0) return null;
   const regain = minion ? 2 : 3 + (quickened ? 1 : 0),
     lose = Math.min(s, regain);
-  return { lose, left: s - lose };
+  return whole ? { lose: regain, left: s, whole } : { lose, left: s - lose };
 }
 
 /** The flag a stun reduction leaves on the actor, the same shape PF2e Workbench wrote (the Encounter Runner reads it). */
@@ -71,8 +72,11 @@ export const stunReduced = (flag, combatId, round) =>
   flag && flag.combat === combatId && flag.round === round ? Number(flag.reducedBy) || 0 : 0;
 
 /** Words for the stunned card. */
-export function stunWords(name, { lose, left }) {
+export function stunWords(name, { lose, left, whole = false, held = null }) {
   const a = lose === 1 ? "1 action" : `${lose} actions`;
+  if (whole) return `${name} is stunned: loses all its actions this turn (stunned until its time is up).`;
+  /* 0.14.3: something keeps the value where it is (a curse's floor, an effect that won't let go): the card says so */
+  if (held) return `${name} is stunned: loses ${a} this turn (it stays stunned ${left}: ${held}).`;
   return left > 0
     ? `${name} is stunned: loses ${a} this turn (stunned ${left + lose} → ${left}).`
     : `${name} is stunned: loses ${a} this turn, and is no longer stunned.`;

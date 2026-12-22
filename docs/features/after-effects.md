@@ -33,6 +33,7 @@ What an action leaves behind, put on by itself: Treat Wounds and Battle Medicine
 - **The healer's own later check** (0.13.11, code review CM-22): a Medicine check isn't handed to another creature's Battle Medicine when that creature rolled its own Medicine check after its card, even one naming nobody.
 
 - **An NPC's Battle Medicine** (0.13.11, code review CM-23): an NPC keeps Battle Medicine as an action item, so the feat test reads action items too and its card may be an action's. **A hidden healer** (CM-24): players read "the healer" when the healer's token is hidden or its name is; the immunity effect's name stays "Battle Medicine by <healer>" (PF2e Workbench matches by it), so a player who opens the patient's effects can see it.
+- **Demoralize beside a timed frightened** (0.14.3): a frightened that ends by itself (a spell's 1 round) is no reason to skip Demoralize's own, which goes on beside it; the Undo takes off only that one.
 
 ## How it works
 - Cards (`afterKind`, pure): `medicine` is PF2e's own Treat Wounds check (a check with `action:treat-wounds` and the action's healing trait; the healing roll that follows copies that context but points back at the check, and Workbench's own check is a bare Medicine roll with no traits); `workbench` is Workbench's result card (`flags.treat_wounds_battle_medicine` `{ id: the patient's token id, healerId, dos }`, Battle Medicine when its flavor says so); `treat-poison`, `treat-disease`, `demoralize` by their roll options; `damage` a damage-taken card.
@@ -54,6 +55,7 @@ What an action leaves behind, put on by itself: Treat Wounds and Battle Medicine
 - (ae-9) {live} With the setting off, nothing; a Runner card (stamped `handled`) is left alone; a grabbed healer whose flat check fails leaves no immunity, and the GM's Void on that check puts it on.
 - (ae-10) {unit} The pure logic: which cards, Shield Block's words, durations, results, the card's words.
 - (ae-11) {live} {player} A hero point's reroll (Test Player's real right-click) of a Demoralize that failed, to a success: the target is frightened by the new result, immune once; of one that succeeded, to a failure: the frightened it raised goes.
+- (ae-12) {unit} 0.14.3: Demoralize's frightened through `gainPlain`: covered by sources' whole-feature checks (`tools/test/features.mjs`).
 
 ## Traps
 - PF2e's `treatWoundsMacroFlag` on its Treat Wounds check is written by an update after the card renders on the rolling page, so it isn't there when the GM's page sees the card made (test build 1: nothing happened).

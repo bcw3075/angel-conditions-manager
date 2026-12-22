@@ -23,6 +23,7 @@ import { feetBetween, spaceOf } from "./logic.mjs";
 import { damageWords } from "./dyinglogic.mjs";
 import { degreeOf } from "./afterlogic.mjs";
 import { putTimed } from "./timers.mjs";
+import { gainPlain } from "./sources.mjs";
 
 export const triggersOn = () => {
   try {
@@ -187,7 +188,7 @@ export async function onDamageTaken(message) {
   const out = [];
   for (const f of fire) {
     try {
-      out.push(await fireAbility(actor, f.item, f.reading, { from: message, dealt, depth, token }));
+      out.push(await fireAbility(actor, f.item, f.reading, { from: message, dealt, depth, token, origin }));
     } catch (e) {
       console.error(`${ID} | ${f.item.name}`, e);
     }
@@ -198,7 +199,7 @@ export async function onDamageTaken(message) {
 const tookWords = dealt => ((dealt?.types ?? []).length ? dealt.types.join(" and ") : "");
 
 /** Fire one ability: the card first (saves point at it), then the splash's saves and what goes on the creature itself. */
-export async function fireAbility(actor, item, reading, { from = null, dealt = null, depth = 0, token: tok = null } = {}) {
+export async function fireAbility(actor, item, reading, { from = null, dealt = null, depth = 0, token: tok = null, origin = null } = {}) {
   const token = tok ?? tokenOf(actor),
     scene = token?.parent ?? null,
     name = token?.name ?? actor.name,
@@ -305,10 +306,15 @@ export async function fireAbility(actor, item, reading, { from = null, dealt = n
       } else if (p.kind === "condition") {
         const word = `${p.slug}${p.value ? ` ${p.value}` : ""}`;
         if (p.duration) {
+          /* 0.14.3: "for N rounds" counts on the turns of whoever set it off (the damage's origin, else the creature whose turn it is), so
+             "slowed 1 for 1 round" from a blow is still there on its own next turn; "until the end of its next turn" is its own */
+          const by = p.duration.expiry === "turn-end" ? null : origin?.combatant ? origin : (game.combat?.combatant?.actor ?? null);
           const eff = await putTimed(actor, {
             slug: p.slug,
             value: p.value ?? 1,
             duration: p.duration,
+            origin: by && by.uuid !== actor.uuid ? by : null,
+            rules: p.value == null ? { whole: true } : null,
             hidden,
             source: item.name,
             label: item.name,
@@ -318,23 +324,19 @@ export async function fireAbility(actor, item, reading, { from = null, dealt = n
             done.push(`${name} is ${word} for ${p.duration.value} ${p.duration.unit.replace(/s$/, p.duration.value === 1 ? "" : "s")}.`);
           }
         } else {
-          const had = actor.getCondition?.(p.slug) ?? actor.itemTypes?.condition?.find(x => x.slug === p.slug) ?? null,
-            was = had ? (had.value ?? 1) : null;
-          if (had && (!p.value || (had.value ?? 0) >= p.value)) {
-            done.push(`${name} is already ${had.value ? `${p.slug} ${had.value}` : p.slug}.`);
+          /* 0.14.3: a copy that ends by itself is no reason to skip this one, and the value is the one that arrived */
+          const got = await gainPlain(actor, p.slug, p.value ?? null, { source: { [`flags.${ID}.trigger`]: card.id } });
+          if (got.state === "already") {
+            done.push(`${name} is already ${p.value ? `${p.slug} ${got.to}` : p.slug}.`);
             continue;
           }
-          if (had) await game.pf2e.ConditionManager.updateConditionValue(had.id, actor, p.value);
-          else {
-            const cond = game.pf2e.ConditionManager.getCondition(p.slug);
-            if (!cond) continue;
-            if (p.value && cond.system?.value?.isValued) cond.updateSource({ "system.value.value": p.value });
-            cond.updateSource({ [`flags.${ID}.trigger`]: card.id });
-            const [made] = await actor.createEmbeddedDocuments("Item", [cond.toObject()]);
-            if (made) undo.made.push(made.id);
+          if (got.state === "kept") {
+            done.push(`${name} doesn't become ${p.slug}: its own ability keeps it off.`);
+            continue;
           }
-          if (had) undo.conds.push({ id: had.id, slug: p.slug, was });
-          done.push(`${name} is ${word}.`);
+          if (got.state === "made") undo.made.push(got.id);
+          else undo.conds.push({ id: got.id, slug: p.slug, was: got.from });
+          done.push(`${name} is ${p.slug}${p.value ? ` ${got.to}` : ""}.`);
         }
       } else if (p.kind === "persistent") {
         const cond = game.pf2e.ConditionManager.getCondition("persistent-damage");

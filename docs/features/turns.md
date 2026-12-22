@@ -19,6 +19,8 @@ Turn start and end: stunned lowers the actions a creature regains, frightened go
 - **Frightened's turn-end drop goes through the source record** (0.13.0, cm-9): `lowerCondition` with `turnEnd`, so every copy drops (a timed copy included), a floor (Dirge of Doom, Aura of Despair, Workbench's minimum) or a steady hold stops it and the card says why, and a champion's Aura of Courage adds its extra decline (lowering's `auraAtTurnEnd`).
 - **Names by PF2e's name rule** (0.13.4, code review CM-1): the stunned card hide a name from players only when `nameHidden` says so (PF2e's "tokens determine NPC name visibility" rule on and the token's name hidden), as every other card does. Before, every NPC's name was treated as hidden while that rule was off.
 - **Dwarven Doughtiness and Calm and Centered** (0.13.6, code review CM-15): counted from a feat or an action (an NPC's copy) only, not from any other item with the same slug.
+- **A timed stunned really wears off** (0.14.3): stunned from the timed-condition tool or a save goes down through `lowerCondition` like every other lowering (PF2e refuses to delete a condition its effect holds), and the Undo gives back what the turn took.
+- **Stunned with a time and no value takes every action until its time is up** (0.14.3; Player Core, Stunned: a duration in place of a value, you lose all your actions for it): the turn start says so and lowers nothing; a stunned with a value beside it still goes down. When a hold keeps the value, the card says why.
 
 ## How it works
 - `pf2e.startTurn` (active GM): `reduceStunned` for the combatant and its minions: `stunPlan`, `updateConditionValue` or remove, `flags.<id>.stunReduction` `{ combat, round, reducedBy }` (and Workbench's while active), a card with `flags.<id>.stunCard` and an Undo (`undoStun`: `increaseCondition` by the amount lost, the flags cleared).
@@ -40,6 +42,9 @@ Turn start and end: stunned lowers the actions a creature regains, frightened go
 - (tn-9) {unit} The pure logic: frightened, stunned, the stun flag, card words, which cards are persistent damage or healing, the Workbench settings list.
 - (tn-10) {live} Frightened 2 with a floor of 1 from the timed-condition tool: the turn end stops at 1; with an enemy's Aura of Despair within 15 feet, too.
 - (tn-11) {live} {player} With PF2e's name visibility rule off, a stunned NPC's turn-start card goes to everyone (not whispered), naming it; with the rule on and its name hidden, to the GMs only.
+- (tn-12) {live} 0.14.3: stunned 4 for 2 rounds from the timed-condition tool: after a turn that loses 3 it is stunned 1, after the next it is gone with its effect.
+- (tn-13) {live} 0.14.3: stunned for 1 round with Value left empty: every action lost, the condition stays until its time is up.
+- (tn-14) {unit} 0.14.3: timed stunned with and without a value, and its Undo: the whole-feature checks in a stand-in world (`tools/test/features.mjs`, run by the unit tests).
 
 ## Traps
 - When the last turn of a round ends, `pf2e.endTurn` fires after the combat has moved on, so `combat.round` is already the next round; the round the turn belonged to is `combat.previous.round` (seen live, 0.7.0).

@@ -144,7 +144,8 @@ function targetsOf(message, span, spell) {
     const pickedIds = new Set(picked.map(t => t.id)),
       rows = message.flags?.[ID]?.spellDamage?.rows ?? {},
       byPlayer = !message.author?.isGM;
-    const hiddenIn = inside.filter(t => t.hidden && !pickedIds.has(t.id) && (byPlayer || rows[t.id]));
+    const settled = !!message.flags?.[ID]?.spellDamage?.area; /* the area was read before */
+    const hiddenIn = inside.filter(t => t.hidden && !pickedIds.has(t.id) && (rows[t.id] || (byPlayer && !settled)));
     return { tokens: [...picked, ...hiddenIn], from: "toolbelt", area };
   }
   if (tb.length) return { tokens: tb, from: "toolbelt" };
@@ -168,14 +169,37 @@ const rowOn = (m, token) => {
   return null;
 };
 
+/** What this cast's other damage cards already did to this creature (0.14.3: a sustained spell rolls its damage again each round):
+    { last: the index of the newest one before this card, or -1, world: its world time, used: the save cards they answered, orphan: a later one's save card is gone (its reroll took its place) }. */
+function othersOf(token, span) {
+  const out = { last: -1, orphan: false, world: null, used: new Set() };
+  for (let i = span.from; i < span.to; i++) {
+    const m = span.all[i],
+      rec = m.flags?.[ID]?.spellDamage;
+    if (i === span.at || !rec || rec.undone || m.flags?.pf2e?.origin?.uuid !== span.origin) continue;
+    const row = rec.rows?.[token.id];
+    if (row?.state !== "applied" && !(row?.state === "none" && row.degree != null)) continue;
+    if (row.saveCard) out.used.add(row.saveCard);
+    if (i < span.at) Object.assign(out, { last: i, world: rec.world ?? null });
+    else if (row.saveCard && !game.messages.has(row.saveCard)) out.orphan = true;
+  }
+  return out;
+}
+
 /** The target's save against this cast: Toolbelt's row on this damage card, else the newest in this cast's span (a Toolbelt row on the
-    cast card or another card of it, or PF2e's own save card for that creature). { degree, card, reroll } or null. */
-function saveOf(message, token, span) {
+    cast card or another card of it, or PF2e's own save card for that creature) that no other damage card of the cast answered and that
+    came after the last one (0.14.3). For a creature already answered here (old), only that same save, or the hero point reroll that
+    replaced it. { degree, card, reroll } or null. */
+function saveOf(message, token, span, others, old = null) {
   const here = rowOn(message, token);
   if (here) return here;
+  const answered = old?.saveCard && ["applied", "none"].includes(old.state);
+  if (answered && game.messages.has(old.saveCard)) return rowOn(game.messages.get(old.saveCard), token);
   for (let i = span.to - 1; i >= span.from; i--) {
     const m = span.all[i];
     if (m === message || m.flags?.pf2e?.origin?.uuid !== span.origin) continue;
+    if (others.used.has(m.id) || i < others.last) continue;
+    if (answered && (!m.flags?.pf2e?.context?.isReroll || others.orphan)) continue; /* the newest damage whose save was taken away is the one rerolled */
     const r = rowOn(m, token);
     if (r) return r;
     const ctx = m.flags?.pf2e?.context;
@@ -187,11 +211,11 @@ function saveOf(message, token, span) {
   return null;
 }
 
-/** The caster's attack roll at this target in this cast, the newest before the damage: its degree, -1 when a targeting flat check this
-    module rolled for it failed, or null. */
-function attackOf(message, token, span) {
+/** The caster's attack roll at this target in this cast, the newest before the damage (and after the last damage it took from this cast):
+    its degree, -1 when a targeting flat check this module rolled for it failed, or null. */
+function attackOf(message, token, span, others) {
   const ctx = message.flags?.pf2e?.context;
-  for (let i = span.at - 1; i >= span.from; i--) {
+  for (let i = span.at - 1; i >= Math.max(span.from, others.last); i--) {
     const m = span.all[i];
     const c = m.flags?.pf2e?.context;
     if (!/attack-roll$/.test(c?.type ?? "")) continue;
@@ -200,18 +224,8 @@ function attackOf(message, token, span) {
     return degreeOf(c.outcome);
   }
   /* the damage rolled from the attack card itself names its target and outcome */
-  if (ctx?.target?.token === token.uuid) return degreeOf(ctx.outcome);
+  if (ctx?.target?.token === token.uuid && others.last < 0) return degreeOf(ctx.outcome);
   return null;
-}
-
-/** Whether this creature already took this cast's damage from an earlier damage card of it (review 8: a second roll by mistake). */
-function takenBefore(token, span) {
-  for (let i = span.at - 1; i >= span.from; i--) {
-    const r = span.all[i].flags?.[ID]?.spellDamage;
-    if (!r || r.undone || span.all[i].flags?.pf2e?.origin?.uuid !== span.origin) continue;
-    if (r.rows?.[token.id]?.state === "applied") return true;
-  }
-  return false;
 }
 
 /** A hidden creature caught by an area gets no Toolbelt row (review 7: the row would show it to the players), so its basic save is
@@ -272,10 +286,13 @@ export async function handleSpellDamage(message) {
   if (spell?.type !== "spell") return null;
   const roll = message.rolls[0];
   const span = spanOf(message);
-  const { tokens, from, area } = targetsOf(message, span, spell);
+  const { tokens: found, from, area } = targetsOf(message, span, spell);
+  /* 0.14.3: who an area caught is settled once: a creature that walks in later isn't hit by an old roll read again */
+  const tokens = from === "area" && rec.area ? found.filter(t => rec.rows[t.id]) : found;
   if (!tokens.length) return null;
   const save = spell.system?.defense?.save ?? null;
   const attack = (spell.system?.traits?.value ?? []).includes("attack") || spell.system?.defense?.passive?.statistic === "ac";
+  const lasting = !!spell.system?.duration?.sustained || !!String(spell.system?.duration?.value ?? "").trim();
   const ctx = message.flags?.pf2e?.context ?? {};
   const rolledCrit = ctx.outcome === "criticalSuccess" || roll.options?.degreeOfSuccess === 3;
   const rollFacts = {
@@ -302,7 +319,8 @@ export async function handleSpellDamage(message) {
     const base = { name: t.name, token: t.id, actor: actor.uuid, hidden };
     const nature = meets(rollFacts, { undeadHealing: !!actor.attributes?.hp?.negativeHealing, mode: actor.modeOfBeing ?? null });
     const needsSave = nature === "harm" && !!save?.basic;
-    let saveRes = needsSave ? saveOf(message, t, span) : null;
+    const others = othersOf(t, span);
+    let saveRes = needsSave ? saveOf(message, t, span, others, old) : null;
     /* a hero point's reroll of the save after this module applied: the first application is taken back, then the new result applied
        (review 15: the same Toolbelt row rewritten, or PF2e's reroll card) */
     let redo = false;
@@ -319,13 +337,17 @@ export async function handleSpellDamage(message) {
       delete rows[t.id];
       redo = true;
     }
+    /* the reroll came out the same: its card is the one a later reroll replaces (0.14.3) */
+    if (old && !redo && saveRes?.reroll && saveRes.degree === old.degree && saveRes.card !== old.saveCard) await write(t.id, { ...old, saveCard: saveRes.card });
     const now = rows[t.id];
+    /* a second roll by mistake stays the GM's once its round is over: the next round's save belongs to the next round's damage (0.14.3) */
+    if (now?.again && rec.world != null && rec.world !== game.time.worldTime) continue;
     if (now && (now.state === "applied" || now.state === "none" || now.state === "hand")) continue;
     if (blocked.has(t.uuid)) {
       await write(t.id, { ...base, state: "none", why: "its flat check failed, no effect" });
       continue;
     }
-    const attackDegree = attack && nature === "harm" ? attackOf(message, t, span) : null;
+    const attackDegree = attack && nature === "harm" ? attackOf(message, t, span, others) : null;
     if (attackDegree === -1) {
       await write(t.id, { ...base, state: "none", why: "its flat check failed, no effect" });
       continue;
@@ -335,15 +357,20 @@ export async function handleSpellDamage(message) {
       await write(t.id, { ...base, state: "hand", why: "applied by hand" });
       continue;
     }
-    if (takenBefore(t, span)) {
-      if (now?.state !== "gm") await write(t.id, { ...base, state: "gm", why: "already took this cast's damage from an earlier roll: left to you" });
-      continue;
+    /* review 8: a second roll by mistake; 0.14.3: or the next round of a spell that lasts, or its next attack. It counts with a save or an
+       attack made since the last one; with neither, a spell that lasts counts again once time has passed */
+    if (others.last >= 0 && !(needsSave ? saveRes : attack && nature === "harm" ? attackDegree != null : false)) {
+      const later = lasting && (others.world !== game.time.worldTime || !game.combats?.some?.(c => c.started));
+      if (!later || (attack && nature === "harm") || (!needsSave && others.world === game.time.worldTime)) {
+        if (now?.state !== "gm") await write(t.id, { ...base, state: "gm", why: "already had this cast's damage from an earlier roll: left to you", again: true });
+        continue;
+      }
     }
     /* review 7: a hidden creature in an area has no Toolbelt row: its save is rolled here, for the GMs only, once */
     if (needsSave && !saveRes && hidden && area && !now?.rolled) {
       const rolled = await rollHiddenSave(t, spell, message).catch(e => (console.warn(`${ID} | hidden save`, e), false));
       if (rolled) {
-        saveRes = saveOf(message, t, spanOf(message));
+        saveRes = saveOf(message, t, spanOf(message), others, old);
         if (!saveRes) {
           await write(t.id, { ...base, state: "wait", why: "waiting on its save", rolled: true });
           continue;
@@ -388,7 +415,7 @@ export async function handleSpellDamage(message) {
     const have = message.flags[TB].targetHelper.targets ?? [];
     if (want.join() !== have.join()) tail[`flags.${TB}.targetHelper.targets`] = want;
   }
-  const next = { ...(message.flags?.[ID]?.spellDamage ?? {}), rows, from, area: area?.id ?? rec.area ?? null, at: rec.at ?? Date.now() };
+  const next = { ...(message.flags?.[ID]?.spellDamage ?? {}), rows, from, area: area?.id ?? rec.area ?? null, at: rec.at ?? Date.now(), world: rec.world ?? game.time.worldTime };
   if (JSON.stringify(next) === JSON.stringify(rec) && !Object.keys(tail).length) return rec;
   await message.update({ ...tail, [`flags.${ID}.spellDamage`]: new foundry.data.operators.ForcedReplacement(next) });
   return next;
@@ -424,7 +451,8 @@ undoFor("spellDamage", message => undoSpellDamage(message));
 
 /* ---------- what wakes a damage card again ---------- */
 
-/** Damage cards of this spell still waiting (a save rolled, an area placed): the newest few within the window. */
+/** Damage cards of this spell a save or an area can still change: waiting ones, and (0.14.3) those already applied by a save, which a hero
+    point's reroll of it changes. The newest few within the window. */
 function waitingFor(origin, { area = false } = {}) {
   const now = Date.now();
   return game.messages.contents
@@ -434,7 +462,7 @@ function waitingFor(origin, { area = false } = {}) {
       const rec = m.flags?.[ID]?.spellDamage;
       if (rec?.undone) return false;
       if (area) return !rec || !rec.area;
-      return Object.values(rec?.rows ?? {}).some(r => r.state === "wait");
+      return Object.values(rec?.rows ?? {}).some(r => r.state === "wait" || r.again || r.degree != null);
     });
 }
 

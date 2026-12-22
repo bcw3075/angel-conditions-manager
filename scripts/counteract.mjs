@@ -121,6 +121,7 @@ export function sourceOfCopy(actor, c) {
       level: t.spell ? null : (t.level ?? null),
       traits: t.traits ?? item?.system?.traits?.value ?? [],
       running: t.running ?? null,
+      from: t.item ?? null,
     };
   }
   if (c.kind === "granted") {
@@ -152,6 +153,7 @@ export function sourceOfCopy(actor, c) {
         rank: Number(g.system?.level?.value) || item.rank || null,
         dc: item.spellcasting?.statistic?.dc?.value ?? by?.attributes?.spellDC?.value ?? null,
         traits: item.system?.traits?.value ?? [],
+        from: origin.item,
       };
     return {
       key: g.id,
@@ -180,6 +182,7 @@ export function sourceOfCopy(actor, c) {
       level: spell ? null : (item?.level ?? by?.level ?? null),
       traits: item?.system?.traits?.value ?? [],
       guessed: spell && !rec.rank,
+      from: rec.origin ?? null,
     };
   }
   return { key: `base:${c.id}`, giver: null, kind: "unknown", name: null, dc: null, rank: null, level: null, spell: false, traits: [] };
@@ -203,10 +206,44 @@ function spellEffects(actor) {
       rank: Number(e.system?.level?.value) || item.rank || null,
       dc: item.spellcasting?.statistic?.dc?.value ?? by?.attributes?.spellDC?.value ?? null,
       traits: item.system?.traits?.value ?? [],
+      from: origin.item,
       slugs: [],
       copies: [],
-      value: null,
+      values: {},
     });
+  }
+  return out;
+}
+
+/** One entry for each spell or ability (0.14.3; "What is counteracted ends whole"): Befuddle's clumsy, stupefied and confused are three
+    effects here but one to the rules. The members keep their givers and copies, so ending it ends them all; its rank and DC are those of
+    the member with the highest known rank. */
+function bySource(groups) {
+  const out = [],
+    by = new Map();
+  for (const g of groups) {
+    const same = g.from && g.kind !== "affliction" ? by.get(g.from) : null,
+      other = !!(same?.running && g.running && same.running !== g.running), /* two casts of one spell are two */
+      had = other ? by.get(`${g.from}:${g.running}`) : same;
+    if (!had) {
+      const one = { ...g, givers: [g.giver].filter(Boolean) };
+      if (g.from && g.kind !== "affliction") {
+        one.key = `from:${g.from}${g.running ? `:${g.running}` : ""}`; /* each cast keeps its key when another one ends */
+        if (!same) by.set(g.from, one);
+        else by.set(`${g.from}:${g.running}`, one);
+      }
+      out.push(one);
+      continue;
+    }
+    had.givers.push(...[g.giver].filter(Boolean));
+    had.copies = [...had.copies, ...g.copies];
+    for (const s of g.slugs) {
+      if (!had.slugs.includes(s)) had.slugs = [...had.slugs, s];
+      had.values = { ...had.values, [s]: Math.max(had.values[s] ?? 0, g.values[s] ?? 0) || null };
+    }
+    had.traits = [...new Set([...(had.traits ?? []), ...(g.traits ?? [])])];
+    const sure = x => (x.dc != null && !x.guessed ? (theirRank(x) ?? -1) : -1);
+    if (sure(g) > sure(had)) Object.assign(had, { dc: g.dc, rank: g.rank, level: g.level, guessed: g.guessed, spell: g.spell });
   }
   return out;
 }
@@ -221,10 +258,10 @@ export function optionsOn(actor, read) {
       if (c.item.system?.references?.parent)
         continue; /* a condition another condition gives (unconscious' blinded): goes with its parent */
       const s = sourceOfCopy(actor, c);
-      const g = groups.get(s.key) ?? { ...s, slugs: [], copies: [], value: null };
+      const g = groups.get(s.key) ?? { ...s, slugs: [], copies: [], values: {} };
       if (!g.slugs.includes(slug)) g.slugs.push(slug);
       g.copies.push(c.id);
-      g.value = Math.max(g.value ?? 0, Number(c.value ?? 0) || 0) || null;
+      g.values[slug] = Math.max(g.values[slug] ?? 0, Number(c.value ?? 0) || 0) || null;
       groups.set(s.key, g);
     }
   }
@@ -244,12 +281,13 @@ export function optionsOn(actor, read) {
       afflictionTraits: a.traits ?? [],
       slugs: [],
       copies: [],
-      value: null,
+      values: {},
     });
   }
   if (read.any === "spell") for (const s of spellEffects(actor)) if (!groups.has(s.key)) groups.set(s.key, s);
   const out = [];
-  for (const g of groups.values()) {
+  /* lowering one condition's value (Treat Condition) keeps each by itself; ending counteracts the whole spell */
+  for (const g of read.mode === "reduce" ? groups.values() : bySource([...groups.values()])) {
     if (!reaches(read, g)) continue;
     /* only the slugs the reading names (a granting effect may give others too; ending the effect ends them all) */
     const named =
@@ -258,11 +296,17 @@ export function optionsOn(actor, read) {
         : g.slugs.filter(s => read.slugs.includes(s));
     const rank = theirRank(g),
       known = g.dc != null && rank != null && !g.guessed; /* review A2: a spell's base rank is only a guess at its cast rank: the GM's */
-    const what = named.length ? named.map(s => nameOf(s) + (g.value && named.length === 1 ? ` ${g.value}` : "")).join(" and ") : g.name;
+    /* 0.14.3: everything that ends with it is named ("Clumsy 3, Stupefied 3 and Confused") */
+    const said = (read.onlyCondition || read.mode === "reduce" ? named : g.slugs).map(s => nameOf(s) + (g.values[s] ? ` ${g.values[s]}` : ""));
+    const what = named.length ? (said.length > 1 ? `${said.slice(0, -1).join(", ")} and ${said.at(-1)}` : said[0]) : g.name;
     out.push({ ...g, named, rank, known, label: what, src: g.name ?? "no source kept" });
   }
   return out;
 }
+
+/** The option a card's key names: a card made before 0.14.3 kept the key of one giver or copy, which is now part of a whole spell. */
+const optionFor = (options, key) =>
+  options.find(o => o.key === key) ?? options.find(o => o.givers?.includes(key) || o.copies?.some(id => key === `base:${id}`));
 
 /* ---------- the card ---------- */
 
@@ -421,8 +465,11 @@ export async function resolveCounter(message, roll) {
     suppressed = [];
   const name = rec.targetName,
     pub = rec.publicName ?? rec.targetName;
+  const met = new Set();
   for (const key of rec.picked ?? []) {
-    const o = opts.find(x => x.key === key);
+    const o = optionFor(opts, key);
+    if (o && met.has(o)) continue;
+    met.add(o);
     if (!o) {
       rows.push({ state: "failed", name, label: rec.options.find(x => x.key === key)?.label ?? "it", gone: true });
       continue;
@@ -461,9 +508,11 @@ export async function resolveCounter(message, roll) {
 
 /** End an option's source: the effect that gives it (with everything it gives), else the plain copies through the source record. */
 async function endOption(actor, o, rec, changes) {
-  const giver = o.giver ? actor.items.get(o.giver) : null;
   /* review A1: only an effect is taken off whole; a feat, a worn item or an ability that grants a condition is never deleted */
-  if (giver?.type === "effect" && !rec.read.onlyCondition) {
+  const givers = (o.givers ?? [o.giver])
+    .map(id => (id ? actor.items.get(id) : null))
+    .filter(g => g?.type === "effect" && !rec.read.onlyCondition);
+  for (const giver of givers) {
     const kept = [giver.toObject()];
     if (o.kind === "affliction")
       for (const c of actor.items.filter(i => i.type === "condition" && i.flags?.[ID]?.afflicted === giver.id)) kept.push(c.toObject());
@@ -475,11 +524,13 @@ async function endOption(actor, o, rec, changes) {
     );
     await actor.deleteEmbeddedDocuments("Item", [giver.id], RAW);
     changes.push({ actor: actor.uuid, kind: "effects", kept, values });
-    return { state: "counteracted" };
   }
-  const out = [];
-  for (const slug of o.named) {
-    const low = await lowerCondition(actor, slug, Infinity, { magic: rec.magic, only: o.copies });
+  /* 0.14.3: what is left of it: plain copies (each of its conditions, when an effect of the same spell ended with it) */
+  const out = [],
+    rest = o.copies.filter(id => actor.items.has(id));
+  if (!rest.length && givers.length) return { state: "counteracted" };
+  for (const slug of rec.read.onlyCondition ? o.named : [...new Set([...o.named, ...o.slugs])]) {
+    const low = await lowerCondition(actor, slug, Infinity, { magic: rec.magic, only: rest });
     if (low.changes?.length) changes.push({ actor: actor.uuid, kind: "lowered", changes: low.changes });
     if (low.blocked && low.blocked !== "none") out.push(low);
   }
@@ -536,6 +587,7 @@ async function suppressOption(actor, o, rec, message, changes, suppressed) {
   if (r.state !== "counteracted") return r;
   const mine = changes.slice(before);
   const id = foundry.utils.randomID();
+  for (const c of mine) c.held = id; /* 0.14.3: the Undo puts these back only while they are still off */
   const list = [
     ...(actor.flags?.[ID]?.suppressed ?? []),
     { id, card: message.id, combat: combat.id, who: who.id, at: game.time.worldTime, changes: mine },
@@ -600,11 +652,18 @@ async function putBack(changes) {
 }
 
 async function undoChanges(rec) {
+  /* 0.14.3: a suppression whose turn has come is over: what it kept off went back then, and may have run out since */
+  const off = new Set(),
+    /* a card made before 0.14.3 didn't mark them: all it did was suppress */
+    unmarked = !!rec.suppressed?.length && !rec.changes?.some(c => c.held) && rec.rows?.every(r => r.state === "suppressed" || r.state === "failed");
   for (const s of rec.suppressed ?? []) {
-    const a = await fromUuid(s.actor).catch(() => null);
-    if (a) await a.update({ [`flags.${ID}.suppressed`]: (a.flags?.[ID]?.suppressed ?? []).filter(x => x.id !== s.id) });
+    const a = await fromUuid(s.actor).catch(() => null),
+      list = a?.flags?.[ID]?.suppressed ?? [];
+    if (!list.some(x => x.id === s.id)) continue;
+    off.add(s.id);
+    await a.update({ [`flags.${ID}.suppressed`]: list.filter(x => x.id !== s.id) });
   }
-  await putBack(rec.changes ?? []);
+  await putBack((rec.changes ?? []).filter(c => (c.held ? off.has(c.held) : !unmarked || off.size > 0)));
 }
 
 /** The GM's Undo. */
@@ -621,7 +680,7 @@ export async function gmEnd(message, i) {
   if (!isActiveGM() || !row || row.state !== "gm" || row.done || rec.undone) return null;
   const actor = await fromUuid(rec.actor).catch(() => null);
   if (!actor) return null;
-  const o = optionsOn(actor, rec.read).find(x => x.key === row.key);
+  const o = optionFor(optionsOn(actor, rec.read), row.key);
   if (!o) return null;
   const changes = [...(rec.changes ?? [])];
   const r =

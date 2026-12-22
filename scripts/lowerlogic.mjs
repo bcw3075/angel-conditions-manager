@@ -104,6 +104,11 @@ export function readTurnAura(text) {
   return { lower, floor };
 }
 
+/** 0.14.3: a removal the use itself doesn't do: one that can't happen, a save or a bonus "to remove" it, a later act that would, or a
+    limit on how it goes down (Everflowing Revelry, Zombie Dedication, Curse of Defiled Idols, Nightmare Fuel). */
+const LATER =
+  /\b(?:can't|cannot|attempts?|saves?|saving throws?|need to|avoid)\b[^.;]*\bremov|\bcan (?!remove\b)[^.;]*\bto remove\b|\bcan only (?:reduc|decreas|lower|remov)/;
+
 /** What a feat, action or item does to conditions when it is used (D5): { rows: [{ who: "self"|"target"|"allies"|"self+allies",
     feet, slugs, by, end, pick }], gm: [words left to the GM] }. by: Infinity to remove. pick: one of the slugs is chosen. A sentence
     that hangs on something else (a success, a hit, "when you", "if") is left out: it isn't what the use does by itself. */
@@ -136,6 +141,11 @@ export function readUse(text) {
       gm.push(s);
       continue;
     }
+    /* 0.14.3: something to do later ("The creature can use an Interact action to ... remove the dazzled condition": Fey Flicker) */
+    if (/(?<!\byou )\bcan (?:use|spend|take) (?:an?|one|two|\d) (?:[a-z-]+ )?(?:inter)?actions?\b/.test(t) || LATER.test(t)) {
+      gm.push(s);
+      continue;
+    }
     if (/\bchoose one\b|\bone of the following\b/.test(t)) {
       const opts = [...t.matchAll(/\b(reduce|remove)\b([^;.]*?)(?:\bby (\d+)\b|;|,? or (?=reduce|remove)|\.|$)/g)].flatMap(m =>
         named(m[2]).map(slug => ({ slug, by: m[1] === "remove" ? Infinity : Number(m[3] ?? 1) }))
@@ -149,7 +159,7 @@ export function readUse(text) {
       `\\b(?:your|their|its|the) ((?:${condAlt})(?: (?:value|condition))?) (?:decreases|is reduced|is lowered) by (\\d+|one|two)\\b`
     ).exec(t);
     const m1 = !m2 && new RegExp(`\\b(?:reduc\\w*|decreas\\w*|lower\\w*)\\b(.*?)\\bby (\\d+|one|two)\\b`).exec(t);
-    const m = m2 || m1;
+    const m = m2 || (m1 && !/\bincreas/.test(m1[1]) ? m1 : null); /* 0.14.3: "reduced to 1 Hit Point, ... and increase your wounded value by 1" raises it */
     const rm = !m && new RegExp(`\\bremov\\w*\\b (?:the |your )?(?:«)?(${condAlt})`).exec(t);
     if (!m && !rm) {
       gm.push(s);
@@ -166,9 +176,23 @@ export function readUse(text) {
       /\bor\b/.test(span) &&
       !/\band\b/.test(span.replace(/\b(\w+) and (\w+) conditions? values?\b/, "")) &&
       /\bone\b|\bor\b/.test(span);
+    /* 0.14.3: whose condition it is, said right at it: "your drained condition" is the user's whatever else the sentence names (Harvest
+       Blood's "that creature's spells"); "... condition values of adjacent allies" is theirs (Comforting Presence) */
+    const mine = new RegExp(`\\byour (?:(?!all(?:y|ies)|target|companion|familiar)[a-z'-]+,? ){0,3}?(?:${condAlt})\\b`).test(m ? m[0] : rm[0]),
+      beside = /\badjacent allies\b/.test(span);
+    if (beside) {
+      rows.push({ who: "allies", feet: 5, slugs, by: m ? num(m[2]) : Infinity, pick });
+      gm.push(s); /* the rest of the sentence ("and increase your ...") is said to the GM */
+      continue;
+    }
+    const either = /\bon yourself or (?:a|an|another) (?:[a-z]+ )?(?:creature|ally)\b/.test(t);
     const feet = Number(/emanation\|distance:(\d+)|(\d+)-foot emanation|within (\d+) feet/.exec(t)?.slice(1).find(Boolean) ?? NaN);
     const who = /\byou and (?:all |each )?(?:allies|ally|your allies)\b|\byour allies within\b.*\band you\b/.test(t)
       ? "self+allies"
+      : mine
+        ? "self"
+        : either
+          ? "target" /* no one targeted: the user (`orSelf`) */
       : /\beach (?:affected )?ally\b|\ball allies\b|\beach ally\b|\beach of them\b/.test(t)
         ? "allies"
         : /\b(?:the target|target's|the creature|that creature|the ally|that ally|the triggering (?:ally|creature)|an adjacent creature|the drinker|the knight|the targets)\b/.test(
@@ -182,7 +206,7 @@ export function readUse(text) {
       gm.push(s);
       continue;
     }
-    rows.push({ who, feet: Number.isFinite(feet) ? feet : null, slugs, by: m ? num(m[2]) : Infinity, pick });
+    rows.push({ who, feet: Number.isFinite(feet) ? feet : null, slugs, by: m ? num(m[2]) : Infinity, pick, ...(either && !mine ? { orSelf: true } : {}) });
   }
   return { rows, gm };
 }

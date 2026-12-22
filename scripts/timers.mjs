@@ -6,7 +6,7 @@ import { esc, isActiveGM } from "./shared.mjs";
 import { afflictionOf, afflictOn } from "./afflict.mjs";
 import { parseAffliction, isAfflictionItem } from "./afflictlogic.mjs";
 import { holdFromTool, holdLines, holdsSettingOn } from "./sources.mjs";
-import { UNITS, EXPIRIES, NOT_TIMED, counted, cleanDuration, timedEffectData, isTimer, sortTimers, rowWords } from "./timerlogic.mjs";
+import { UNITS, EXPIRIES, NOT_TIMED, counted, cleanDuration, timedEffectData, isTimer, sortTimers, rowWords, roundsFromHere } from "./timerlogic.mjs";
 
 const TOOLBELT = "pf2e-toolbelt",
   TB_KEY = "pf2e-toolbelt.conditionManager.enabled";
@@ -20,6 +20,16 @@ export function conditionList() {
 }
 const conditionOf = slug => conditionList().find(c => c.slug === slug) ?? null;
 const shape = c => (c ? { uuid: c.uuid, slug: c.slug, name: c.name, img: c.img, valued: !!c.system?.value?.isValued } : null);
+
+/** Whose turn a timed condition is counted on (0.14.3): the origin's, else the bearer's (its master's, for a familiar), when that creature
+    is in the running fight: { initiative, owner, now } (places in the turn order), or null. */
+function turnClock(owner) {
+  const who = owner?.isOfType?.("familiar") ? (owner.master ?? owner) : owner,
+    c = who?.combatant,
+    combat = c?.parent;
+  if (!combat?.started || c.initiative == null) return null;
+  return { initiative: c.initiative, owner: combat.turns.findIndex(t => t.id === c.id), now: combat.turn ?? -1 };
+}
 
 /** Put a condition on for a time, with no window (the tool's Create, and the API). target: an actor or a token. Answers the effect. */
 export async function putTimed(
@@ -36,6 +46,7 @@ export async function putTimed(
     source = "",
     counter = null,
     rules = null,
+    start = null /* 0.14.3: the system.start of an effect it takes over from: its time goes on, it doesn't begin again */,
   } = {}
 ) {
   const actor = target?.actor ?? target;
@@ -71,7 +82,15 @@ export async function putTimed(
     rules,
   });
   if (!data) return null;
+  /* 0.14.3: PF2e starts the clock at the initiative of whoever's turn it is now, so "until the end of its next turn" on another creature
+     ran up to a round too long: it starts at the initiative of the creature whose turn ends it, and a turn still to come this round counts */
+  const d = data.system.duration,
+    clock = !start && d.unit === "rounds" && ["turn-start", "turn-end"].includes(d.expiry) ? turnClock(o ? (origin.actor ?? origin) : actor) : null;
+  if (clock) d.value = roundsFromHere(d.value, clock);
   const [eff] = await actor.createEmbeddedDocuments("Item", [data]);
+  const from = start ?? (clock ? { ...(eff?.system?.start ?? {}), initiative: clock.initiative } : null);
+  if (eff && from && (from.initiative !== eff.system?.start?.initiative || from.value !== eff.system?.start?.value))
+    await eff.update({ "system.start": from });
   return eff ?? null;
 }
 
@@ -111,7 +130,7 @@ export async function openTool({ tokens = null, slug = null, value = 1 } = {}) {
     ({ "turn-start": "At the start of the turn", "turn-end": "At the end of the turn", "round-end": "At the end of the round" })[e];
   const content = `<p>For: <strong>${esc(actors.map(a => a.token?.name ?? a.getActiveTokens?.()?.[0]?.name ?? a.name).join(", "))}</strong></p>
     <div class="form-group"><label>Condition</label><select name="slug">${conds.map(c => `<option value="${c.slug}" ${c.slug === slug ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
-    <div class="form-group"><label>Value</label><input type="number" name="value" min="1" max="20" value="${Math.max(1, Number(value) || 1)}"><p class="hint">For a condition with a value (frightened 2, sickened 1); ignored otherwise.</p></div>
+    <div class="form-group"><label>Value</label><input type="number" name="value" min="1" max="20" value="${Math.max(1, Number(value) || 1)}"><p class="hint">For a condition with a value (frightened 2, sickened 1); ignored otherwise. Empty for "stunned for 1 round", with no value: it loses all its actions until the time is up.</p></div>
     <div class="form-group"><label>Lasts</label><input type="number" name="dvalue" min="1" value="1" style="flex:0 0 4em"><select name="unit">${opt(UNITS, "rounds", unitWords)}</select><p class="hint">"Until removed" and "until the encounter ends" take no number and no ending.</p></div>
     <div class="form-group"><label>Ends</label><select name="expiry">${opt(EXPIRIES, "turn-start", expWords)}</select></div>
     <div class="form-group"><label>Whose turn</label><select name="origin">${originOpts.join("")}</select><p class="hint">Rounds end on this creature's turn.</p></div>
@@ -150,6 +169,7 @@ export async function openTool({ tokens = null, slug = null, value = 1 } = {}) {
       dc: data.dc,
       stat: data.stat,
       source: data.source,
+      rules: { whole: data.value == null || data.value === "" },
     });
     if (e) made.push(e);
     /* 0.13.0 (cm-11: a hand-placed condition is plain; the GM gives it a hold here when it matters) */
@@ -213,9 +233,11 @@ export function timersOf(actor) {
     const origin = e.origin && e.origin.uuid !== actor.uuid ? e.origin : null; /* review 4: by uuid */
     const granted = timed ? actor.items.find(i => i.flags?.pf2e?.grantedBy?.id === e.id) : null;
     const rec = granted?.flags?.[ID]?.dc ?? null;
-    let remaining = Infinity;
+    let remaining = Infinity,
+      soon = false; /* 0.14.3: no full round left, but its turn hasn't come */
     try {
       remaining = e.remainingDuration?.remaining ?? Infinity;
+      soon = remaining <= 0 && inCombat && !e.remainingDuration.expired;
     } catch {
       /* no start yet */
     }
@@ -225,6 +247,7 @@ export function timersOf(actor) {
       name: granted?.name ?? e.name /* PF2e puts the value in a condition's name */,
       img: e.img,
       remaining,
+      soon,
       unit: d.unit,
       expiry: d.expiry,
       counted: counted(d.unit),

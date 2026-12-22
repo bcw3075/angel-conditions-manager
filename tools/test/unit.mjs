@@ -3253,4 +3253,6 @@ n += await (
   await import("./fakes.mjs")
 ).fakeTests(); /* code review CM-16 (0.13.6): the Undo order and the clock, with a thin Foundry fake */
 
+n += await (await import("./features.mjs")).featureTests(); /* 0.14.3: whole features in a stand-in world */
+
 console.log(`unit: ${n} groups passed`);

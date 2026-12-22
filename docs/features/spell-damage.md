@@ -20,6 +20,9 @@ Spell damage and healing for every caster: when a spell the party or the GM cast
 - **Whose cards**: the Encounter Runner's cards and the monsters it plays stay the Runner's (cm-1); the spell saves feature's own degree-damage card is already applied. Only the active GM's page acts, in the module's queue.
 - **What players see**: the card's line names who got what ("Goblin: success, half damage, applied; Orc: waiting on its save"), without a creature hidden from them or whose name they can't see; the GM's line has the rest and the Undo.
 - **A setting**: "Apply spell damage and healing for every caster" (`spellDamage`, on by default). Off, Toolbelt's buttons work as before.
+- **A sustained spell's damage counts each time it is rolled** (0.14.3): each new damage card goes with the save, or the attack, made since the last one, so the next round's damage is applied; the same save never counts twice, and a second roll by mistake still does nothing (the GM's line says so).
+- **A hero point's reroll changes damage already dealt** (0.14.3), on PF2e's own save card too, where the first card is deleted and a new one comes.
+- **Who an area caught is settled once it is applied** (0.14.3): a creature that walks in later isn't hit by an old roll.
 
 ## How it works
 `spellDamageHooks` (active GM): `createChatMessage` of a spell's damage-roll card (`spellDamageKind`) queues `handleSpellDamage`; a PF2e save card, a Toolbelt row written on a damage or cast card (`updateChatMessage`), or a spell's area placed (`createRegion`) wakes that spell's waiting damage cards. `handleSpellDamage` finds the targets (`targetsOf`: Toolbelt, the roller's, PF2e's, the area by `areaOf` and `tokensIn` with `squareCentres` and `region.testPoint`, the cast card's), works out each target's plan (`planTarget` from `meets`, `saveOf`, `attackOf`), applies (`applyTo`) and writes the rows under the card's `spellDamage` (with Toolbelt's `applied` marks and, for an area, Toolbelt's `targets`) in one update. `renderSpellDamage` draws the line and the GM's Undo (`undoSpellDamage` through `undoOnce`: PF2e's revert of each damage-taken card, Toolbelt's marks taken off). API (test): `handleSpellDamage(cardId)`, `undoSpellDamage(cardId)`.
@@ -32,6 +35,8 @@ Spell damage and healing for every caster: when a spell the party or the GM cast
 - (sd-5) {live} Heal (two actions, targeted) on a living ally heals it; on an undead it waits for its Fortitude save and harms it by degree.
 - (sd-6) {live} A Runner monster's spell damage: nothing from this feature (no line, nothing doubled); a GM's own cast from the Angel page is applied.
 - (sd-7) {live} A target applied by hand with Toolbelt's button before this module: left as it is ("applied by hand"), not applied twice.
+- (sd-8) {live} 0.14.3: a sustained spell with a basic save (Floating Flame): the first round's damage, then a new save and a new damage roll the next round: both applied; a damage roll with no new save does nothing.
+- (sd-9) {unit} 0.14.3: sustained rounds, rerolls, mistaken second rolls, a spell that attacks again: the whole-feature checks in a stand-in world (`tools/test/features.mjs`, run by the unit tests).
 
 ## Traps
 - Toolbelt rolls a save from its row with no chat card: the row's `success` changes on the card (`updateChatMessage`).
@@ -44,3 +49,4 @@ Spell damage and healing for every caster: when a spell the party or the GM cast
 - Line of effect inside an area (a wall between the burst's centre and a creature) is not checked.
 - NPC saves on a Toolbelt row are still rolled by the GM's click (Toolbelt's roll-saves button); this feature waits for them.
 - A damage card with more than one roll (splash) applies its first roll only.
+- A sustained spell's second save in the same Toolbelt row can't be told from a reroll of the first; two attacks rolled before their two damages at one target: the second damage is the GM's.

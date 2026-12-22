@@ -18,7 +18,8 @@ export const counted = unit => !["unlimited", "encounter"].includes(unit);
 export function cleanDuration({ value, unit, expiry } = {}) {
   unit = UNITS.includes(unit) ? unit : "rounds";
   if (!counted(unit)) return { value: -1, unit, expiry: null, sustained: false };
-  const v = Math.max(1, Math.floor(Number(value) || 1));
+  /* 0.14.3: 0 rounds is "until the end of this turn" (or, for a creature yet to act, "until its turn this round") */
+  const v = Number(value) === 0 && value !== "" && value != null && unit === "rounds" ? 0 : Math.max(1, Math.floor(Number(value) || 1));
   return { value: v, unit, expiry: EXPIRIES.includes(expiry) ? expiry : "turn-start", sustained: false };
 }
 
@@ -56,6 +57,13 @@ export function durationText({ value, unit } = {}) {
   if (unit === "encounter") return "until the encounter ends";
   const one = { rounds: "round", minutes: "minute", hours: "hour", days: "day" }[unit] ?? unit;
   return plural(Number(value) || 1, one);
+}
+
+/** The rounds PF2e's clock must count (0.14.3). A length in rounds goes down at the start of its owner's turns (Player Core, Durations),
+    and PF2e counts from the round it is made in: an owner who hasn't acted yet this round has its next turn in 0 rounds, not 1.
+    owner: its place in the turn order, now: whose turn it is. */
+export function roundsFromHere(value, { owner = -1, now = -1 } = {}) {
+  return owner >= 0 && now >= 0 && owner > now ? Math.max(0, value - 1) : value;
 }
 
 /** The effect's name: "Effect: Frightened", with the origin when it is someone else ("(Goblin)"), or the label typed. */
@@ -116,6 +124,8 @@ export function timedEffectData(
           hidden: !!hidden,
           /* 0.14.1: how a save's result ends besides its time: a new save at the end of its turns (and its DC dropping), an Escape */
           ...(rules?.how ? { how: rules.how } : {}),
+          /* 0.14.3: said with no value ("stunned for 1 round"): it takes every action until it ends (turns.mjs) */
+          ...(rules?.whole && condition.slug === "stunned" ? { whole: true } : {}),
           ...(rules?.dcDrop ? { dcDrop: Number(rules.dcDrop) || 0 } : {}),
           ...(rules?.escape?.dc ? { escape: { dc: Number(rules.escape.dc) } } : {}),
           /* 0.13.1: what a counteract needs of its source: { rank, spell, item, running, traits } */
@@ -158,7 +168,7 @@ export function rowWords(r) {
     if (r.dc) a += `. DC ${r.dc}${r.stat ? ` ${r.stat.charAt(0).toUpperCase()}${r.stat.slice(1)}` : ""}`;
     return r.hidden ? `${a}. Hidden from players` : a;
   }
-  const bits = [timeLeft(r.remaining, { inCombat: r.inCombat, unit: r.unit })];
+  const bits = [r.soon ? "under a round" : timeLeft(r.remaining, { inCombat: r.inCombat, unit: r.unit })];
   if (r.sustained) bits.push("sustained");
   if (r.counted && r.expiry) bits.push(`ends ${endsWords(r.expiry, r.originName)}`);
   let s = `${r.name}: ${bits.join(", ")}`;

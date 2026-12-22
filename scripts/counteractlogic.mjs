@@ -11,6 +11,10 @@ export const COUNTER_CONDITIONS = [...new Set([...HOLD_CONDITIONS, "petrified"])
   s => !["encumbered", "off-guard", "prone", "wounded"].includes(s)
 );
 const condAlt = COUNTER_CONDITIONS.map(s => s.replace(/-/g, "[- ]")).join("|");
+/** 0.14.3: the same conditions as nouns ("counteract the paralysis": Salve of Antiparalysis). */
+const NOUNS = { paralysis: "paralyzed", petrification: "petrified", blindness: "blinded", deafness: "deafened", confusion: "confused" };
+/** 0.14.3: "a single fear effect", "a single emotion or fear effect" (Remove Fear, Drain Emotion): effects by a trait's name. */
+const TRAIT_EFFECT = /\b(?:one|(?:a )?single) ((?:emotion|fear|mental)(?:(?:,? or |, )(?:emotion|fear|mental))*) effect\b/i;
 const NTH = "(\\d+)(?:st|nd|rd|th)";
 
 /** Half a level, rounded up: the counteract rank of anything that isn't a spell. */
@@ -49,8 +53,9 @@ export function conditionsIn(text) {
     (m, name, label) => ` ${label ?? name} `
   );
   const out = [];
-  for (const m of t.matchAll(new RegExp(`\\b(${condAlt})\\b`, "gi"))) {
-    const s = m[1].toLowerCase().replace(/\s+/g, "-");
+  for (const m of t.matchAll(new RegExp(`\\b(${condAlt}|${Object.keys(NOUNS).join("|")})\\b`, "gi"))) {
+    const w = m[1].toLowerCase().replace(/\s+/g, "-"),
+      s = NOUNS[w] ?? w;
     if (!out.includes(s)) out.push(s);
   }
   return out;
@@ -115,6 +120,7 @@ export function readCounteract(html, { rank = null, slug = null, kind = "spell" 
       critRaise: false,
     };
   if (!/counteract/i.test(raw)) return null;
+  if (/choose one of the following[^.]*effects?\b/i.test(plainText(raw))) return null; /* 0.14.3: which of them it is, is its caster's to say (Soothing Ballad) */
   const { base, heightened } = heightenedParts(raw);
   const body = withoutDegrees(base),
     sents = sentencesOf(body).map(scrub);
@@ -126,7 +132,9 @@ export function readCounteract(html, { rank = null, slug = null, kind = "spell" 
       /counteract/i.test(s) &&
       !/\bmust (?:first )?succeed at a counteract check\b|\b(?:the curse|the poison|this effect|the disease)\b[^.]*\battempts? to counteract\b|\beach round\b[^.]*\bcounteract\b/i.test(
         s
-      )
+      ) &&
+      /* 0.14.3: nor a rule about others' attempts (Paradigm Cube, Petrified Skin), nor one an ally makes later (Font of Serenity) */
+      !/\battempts made by\b|\ban effect that [^.]*\bcounteracts\b|\bif they do so\b/i.test(s)
   );
   if (!counter.length) return null;
   /* the conditions: those named in the counteract sentences, else in the sentences around them (Treat Condition names them first) */
@@ -141,6 +149,11 @@ export function readCounteract(html, { rank = null, slug = null, kind = "spell" 
         .split(/,\s*|\s+(?:or|and)\s+|\s+/)
         .filter(w => w && !["or", "and"].includes(w))
     : []; /* review A8: "the emotion, fear, or mental trait" */
+  const byTrait = TRAIT_EFFECT.exec(counter.join(" "));
+  if (byTrait) {
+    traits.push(...byTrait[1].toLowerCase().split(/,\s*|\s+or\s+/).filter(w => w && !traits.includes(w)));
+    if (traits.includes("fear") && !slugs.includes("frightened")) slugs.push("frightened"); /* a frightened whose source isn't known */
+  }
   if (!slugs.length && !traits.length) slugs = conditionsIn(sents.filter(s => /\b(?:reduce|remove|treat|counteract)\b/i.test(s)).join(" "));
   /* review A7: a Heightened entry's added conditions only ("Add drained and slowed to the list"; "As 4th rank, plus add petrified") */
   for (const h of heightened)
@@ -227,7 +240,7 @@ export function readCounteract(html, { rank = null, slug = null, kind = "spell" 
       ? /\b(?:the |each |a )?targets?\b|\ba (?:willing )?creature\b|\ban ally\b|\bcreature you touch\b/.test(whole)
         ? "target"
         : "self"
-      : /\b(?:an? (?:adjacent )?creature|the target|an ally|the chosen ally|the drinker)\b/.test(whole) &&
+      : /\b(?:an? (?:adjacent )?creature|the (?:same )?target|an ally|the chosen ally|the drinker)\b/.test(whole) &&
           !/\b(?:on you|affecting you|within yourself|the imbiber's choice|on yourself or)\b/.test(whole)
         ? "target"
         : "self";

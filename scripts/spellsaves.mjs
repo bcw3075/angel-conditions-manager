@@ -22,7 +22,7 @@ import {
   degreeChoiceOf,
 } from "./spellsavelogic.mjs";
 import { readHolds } from "./sourcelogic.mjs";
-import { addHolds, dropHolds, runningOf } from "./sources.mjs";
+import { addHolds, copiesOf, dropHolds, gainPlain, runningOf } from "./sources.mjs";
 import { spellEndsOn } from "./spellend.mjs";
 import { readInteract } from "./helplogic.mjs";
 import { helpsOn } from "./helps.mjs";
@@ -127,6 +127,7 @@ export async function onSpellSave(saver, save, message, slot) {
     Date.now() - (last.at ?? 0) < REROLL_WITHIN
   ) {
     await undoRows(last.rows ?? []);
+    save = { ...save, redo: true };
     const old = game.messages.get(last.card); /* review 1: the same card and slot (a Toolbelt reroll) is simply written over below */
     if (!(last.card === message.id && last.slot === slot) && old?.flags?.[ID]?.spellSaves?.[last.slot])
       await old.update({ [`flags.${ID}.spellSaves.${last.slot}.replaced`]: true }).catch(() => {});
@@ -207,7 +208,7 @@ export async function onSpellSave(saver, save, message, slot) {
         try {
           const row = await putOn(actor, token, c, { caster, casterToken, spell, save, name, hidden });
           if (c.instead && row.state === "on") row.instead = c.instead;
-          if (c.raisedFrom != null && row.state === "on") row.add = Number(c.value) - c.raisedFrom;
+          if (c.raisedFrom != null && row.state === "on") row.add = Math.max(0, Number(row.value) - c.raisedFrom);
           rows.push(row);
         } catch (e) {
           console.error(`${ID} | spell save`, e);
@@ -400,15 +401,20 @@ async function putOn(actor, token, c, { caster, casterToken, spell, save, name, 
       rules: { how: c.how ?? null, dcDrop: c.dcDrop ?? 0, escape: escape?.dc ? escape : null },
     });
     if (!eff) return { ...row, state: "gm", text: `${c.slug}: could not be made`, hidden: true };
+    const given = actor.items.find(i => i.type === "condition" && i.slug === c.slug && i.flags?.pf2e?.grantedBy?.id === eff.id);
+    if (c.value && given?.value) row.value = Number(given.value); /* 0.14.3: as it arrived */
     return { ...row, effect: eff.id };
   }
+  /* 0.14.3: a build-up counts from the highest copy it has; whether it has the condition already, only from a plain copy (gainPlain) */
   const had = actor.getCondition?.(c.slug) ?? null,
-    before = had ? Number(had.value ?? 1) || 1 : 0;
+    before = valueOf(actor, c.slug);
   /* 0.14.1 (part 4): a result that builds up ("or its drained value increases by 1, to a maximum of drained 3"; "Further damage dealt
      by the wight increases the condition value by 1"): what it has (any source for the first kind, only this source's for the second)
      plus the number, up to the maximum */
-  if (c.stack && had && (c.stack.any || had.flags?.[ID]?.dc?.origin === spell.uuid)) {
-    c = { ...c, add: true, value: c.stack.by, max: c.stack.max ?? null };
+  const top = copiesOf(actor, c.slug).sort((a, b) => (Number(b.value) || 0) - (Number(a.value) || 0))[0] ?? null,
+    mine = !!spell.uuid && (had?.flags?.[ID]?.dc?.origin === spell.uuid || top?.giver?.flags?.[ID]?.timed?.item === spell.uuid);
+  if (c.stack && had && (c.stack.any || mine)) {
+    c = { ...c, add: true, value: c.stack.by, max: c.stack.max ?? null, own: mine };
   }
   /* 0.14.0 (B2): "increases its slowed condition by 1, to a maximum of slowed 4": what it has plus the number, up to the maximum */
   if (c.add) {
@@ -416,32 +422,44 @@ async function putOn(actor, token, c, { caster, casterToken, spell, save, name, 
     if (to <= before) return { ...row, value: before, state: "already" };
     c = { ...c, value: to };
     row.value = to;
-    row.add = Number(c.value) - before;
+    row.add = to - before;
+    /* 0.14.3: the copy it has goes up and keeps its own end (a timed one its time); a second, endless copy would outlast it */
+    /* a build-up from any source on someone else's timed copy: this one lasts on its own terms, beside it */
+    if (top?.kind === "timed" && c.own !== false) {
+      await top.item.update({ "system.value.value": to });
+      const now = Number(actor.items.get(top.id)?.value ?? before) || before;
+      if (now <= before) return { ...row, value: before, state: "already" };
+      await top.giver.update({ [`flags.${ID}.timed.value`]: now });
+      return { ...row, value: now, add: now - before, raised: top.id, from: before, giver: top.giver.id };
+    }
   }
-  if (had && (!c.value || before >= c.value)) return { ...row, state: "already" };
-  if (had && c.value) {
-    await game.pf2e.ConditionManager.updateConditionValue(had.id, actor, c.value);
+  const got = await gainPlain(actor, c.slug, c.value ?? null),
+    plain = got.id ? actor.items.get(got.id) : null;
+  if (got.state === "kept") return { ...row, state: "kept" };
+  if (got.state === "already") return { ...row, value: c.value ? got.to : row.value, state: "already" };
+  if (c.value) row.value = got.to; /* 0.14.3: the value that arrived (Bravery lowers it on the way in), so the card is right and the Undo finds it */
+  if (row.add) row.add = Math.max(0, got.to - before);
+  if (got.state === "raised") {
     /* 0.14.2 (part 4): a raised condition that fades keeps (or starts) its fade record; the Undo puts the old one back */
-    const fadeWas = had.flags?.[ID]?.fade ?? null;
+    const fadeWas = plain.flags?.[ID]?.fade ?? null;
     /* review 16: never on a copy an effect grants (the effect keeps it; a fade would fight it) */
-    if (c.fade && !had.flags?.pf2e?.grantedBy?.id && !had.isLocked)
-      await had
+    if (c.fade)
+      await plain
         .update({
           [`flags.${ID}.fade`]: fadeRecord({
             source: spell?.name ?? "",
-            value: Number(c.value),
-            other: fadeWas ? (fadeWas.O ?? 0) : c.stack ? 0 : before, /* review 3 */
+            value: got.to,
+            other: fadeWas ? (fadeWas.O ?? 0) : c.stack ? 0 : got.from, /* review 3 */
             every: c.fade.every,
             once: c.fade.once,
             now: game.time.worldTime,
           }),
         })
         .catch(e => console.warn(`${ID} | fade`, e));
-    return { ...row, raised: had.id, from: before, ...(c.fade ? { fadeWas } : {}) };
+    return { ...row, raised: got.id, from: got.from, ...(c.fade ? { fadeWas } : {}) };
   }
-  const made = await actor.increaseCondition(c.slug, c.value ? { value: c.value } : {});
-  const id = made?.id ?? actor.getCondition?.(c.slug)?.id ?? null,
-    cond = id ? actor.items.get(id) : null;
+  const id = got.id,
+    cond = plain;
   /* test build 1 of 0.13.1: a plain copy (frightened from Fear) kept no source, so counteract could only hand it to the GM; it keeps the
      spell, its cast rank and DC now (a condition the DC feature tracks already has its own record) */
   if (cond && !cond.flags?.[ID]?.dc?.dc && save.dc)
@@ -537,8 +555,20 @@ async function degreeEffects(actor, token, spell, html, save, { caster, casterTo
 /** A degree's own damage (0.13.7): its inline rolls, enriched with the spell's roll data at its cast rank, rolled as one PF2e damage roll
     under the caster's name and applied to the creature that saved with its resistances. Null when the degree has none, or its damage hangs
     on something else (another save, "if"): then a GM-only row says so. */
-/** 0.13.8 review 6: an area's damage is rolled once for every creature it catches (the rules), so one roll per cast card and formula */
+/** 0.13.8 review 6: an area's damage is rolled once for every creature it catches (the rules), so one roll per use and formula. 0.14.3: a use
+    is the card it came from (a cast, or a monster ability's own card); a creature that saves again takes a new roll, so an ability used
+    twice in a few minutes, or an aura's next round, never repeats the first one. */
 const ROLLS = new Map();
+/** The card a save belongs to: the one the row sits on, else the newest card of that spell or ability before PF2e's own save card. */
+function useCard(message, origin) {
+  if (message?.flags?.pf2e?.context?.type !== "saving-throw") return message?.id ?? null;
+  const all = game.messages.contents;
+  for (let i = all.lastIndexOf(message) - 1, n = 0; i >= 0 && n < 150; i--, n++) {
+    const f = all[i].flags?.pf2e;
+    if (origin && f?.origin?.uuid === origin && (f.casting || !f.context?.type)) return Date.now() - all[i].timestamp < 600000 ? all[i].id : null;
+  }
+  return null;
+}
 async function degreeDamage(actor, token, base, html, save, { caster, casterToken, name, hidden, message }) {
   const para = degreeHtml(html)[save.degree];
   if (!para || !/@Damage\[/i.test(para)) return null;
@@ -559,15 +589,16 @@ async function degreeDamage(actor, token, base, html, save, { caster, casterToke
   if (!plan) return { state: "gm", name, text: `its damage (${words})`, hidden: true };
   const DamageRoll = CONFIG.Dice.rolls.find(r => r.name === "DamageRoll");
   const formula = plan.formulas.length === 1 ? plan.formulas[0] : `{${plan.formulas.map(f => f.replace(/^\{|\}$/g, "")).join(",")}}`;
-  /* a Toolbelt row sits on the cast card itself (one card for every target); PF2e's own save cards are one per target, so those share
-     the spell's origin for a few minutes (a recast of the same spell that soon is the one case this would join) */
-  const onCast = message?.item?.type === "spell";
-  const key = onCast ? `card:${message.id}|${formula}` : `origin:${save.origin ?? base.uuid}|${formula}`;
+  /* with no card to tell uses apart, the saves of a few minutes share the origin */
+  const use = useCard(message, save.origin ?? base.uuid);
+  const key = use ? `card:${use}|${formula}` : `origin:${save.origin ?? base.uuid}|${formula}`;
   const ttl = k => (k.startsWith("card:") ? 10 : 3) * 60 * 1000;
   for (const [k, v] of ROLLS) if (Date.now() - v.at > ttl(k)) ROLLS.delete(k);
-  const kept = ROLLS.get(key)?.roll;
+  const had = ROLLS.get(key),
+    kept = had && (save.reroll || save.redo || !had.by.has(actor.uuid)) ? had.roll : null;
   const roll = kept ?? (await new DamageRoll(formula, spell.getRollData?.() ?? {}).evaluate());
-  if (!kept) ROLLS.set(key, { roll, at: Date.now() });
+  if (!kept) ROLLS.set(key, { roll, at: Date.now(), by: new Set() });
+  ROLLS.get(key).by.add(actor.uuid);
   const speaker = ChatMessage.implementation.getSpeaker({ actor: caster, token: casterToken ?? undefined });
   const gms = game.users.filter(u => u.isGM).map(u => u.id);
   /* 0.13.8 review 5: a hidden caster, or a cast card kept from players (whispered or blind), keeps its damage card the GMs' too */
@@ -662,7 +693,10 @@ async function undoRows(rows) {
     )
       await actor.deleteEmbeddedDocuments("Item", [r.made]).catch(e => console.warn(`${ID} | undo`, e));
     else if (r.raised && actor.items.has(r.raised) && Number(actor.items.get(r.raised).value ?? 0) === r.value) {
-      await game.pf2e.ConditionManager.updateConditionValue(r.raised, actor, r.from).catch(e => console.warn(`${ID} | undo`, e));
+      if (r.giver) {
+        await actor.items.get(r.raised).update({ "system.value.value": r.from }).catch(e => console.warn(`${ID} | undo`, e));
+        await actor.items.get(r.giver)?.update({ [`flags.${ID}.timed.value`]: r.from }).catch(e => console.warn(`${ID} | undo`, e));
+      } else await game.pf2e.ConditionManager.updateConditionValue(r.raised, actor, r.from).catch(e => console.warn(`${ID} | undo`, e));
       /* 0.14.2 (part 4): the fade record it had before */
       if ("fadeWas" in r && actor.items.has(r.raised))
         await actor.items
