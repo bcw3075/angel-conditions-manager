@@ -1,12 +1,14 @@
 /* Basic actions' results and fascinated (0.10.0): Grapple, Trip, Shove, Disarm, Feint and Escape results by the rules for the
    party's and the GM's own checks, put on by the active GM's page the moment the card posts, with a line on the card and the GM's
-   Undo. A grip, a Feint's off-guard and Disarm's weakened grasp end on the right creature's turn (and a grip when its grappler moves);
+   Undo. A grip and a Feint's off-guard end on the right creature's turn (a grip also when its grappler moves or is out of it), Disarm's
+   weakened grasp when the weapon is let go or its grip changed (0.14.4);
    fascinated ends on a hostile action against the creature or its allies, for every creature. */
 import { ID, restoreCopies, handedOver, nameHidden } from "./effect.mjs";
 import {
   askActiveGM,
   askUndo,
   button as cardButton,
+  damageCardAfter,
   damageRollClass,
   esc,
   isActiveGM,
@@ -18,10 +20,17 @@ import {
 } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { degreeOf } from "./afterlogic.mjs";
+import { plainText } from "./dclogic.mjs";
+import { usesDying } from "./dying.mjs";
+import { revertCard } from "./afflict.mjs";
 import {
   DISARM,
   maneuverKind,
   maneuverResult,
+  feintReach,
+  graspEnds,
+  REACH,
+  reachWords,
   endsOn,
   turnEdgeEnds,
   fascinationEnds,
@@ -110,6 +119,7 @@ function heldData(actor, what) {
           ends: what.ends ?? null,
           endsOnMove: what.endsOnMove ?? null,
           oneAttack: what.oneAttack ?? null,
+          ...(what.reach ? { reach: what.reach } : {}),
         },
       },
     },
@@ -126,13 +136,18 @@ async function make(actor, list) {
 }
 
 const grant = slug => ({ key: "GrantItem", uuid: condUuid(slug), onDeleteActions: { grantee: "restrict" }, allowDuplicate: true });
-const offGuardVs = sig => ({
+/* 0.14.4: to the damage too (the selectors PF2e's own such rules use), so Sneak Attack and the like see it */
+const DAMAGE = ["strike-damage", "attack-spell-damage"];
+const offGuardVs = (sig, reach = "melee") => ({
   key: "EphemeralEffect",
   affects: "target",
-  selectors: ["attack-roll"],
+  selectors: ["attack-roll", ...DAMAGE],
   uuid: condUuid("off-guard"),
-  predicate: ["item:melee", `target:signature:${sig}`],
+  predicate: [...REACH[reach], `target:signature:${sig}`],
 });
+/** Off-guard to everyone's attacks of a kind (0.14.4: a scoundrel's critical Feint), on the target itself: PF2e puts it on only in an attack's
+    own reckoning, where the attack's options are known. */
+const offGuardToAll = reach => ({ key: "GrantItem", uuid: condUuid("off-guard"), inMemoryOnly: true, allowDuplicate: true, predicate: REACH[reach] });
 
 /** The grips on a creature, by grappler token uuid (or all). */
 /** The token ids of the creatures whose grips hold this creature (0.11.0 review: the Runner aims its monster's Escape at one of them). */
@@ -290,7 +305,7 @@ async function maneuverOn(message, kind, blocked) {
         ]);
         rows.push({ state: "off-guard", name: by, actor: actor.uuid, made: eff ? [eff.id] : [], hidden: hiddenTok(tok) });
       }
-      if (r.feint) rows.push(await feint(message, tok, targetTok, r.feint));
+      if (r.feint) rows.push(...(await feint(message, tok, targetTok, r.feint)));
       if (r.free) rows.push(await escapeFrom(tok, targetTok));
       if (r.noEscape) rows.push({ state: "no-escape", name: by, actor: actor.uuid, hidden: hiddenTok(tok) || hiddenTok(targetTok) });
     }
@@ -330,6 +345,7 @@ async function fallDamage(message, tok, targetTok, formula) {
       whisper: ChatMessage.implementation.getWhisperRecipients("GM").map(u => u.id),
       flags: { [ID]: { handled: true } },
     });
+    const before = new Set(game.messages.contents.slice(-20).map(m => m.id));
     await target.applyDamage({ damage: roll, token: targetTok, item: null, shieldBlockRequest: false });
     return {
       state: "damage",
@@ -338,6 +354,7 @@ async function fallDamage(message, tok, targetTok, formula) {
       actor: target.uuid,
       hp: [was, target.hitPoints?.value ?? null],
       temp: [wasTemp, target.hitPoints?.temp ?? 0],
+      taken: damageCardAfter(before, target)?.id ?? null /* 0.14.4: PF2e's own card, for its own Undo */,
       hidden: hiddenTok(targetTok) || hiddenTok(tok),
     };
   } catch (e) {
@@ -346,18 +363,31 @@ async function fallDamage(message, tok, targetTok, formula) {
   }
 }
 
-/** Disarm's success: PF2e's own Effect: Disarm (Success) on the target for its one held weapon, with the disarmer as origin, until the
-    start of the target's turn. */
+/** The weapon behind a strike: itself, or the one an NPC's attack is linked to (PF2e's linkedWeapon); null for a natural attack. */
+const weaponOf = (actor, item) =>
+  item?.type === "weapon" ? item : (item?.linkedWeapon ?? actor.items?.get?.(item?.flags?.pf2e?.linkedWeapon) ?? null);
+/** A creature's strikes with a weapon it has at hand. Review 8: never a natural attack; 0.14.4: an NPC's attack counts only when it is linked
+    to a weapon (jaws have no unarmed trait to tell them by). PF2e marks most NPCs' weapons "worn", so only those put away don't count,
+    unless one is marked held. */
+function weaponStrikes(actor) {
+  const list = (actor.system?.actions ?? [])
+    .filter(a => a.type === "strike" && a.item && a.item.system?.category !== "unarmed" && !(a.item.system?.traits?.value ?? []).includes("unarmed"))
+    .map(a => ({ a, w: weaponOf(actor, a.item), npc: a.item.type !== "weapon" }))
+    .filter(x => x.w && (x.npc ? !["dropped", "stowed"].includes(x.w.system?.equipped?.carryType) : x.w.system?.equipped?.carryType === "held"));
+  const held = list.filter(x => x.w.system?.equipped?.carryType === "held");
+  return held.length ? held : list;
+}
+
+/** Disarm's success: PF2e's own Effect: Disarm (Success) on the target for its one held weapon, with the disarmer as origin, as long as
+    it holds the weapon and doesn't Interact to change its grip (0.14.4, PF2e 8.7.2's text). */
 async function weakened(message, tok, targetTok) {
   const target = targetTok.actor,
-    name = targetTok.name ?? target.name;
-  /* review 8: never a natural attack (an NPC's melee item has no category: its unarmed trait, or no weapon behind it, says so) */
-  const natural = i => i.system?.category === "unarmed" || (i.system?.traits?.value ?? []).includes("unarmed");
-  const strikes = (target.system?.actions ?? []).filter(
-    a => a.type === "strike" && a.item && !natural(a.item) && (a.item.type !== "weapon" || a.item.system?.equipped?.carryType === "held")
-  );
-  const melee = strikes.filter(a => a.item.isMelee ?? true);
-  const pick = (melee.length === 1 ? melee : strikes.length === 1 ? strikes : [])[0];
+    name = targetTok.name ?? target.name,
+    strikes = weaponStrikes(target),
+    melee = strikes.filter(x => x.a.item.isMelee ?? true);
+  if (!strikes.length && target.type === "npc") return { state: "no-weapon", name, actor: target.uuid, gmOnly: true };
+  const one = (melee.length === 1 ? melee : strikes.length === 1 ? strikes : [])[0],
+    pick = one?.a;
   if (!pick) return { state: "choose-weapon", name, by: tok.name, actor: target.uuid, hidden: hiddenTok(targetTok) };
   const src = await fromUuid(DISARM);
   if (!src) return { state: "error", name };
@@ -372,7 +402,7 @@ async function weakened(message, tok, targetTok) {
   };
   data.flags = {
     ...(data.flags ?? {}),
-    [ID]: { maneuver: { card: message.id, kind: "disarm", ends: endsFor(targetTok, "start"), by: tok.uuid } },
+    [ID]: { maneuver: { card: message.id, kind: "disarm", ends: null, by: tok.uuid, weapon: one.w.id, carry: carryOf(one.w) } },
   };
   const [eff] = await target.createEmbeddedDocuments("Item", [data]);
   return {
@@ -386,11 +416,50 @@ async function weakened(message, tok, targetTok) {
   };
 }
 
+const carryOf = w => ({ carryType: w.system?.equipped?.carryType ?? null, handsHeld: Number(w.system?.equipped?.handsHeld) || 0 });
+
+/** A creature's weapon changed or is gone (0.14.4): a weakened grasp on it ends once it isn't held, or its bearer changed its grip. */
+export async function weaponChanged(actor, weapon, gone = false) {
+  if (!isActiveGM() || !on() || !actor) return [];
+  const now = gone ? null : carryOf(weapon),
+    out = [];
+  let why = null;
+  for (const e of heldOver(actor).filter(x => x.flags[ID].maneuver.weapon === weapon.id)) {
+    const was = e.flags[ID].maneuver.carry,
+      res = graspEnds(was, now);
+    if (res) {
+      out.push(e);
+      why = res;
+    } else if (now.carryType !== was?.carryType || now.handsHeld !== was?.handsHeld)
+      await e.update({ [`flags.${ID}.maneuver.carry`]: now });
+  }
+  if (!out.length) return [];
+  const tok = tokenOf(actor),
+    removed = out.map(e => e.toObject());
+  await actor.deleteEmbeddedDocuments("Item", out.map(e => e.id).filter(id => actor.items.has(id)));
+  const name = tok?.name ?? actor.name;
+  const rows = [
+    {
+      state: "ended",
+      name,
+      what: `weakened grip on ${weapon.name}`,
+      why: why === "grip" ? `${name} changed its grip` : `${name} no longer holds it`,
+      actor: actor.uuid,
+      removed,
+      hidden: hiddenTok(tok),
+    },
+  ];
+  await endCard(rows, tok?.document ?? tok);
+  return rows;
+}
+
 /** Disarm's critical success: the target's one held weapon falls to the ground. */
 async function drop(targetTok) {
   const target = targetTok.actor,
     name = targetTok.name ?? target.name,
-    held = heldWeapons(target);
+    marked = heldWeapons(target),
+    held = marked.length ? marked : [...new Set(weaponStrikes(target).map(x => x.w))]; /* 0.14.4: an NPC's weapon is often not marked held */
+  if (!held.length && target.type === "npc") return { state: "no-weapon", drop: true, name, actor: target.uuid, gmOnly: true };
   if (held.length !== 1) return { state: "nodrop", name, actor: target.uuid, hidden: hiddenTok(targetTok) };
   const w = held[0],
     was = { carryType: w.system.equipped.carryType, handsHeld: w.system.equipped.handsHeld ?? 1 };
@@ -399,7 +468,8 @@ async function drop(targetTok) {
 }
 
 /** Feint: crit, the target is off-guard to the feinter's melee attacks until the end of the feinter's next turn; next, to its next melee
-    attack this turn; self, the feinter is off-guard to the target's melee attacks until the end of the feinter's next turn. */
+    attack this turn; self, the feinter is off-guard to the target's melee attacks until the end of the feinter's next turn. 0.14.4: the
+    feinter's own abilities can make a success last as long, reach its other attacks, and a critical success open the target to everyone. */
 async function feint(message, tok, targetTok, how) {
   const target = targetTok.actor,
     actor = tok.actor,
@@ -419,32 +489,52 @@ async function feint(message, tok, targetTok, how) {
         text: `${shownName(tok)} is off-guard to this creature's melee attacks until the end of its next turn (a critically failed Feint).`,
       },
     ]);
-    return { state: "feint-self", name, by, actor: target.uuid, made: eff ? [eff.id] : [], hidden: hiddenTok(tok) || hiddenTok(targetTok) };
+    return [{ state: "feint-self", name, by, actor: target.uuid, made: eff ? [eff.id] : [], hidden: hiddenTok(tok) || hiddenTok(targetTok) }];
   }
-  const crit = how === "crit";
+  const texts = [...(actor.itemTypes?.feat ?? []), ...(actor.itemTypes?.action ?? [])].map(i => plainText(i.system?.description?.value ?? "")),
+    own = feintReach(texts),
+    crit = how === "crit" || own.turn,
+    words = reachWords(own.reach),
+    everyone = how === "crit" ? own.critAll : null;
   const [eff] = await make(actor, [
     {
       name: `Feint: ${shownName(targetTok)} is off-guard to me`,
       img,
-      rules: [offGuardVs(target.signature)],
+      rules: [offGuardVs(target.signature, own.reach)],
       kind: "feint",
       by: tok.uuid,
       ends: endsFor(tok, "end", { current: !crit }),
       oneAttack: crit ? null : targetTok.uuid,
+      reach: own.reach,
       card: message.id,
       text: crit
-        ? `${shownName(targetTok)} is off-guard to this creature's melee attacks until the end of its next turn.`
+        ? `${shownName(targetTok)} is off-guard to this creature's ${words} until the end of its next turn.`
         : `${shownName(targetTok)} is off-guard to this creature's next melee attack before the end of its current turn.`,
     },
   ]);
-  return {
+  const row = {
     state: crit ? "feint-crit" : "feint-next",
     name,
     by,
+    ...(crit && own.reach !== "melee" ? { reach: words } : {}),
     actor: actor.uuid,
     made: eff ? [eff.id] : [],
     hidden: hiddenTok(tok) || hiddenTok(targetTok),
   };
+  if (!everyone) return [row];
+  const [open] = await make(target, [
+    {
+      name: `Feint: off-guard to all ${reachWords(everyone)}`,
+      img,
+      rules: [offGuardToAll(everyone)],
+      kind: "feint",
+      by: tok.uuid,
+      ends: endsFor(tok, "end"),
+      card: message.id,
+      text: `Off-guard to everyone's ${reachWords(everyone)} until the end of ${shownName(tok)}'s next turn.`,
+    },
+  ]);
+  return [row, { ...row, actor: target.uuid, made: open ? [open.id] : [], everyone: reachWords(everyone) }];
 }
 
 /** Escape: the escaper is free of what the creature it escaped imposed: this module's grips by it, or, with none from anyone, a plain
@@ -569,19 +659,80 @@ export async function grapplerMoved(tokenDoc) {
   return rows;
 }
 
-/** After a melee attack: a Feint's "next melee attack" off-guard is used up. */
+/** A grappler that is out of it lets go (0.14.4): down (unconscious or dying), dead, defeated, or gone from the scene or the fight. gone: its
+    turn won't come any more, so what waited for its turn on others ends as well. tokens: its token documents. */
+async function grapplerOut(tokens, why, { gone = false } = {}) {
+  if (!isActiveGM() || !on()) return [];
+  const uuids = new Set(tokens.filter(Boolean).map(t => t.uuid)),
+    ids = new Set(tokens.filter(Boolean).map(t => t.id)),
+    first = tokens.find(Boolean),
+    rows = [];
+  if (!first) return rows;
+  for (const { actor, tok } of creaturesAround()) {
+    const list = heldOver(actor).filter(e => {
+      const m = e.flags[ID].maneuver;
+      return (isGrip(e) && uuids.has(m.by)) || (gone && ids.has(m.ends?.by) && !uuids.has(tok?.uuid));
+    });
+    if (!list.length) continue;
+    const removed = list.map(e => e.toObject());
+    await actor.deleteEmbeddedDocuments("Item", list.map(e => e.id).filter(id => actor.items.has(id)));
+    rows.push({
+      state: "ended",
+      name: tok?.name ?? actor.name,
+      what: list.map(endWhat).join(", "),
+      why: `${first.name} ${why}`,
+      actor: actor.uuid,
+      removed,
+      hidden: hiddenTok(tok) || hiddenTok(first),
+    });
+  }
+  await endCard(rows, null);
+  return rows;
+}
+const tokensOf = actor => [...new Set([...(actor?.getActiveTokens?.(false, true) ?? []), actor?.token, tokenOf(actor)].filter(Boolean).map(t => t.document ?? t))];
+
+/* 0.14.4: a one-attack Feint's effect a miss used up, by the attacker (this page's memory: only a reroll a moment later asks for it) */
+const missed = new Map();
+/** After a melee attack: a Feint's "next melee attack" off-guard is used up: at once by a miss; by a hit once its damage is rolled (0.14.4:
+    a rogue's Sneak Attack needs it there), so its rule only counts for damage from then on. A hero point's reroll turns it round. */
 async function feintUsed(message) {
   const actor = message.actor,
-    ctx = message.flags?.pf2e?.context;
-  if (!actor || !ctx?.target?.token) return;
-  if (!(ctx.options ?? []).includes("item:melee")) return;
-  const used = heldOver(actor).filter(e => e.flags[ID].maneuver.oneAttack === ctx.target.token);
-  if (used.length)
-    await actor.deleteEmbeddedDocuments(
-      "Item",
-      used.map(e => e.id).filter(id => actor.items.has(id))
-    );
+    ctx = message.flags?.pf2e?.context,
+    token = ctx?.target?.token;
+  if (!actor || !token) return;
+  const has = o => (ctx.options ?? []).includes(o),
+    mine = heldOver(actor).filter(e => {
+      const m = e.flags[ID].maneuver;
+      return m.oneAttack === token && (has("item:melee") || ((m.reach ?? "melee") !== "melee" && has("item:ranged")));
+    }),
+    end = list => list.length && actor.deleteEmbeddedDocuments("Item", list.map(e => e.id).filter(id => actor.items.has(id))),
+    spent = mine.filter(e => e.flags[ID].maneuver.spent);
+  if (ctx.type === "damage-roll") return void (await end(spent));
+  const hit = ![0, 1].includes(degreeOf(ctx.outcome)); /* no result known: it may have hit */
+  if (ctx.isReroll) {
+    const last = missed.get(actor.uuid);
+    missed.delete(actor.uuid);
+    if (!hit) return void (await end(spent));
+    if (!spent.length && last?.token === token && Date.now() - last.at < REROLL_WITHIN) {
+      const back = await restoreCopies(actor, last.kept);
+      for (const e of back ?? []) await spend(actor.items.get(e.id) ?? e, message);
+    }
+    return;
+  }
+  missed.delete(actor.uuid);
+  await end(spent); /* its damage was never rolled: this is another attack */
+  const fresh = mine.filter(e => !spent.includes(e));
+  if (hit) for (const e of fresh) await spend(e, message);
+  else if (fresh.length) {
+    missed.set(actor.uuid, { token, at: Date.now(), kept: fresh.map(e => e.toObject()) });
+    await end(fresh);
+  }
 }
+const spend = (effect, message) =>
+  effect.update({
+    [`flags.${ID}.maneuver.spent`]: message.id,
+    "system.rules": (effect.system.rules ?? []).map(r => (r.key === "EphemeralEffect" ? { ...r, selectors: DAMAGE } : r)),
+  });
 
 /** What a card does against whom, for fascinated: an attack, a hostile check, damage taken (not persistent, not healing), a save
     against another creature's effect. Answers { by, against: [{ id, alliance }] } or null. */
@@ -706,8 +857,18 @@ async function undoRows(rows) {
           carryType: r.carry?.carryType ?? "held",
           handsHeld: r.carry?.handsHeld ?? 1,
         });
-      if (r.state === "damage" && r.hp?.[0] != null && actor.hitPoints?.value === r.hp[1])
-        await actor.update({ "system.attributes.hp.value": r.hp[0], ...(r.temp ? { "system.attributes.hp.temp": r.temp[0] } : {}) });
+      /* 0.14.4: PF2e's own Undo of its damage card gives back what the fall took, whatever happened since; the card gone, the same by hand */
+      if (r.state === "damage" && r.hp?.[0] != null && !(r.taken && (await revertCard(r.taken)))) {
+        const hp = actor.hitPoints ?? {},
+          back = (now, [was, to] = []) => (Number(now) || 0) + Math.max(0, (Number(was) || 0) - (Number(to) || 0));
+        await actor.update(
+          {
+            "system.attributes.hp.value": Math.min(hp.max ?? Infinity, back(hp.value, r.hp)),
+            ...(r.temp ? { "system.attributes.hp.temp": back(hp.temp, r.temp) } : {}),
+          },
+          { damageUndo: true }
+        );
+      }
     } catch (e) {
       console.warn(`${ID} | undo`, e);
     }
@@ -775,9 +936,34 @@ export function maneuverHooks() {
     if (!a || !b || (a.x === b.x && a.y === b.y)) return;
     later(() => grapplerMoved(tokenDoc));
   });
+  /* 0.14.4: a grappler that can't hold any more */
+  Hooks.on("updateCombatant", (c, ch) => {
+    if (isActiveGM() && ch?.defeated) later(() => grapplerOut([c.token], "is defeated", { gone: true }));
+  });
+  Hooks.on("deleteCombatant", c => {
+    if (isActiveGM()) later(() => grapplerOut([c.token], "left the fight", { gone: true }));
+  });
+  Hooks.on("deleteToken", tokenDoc => {
+    if (isActiveGM()) later(() => grapplerOut([tokenDoc], "is gone", { gone: true }));
+  });
+  Hooks.on("updateActor", (actor, ch) => {
+    if (!isActiveGM() || ch?.system?.attributes?.hp?.value === undefined) return;
+    if (actor.system?.attributes?.hp?.value <= 0 && !usesDying(actor)) later(() => grapplerOut(tokensOf(actor), "is dead", { gone: true }));
+  });
+  Hooks.on("createItem", item => {
+    if (isActiveGM() && item.type === "condition" && ["unconscious", "dying"].includes(item.slug) && item.actor)
+      later(() => grapplerOut(tokensOf(item.actor), `is ${item.slug}`));
+  });
+  /* 0.14.4: a Disarmed creature's weapon */
+  Hooks.on("updateItem", (item, ch) => {
+    if (isActiveGM() && item.actor && ch?.system?.equipped) later(() => weaponChanged(item.actor, item));
+  });
+  Hooks.on("deleteItem", item => {
+    if (isActiveGM() && item.type === "weapon" && item.actor) later(() => weaponChanged(item.actor, item, true));
+  });
   Hooks.on("createChatMessage", message => {
     if (!isActiveGM() || !on()) return;
-    if (message.flags?.pf2e?.context?.type === "attack-roll") later(() => feintUsed(message));
+    if (["attack-roll", "damage-roll"].includes(message.flags?.pf2e?.context?.type)) later(() => feintUsed(message));
     if (message.flags?.pf2e?.context?.type)
       later(() => fascinationCheck(message)); /* code review CM-11 (0.13.6): only a check, damage or save card can be a hostile act */
   });

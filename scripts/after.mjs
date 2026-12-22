@@ -12,6 +12,7 @@ import {
   shieldBlocked,
   medicineDuration,
   demoralizeFrightened,
+  demoralizeImmunity,
   treatBonus,
   frightenedImmunity,
   degreeOf,
@@ -20,6 +21,8 @@ import {
 import { REROLL_WITHIN } from "./commonlogic.mjs";
 import { ageOf } from "./clock.mjs";
 import { gainPlain } from "./sources.mjs";
+import { plainText } from "./dclogic.mjs";
+import { feetBetween, spaceOf } from "./logic.mjs";
 
 const sourceOf = e => e?._stats?.compendiumSource ?? e?.flags?.core?.sourceId ?? e?.sourceId ?? null;
 /* feats and class features (PF2e keeps both as items of type feat) */
@@ -262,7 +265,20 @@ async function shieldBlock(message, rows) {
   );
 }
 
-/** Demoralize: frightened by the result, and immune to this demoralizer's Demoralize for 10 minutes, whatever the result. A target
+/** Is a creature with persistent bleed damage within 30 feet of a token (0.14.4, Blood-Fueled Titter)? */
+function bleedingNear(tok) {
+  const me = tok?.document ?? tok,
+    scene = me?.parent,
+    grid = scene?.grid?.size ?? 100,
+    bleeds = a => (a?.itemTypes?.condition ?? []).some(c => c.slug === "persistent-damage" && c.system?.persistent?.damageType === "bleed");
+  if (bleeds(me?.actor)) return true;
+  return [...(scene?.tokens ?? [])].some(
+    x => bleeds(x.actor) && feetBetween(spaceOf(x, grid), spaceOf(me, grid), scene.grid?.distance ?? 5) <= 30
+  );
+}
+
+/** Demoralize: frightened by the result, and immune to this demoralizer's Demoralize for 10 minutes, whatever the result (0.14.4: or as long
+    as their own abilities say). A target
     already immune to it gets nothing. */
 async function demoralize(message, rows, { actor: who, token: whoTok, degree, patients = null }) {
   const [t] = patients ?? (await patientsOf(message));
@@ -270,6 +286,16 @@ async function demoralize(message, rows, { actor: who, token: whoTok, degree, pa
   const target = t.actor,
     by = whoTok?.name ?? who?.name ?? "?";
   const action = game.pf2e?.actions?.get?.("demoralize");
+  /* 0.14.4: the two creatures' own abilities may change how long it lasts (Unrelenting Terror, Elven Aloofness, ...) */
+  const texts = a => [...(a?.itemTypes?.feat ?? []), ...(a?.itemTypes?.action ?? [])].map(i => ({ name: i.name, text: plainText(i.system?.description?.value ?? "") })),
+    im = demoralizeImmunity({
+      degree,
+      own: texts(who),
+      theirs: texts(target),
+      elf: !!who?.traits?.has?.("elf"),
+      bleeding: bleedingNear(t),
+    }),
+    duration = im.duration;
   const spec = {
     slug: "demoralize-immunity",
     name: `Demoralize Immunity from ${by}`,
@@ -284,7 +310,7 @@ async function demoralize(message, rows, { actor: who, token: whoTok, degree, pa
       system: {
         slug: "demoralize-immunity",
         tokenIcon: { show: true },
-        duration: { value: 10, unit: "minutes", expiry: "turn-start", sustained: false },
+        duration: { ...duration, expiry: "turn-start", sustained: false },
         rules: [],
         description: {
           value: "<p>Temporarily immune to this creature's attempts to Demoralize you (put on by the Conditions Manager).</p>",
@@ -294,7 +320,7 @@ async function demoralize(message, rows, { actor: who, token: whoTok, degree, pa
   };
   let r;
   try {
-    r = await putAfter(target, spec, message.id);
+    r = duration ? await putAfter(target, spec, message.id) : { state: sameAs(target, spec).length ? "before" : "on" };
   } catch (e) {
     console.error(`${ID} | after`, e);
     r = { state: "error" };
@@ -303,8 +329,10 @@ async function demoralize(message, rows, { actor: who, token: whoTok, degree, pa
     state: r.state,
     what: "demoralize",
     by,
-    duration: { value: 10, unit: "minutes" },
+    duration,
     effect: r.effect?.id ?? null,
+    ...(duration ? (im.why ? { because: im.why } : {}) : { free: im.why }),
+    ...(im.gm.length ? { gm: im.gm } : {}),
   });
   if (r.state === "on") {
     const want = demoralizeFrightened(degree);

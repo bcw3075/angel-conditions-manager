@@ -54,7 +54,7 @@ export function reliefOptions(slug, { rank = 1, conds = {}, toxins = [], afflict
       return restorationOptions({ rank, conds, toxins, doomed: conds.doomed ?? 0 });
     case "cleanse-affliction" /* "If it has advanced past stage one, reduce the stage by one", once for a given case */:
       return afflictions
-        .filter(a => Number(a.stage) > 1 && !a.cleansed)
+        .filter(a => (Number(a.stage) > 1 || (a.locked && Number(a.stage) === 1)) && !a.cleansed)
         .map(a => ({
           key: `aff:${a.id}`,
           label: `${a.name}: lessen`,
@@ -104,7 +104,9 @@ export function reliefWords(rec, { gm = false } = {}) {
           : c.ended
             ? `${c.what} ended`
             : c.toxin
-              ? `${c.what} from stage ${c.from} to ${c.to}`
+              ? c.from === c.to
+                ? `${c.what} can be recovered from now` /* 0.14.4: it couldn't go below stage 1 until this spell */
+                : `${c.what} from stage ${c.from} to ${c.to}`
               : c.to > 0
                 ? `${c.what} ${c.from} to ${c.to}`
                 : `${c.what} ${c.from} removed`

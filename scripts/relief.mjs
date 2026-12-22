@@ -67,6 +67,7 @@ const affsOf = actor =>
       stage: x.a.stage,
       restored: !!x.a.restored,
       cleansed: !!x.a.cleansed,
+      locked: x.a.floor?.by === "cleanse" /* 0.14.4: it can't go below stage 1 until this spell */,
       poison: (x.a.traits ?? []).includes("poison"),
       shortStage: x.a.stages?.find(s => s.n === x.a.stage)?.duration,
     }));
