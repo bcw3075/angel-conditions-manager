@@ -13,13 +13,14 @@ How the module's chat lines and windows look, and where its windows open: Foundr
 - **A thing is said once** (CM-1): what a creature's own card says isn't repeated on the spell's (`spell-damage.md`). No module name on a card (CM-2).
 - **A GM's whisper starts with what she must do** (CM-7): "Do by hand for ...", "Put on by hand ...", "Give ... Hit Points back by hand", "Yours to keep track of: ...".
 - **A window opens where it was left** (this browser), and never exactly over another window: it steps one title bar down and right. The Set DC window opens beside the card its button is on instead (CM-6; it opened about 900 px away, mid-map). Only the person's own drag is kept as its place, not Foundry's nudge when a window grows (0.14.5's review).
+- **An Undo says for whom** when another creature's line stands above it ("Undo for Valeros", "Undo for everyone"; 0.14.5's picture review).
 - **A form's button never leaves the screen**: the fields scroll, the button bar doesn't.
 - **What doesn't apply is greyed and says why** (the timed-condition form's Value, number and ending). The creature it is from is never greyed: it is kept with the condition for every length.
 
 ## How it works
 - `buttonRows(html)` runs last on every chat card: this module's buttons that follow each other (`acm-button`, from `shared.mjs`) share a row.
 - `addStyles` puts one `<style>` on the page at `init` (`acm-form` for forms, `acm-timers` for the list), since browsers keep a module's stylesheet across releases.
-- `settle(app, { key, beside })`, called once as a window opens: the place kept in the client setting `windowPlaces` under `key`, or `besideSpot`, or the caller's `first` spot (Timers: just right of the toolbar; the form: beside Timers), else the middle; then `freeSpot` against every other framed window; with a key `keepPlace` then keeps each drag of its title bar or corner (and a resizable window's size). `uilogic.mjs` holds the sums.
+- `settle(app, { key, beside })`, called once as a window opens: the place kept in the client setting `windowPlaces` under `key`, or `besideSpot`, or the caller's `first` spot (Timers: just right of the toolbar; the form: beside the token's own buttons it was opened from, else beside Timers, and so the poison question), else the middle; then `freeSpot` against every other framed window; with a key `keepPlace` then keeps each drag of its title bar or corner (and a resizable window's size). `uilogic.mjs` holds the sums.
 - User settings (they follow the person to any browser): `timersEveryone`, `timedMore`.
 
 ## Checks

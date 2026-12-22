@@ -258,9 +258,12 @@ export async function dropHolds(actor, ids = []) {
     duration"). Sentences about enemies or allies are someone else's (an aura's): left out. Active GM, on createItem. */
 export async function holdsFromEffect(effect) {
   const actor = effect?.actor;
-  if (!isActiveGM() || !holdsSettingOn() || !actor || effect.type !== "effect" || effect.flags?.[ID]?.timed) return null;
+  /* 0.14.5 (live test): the module's own afflictions keep their locks themselves (afflict.mjs), so nothing is left to the GM */
+  const flags = effect?.flags?.[ID];
+  if (!isActiveGM() || !holdsSettingOn() || !actor || effect.type !== "effect" || flags?.timed || flags?.affliction) return null;
   const parts = [effect.system?.description?.value ?? ""];
-  const from = /@UUID\[([^\]]+)\]/.exec(parts[0])?.[1],
+  const link = /@UUID\[([^\]]+)\]/.exec(parts[0])?.[1],
+    from = /conditionitems/.test(link ?? "") ? null : link, /* a condition's own text holds nothing */
     origin = effect.system?.context?.origin?.item ?? null;
   for (const u of [from, origin].filter(Boolean)) {
     const it = await fromUuid(u).catch(() => null);

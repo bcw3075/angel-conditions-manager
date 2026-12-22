@@ -239,6 +239,24 @@ export async function featureTests(root = new URL("../../", import.meta.url).hre
     assert.equal(n, 2); /* minutes 1 and 2; at minute 3 the maximum ends it */
     assert.equal(AF.afflictionsOf(a).length, 0);
   });
+  await check("an affliction's own \"can't reduce\" isn't left to the GM: its lock is held by the affliction", async () => {
+    const SO = await from("sources.mjs");
+    const a = w.actor({ type: "npc", saves: [1] });
+    const arsenic = poison(["sickened 1 (1 minute)"], { name: "Locked" });
+    arsenic.system.description.value = `<p>You can't reduce your sickened condition while affected.</p>${arsenic.system.description.value}`;
+    await AF.afflict(a, arsenic, { degree: 1, dc: 20 });
+    const effect = AF.afflictionsOf(a)[0];
+    assert.deepEqual(aff(a).noReduce, ["sickened"]);
+    const before = w.cards("holdLeft").length;
+    assert.equal(await SO.holdsFromEffect(effect), null);
+    assert.equal(w.cards("holdLeft").length, before);
+    /* the same words on another effect are still the GM's */
+    const [other] = await a.createEmbeddedDocuments("Item", [
+      { type: "effect", name: "Other", system: { description: { value: "<p>You can't reduce your sickened condition while affected.</p>" } }, flags: {} },
+    ]);
+    await SO.holdsFromEffect(other);
+    assert.equal(w.cards("holdLeft").length, before + 1);
+  });
   await check("a dead creature stops saving, and its stage starts again when it lives", async () => {
     const a = w.actor({ type: "npc", saves: [1, 1, 1] });
     await AF.afflict(a, poison(["clumsy 1 (1 day)", "clumsy 2 (1 day)"]), { degree: 1, dc: 20 });

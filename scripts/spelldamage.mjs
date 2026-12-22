@@ -609,9 +609,12 @@ export function renderSpellDamage(message, html) {
     p.textContent = text;
     box.append(p);
   }
+  /* 0.14.5: named, for it stands under the line of someone else ("Goblin Warrior: no damage.") */
+  const hurt = rows.filter(r => r.state === "applied"),
+    label = hurt.length > 1 ? "Undo for everyone" : hurt[0]?.name ? `Undo for ${hurt[0].name}` : "Undo";
   if (undo)
     box.append(
-      button(rows.filter(r => r.state === "applied").length > 1 ? "Undo for everyone" : "Undo", () => askUndo(message, "spellDamage"), {
+      button(label, () => askUndo(message, "spellDamage"), {
         title: "Take back what this spell's roll did to everyone",
         style: "margin:2px 0 4px;",
         what: "undo",

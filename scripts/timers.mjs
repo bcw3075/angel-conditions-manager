@@ -121,9 +121,16 @@ export async function encounterOver(combat) {
   return n;
 }
 
+/** Just right of the Timers list, when it is open. */
+const besideList = () => {
+  const list = app?.rendered && !app.minimized ? app.element.getBoundingClientRect() : null;
+  return list ? { left: list.right + 12, top: list.top } : null;
+};
+
 let toolCount = 0;
-/** The timed-condition window. tokens: the token documents (or actors) it is for; slug: the condition picked already (a drop). */
-export async function openTool({ tokens = null, slug = null, value = 1 } = {}) {
+/** The timed-condition window. tokens: the token documents (or actors) it is for; slug: the condition picked already (a drop);
+    beside: the rectangles of what it was opened from, to stay clear of (the token's own buttons). */
+export async function openTool({ tokens = null, slug = null, value = 1, beside = null } = {}) {
   let list = (tokens ?? canvas?.tokens?.controlled?.map(t => t.document) ?? [])
     .map(t => (t?.actor ? t : (t?.document ?? t)))
     .filter(t => t?.actor || t?.isOwner);
@@ -167,11 +174,11 @@ export async function openTool({ tokens = null, slug = null, value = 1 } = {}) {
     ${group("Whose turn", `<select name="origin">${originOpts.join("")}</select>`, TURN_HINT, { attrs: `data-acm="origin"` })}
     <details ${open ? "open" : ""}><summary>More</summary>
     ${group("Source", `<input type="text" name="source" placeholder="What caused it">`)}
-    ${group("DC", `<input type="number" class="acm-short" name="dc" min="1" max="60"><select name="stat"><option value="fortitude">Fortitude</option><option value="reflex">Reflex</option><option value="will">Will</option></select>`, "", { attrs: `data-tooltip="Sickened's Retch is always Fortitude."` })}
+    ${group("DC", `<input type="number" class="acm-short" name="dc" min="1" max="60" placeholder="none"><select name="stat"><option value="fortitude">Fortitude</option><option value="reflex">Reflex</option><option value="will">Will</option></select>`, "", { attrs: `data-tooltip="Sickened's Retch is always Fortitude."` })}
     ${group("Label", `<input type="text" name="label" placeholder="Effect: (condition)">`)}
     ${
       gm && holdsSettingOn()
-        ? group("Can't go below", `<input type="number" name="floor" min="0" max="20" placeholder="no limit">`, "While this lasts, as Dirge of Doom does for frightened.") +
+        ? group("Can't go below", `<input type="number" name="floor" min="0" max="20" placeholder="no limit">`, "The lowest it can drop to while this lasts (Dirge of Doom: 1).") +
           group("Can't be lowered", `<input type="checkbox" name="lock">`, "", { attrs: `data-tooltip="Nothing lowers or removes it while this lasts."` }) +
           group("Doesn't drop by itself", `<input type="checkbox" name="steady">`, "", { attrs: `data-tooltip="Frightened stays as it is at the end of its turns."` })
         : ""
@@ -192,9 +199,7 @@ export async function openTool({ tokens = null, slug = null, value = 1 } = {}) {
       if (settled) return;
       settled = true;
       wireTool(dialog, conds);
-      /* beside the Timers list it was opened from */
-      const list = app?.rendered && !app.minimized ? app.element.getBoundingClientRect() : null;
-      settle(dialog, { key: "timed", first: list ? { left: list.right + 12, top: list.top } : null });
+      settle(dialog, { key: "timed", first: beside ?? besideList() });
     },
   }).catch(() => null);
   if (!data?.slug) return null;
@@ -424,12 +429,15 @@ const everyone = () => !!game.settings.get(ID, "timersEveryone");
 const iconButton = (what, icon, words, data = "") =>
   `<button type="button" class="icon fa-solid ${icon}" data-acm="${what}" ${data} data-tooltip="${words}" aria-label="${words}"></button>`;
 
+/** A timer's words, its name standing out. */
+const rowHTML = r => (r.words.startsWith(`${r.name}:`) ? `<strong>${esc(r.name)}</strong>${esc(r.words.slice(r.name.length))}` : esc(r.words));
+
 /** One creature: its picture and name, then a row for each timer and each hold. */
 function creatureHTML(c) {
   const who = `data-actor="${esc(c.uuid)}"`;
   const timers = c.timers.map(
-    r => `<div class="acm-row acm-timer" data-id="${r.id}" data-kind="${r.kind}"><img src="${esc(r.img)}" alt=""><span>${esc(r.words)}</span>
-      ${iconButton("open", "fa-eye", "Open", `${who} data-id="${r.id}"`)}${iconButton("remove", "fa-trash", "End it now", `${who} data-id="${r.id}"`)}</div>`
+    r => `<div class="acm-row acm-timer" data-id="${r.id}" data-kind="${r.kind}"><img src="${esc(r.img)}" alt=""><span>${rowHTML(r)}</span>
+      ${iconButton("open", "fa-pen-to-square", "Open its sheet", `${who} data-id="${r.id}"`)}${iconButton("remove", "fa-trash", "End it now", `${who} data-id="${r.id}"`)}</div>`
   );
   const holds = (c.holds ?? []).map(h => `<div class="acm-row acm-hold"><i class="fa-solid fa-lock"></i><span>${esc(h)}</span></div>`);
   return `<section class="acm-creature" ${who}><img class="acm-face" src="${esc(c.img)}" alt=""><div class="acm-what">
@@ -446,7 +454,7 @@ function windowHTML() {
     : `<p>No timers running.</p><p class="hint">Drop a condition, a poison or a disease here to put it on the selected tokens (a poison or disease as a failed save).</p>`;
   return `<div class="acm-list">${list.length ? list.map(creatureHTML).join("") : `<div class="acm-none">${none}</div>`}</div>
     <div class="acm-foot"><footer class="form-footer"><button type="button" data-acm="add-selected"><i class="fa-solid fa-plus"></i> Add a timed condition</button>
-      <label class="checkbox" data-tooltip="Also list the creatures with no timer"><input type="checkbox" data-acm="everyone" ${everyone() ? "checked" : ""}> Everyone</label></footer>
+      <label class="checkbox" data-tooltip="Also list the creatures with no timer"><input type="checkbox" data-acm="everyone" ${everyone() ? "checked" : ""}> Show everyone</label></footer>
       <p class="hint acm-status" data-tooltip="Drop a condition, a poison or a disease on a creature's row, or elsewhere here for the selected tokens. A poison or disease counts as a failed save."><span class="acm-for"></span><span>${game.combat?.started ? `Round ${game.combat.round}` : "Out of combat: by the world clock"}</span></p></div>`;
 }
 
@@ -525,6 +533,7 @@ const sureOf = (item, targets) =>
     yes: { label: "Afflict", icon: "fa-solid fa-check" },
     no: { label: "Cancel" },
     rejectClose: false,
+    render: (_event, dialog) => settle(dialog, { first: besideList() }),
   });
 
 /** What was dropped: { poison } (a poison, disease or ability with stages), { condition: { slug, value } } (its value when it comes from a
@@ -672,7 +681,10 @@ export function timerHooks() {
       ev.preventDefault();
       ev.stopPropagation();
       const sel = canvas.tokens.controlled.map(t => t.document);
-      openTool({ tokens: sel.some(t => t.id === token.id) ? sel : [token] });
+      /* clear of the token and the buttons round it */
+      const parts = [root, ...root.querySelectorAll(".col")].map(e => e.getBoundingClientRect()).filter(r => r.width),
+        card = { left: Math.min(...parts.map(r => r.left)), right: Math.max(...parts.map(r => r.right)) };
+      openTool({ tokens: sel.some(t => t.id === token.id) ? sel : [token], beside: { card, button: b.getBoundingClientRect() } });
     });
     col.appendChild(b);
   });
