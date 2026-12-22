@@ -1,7 +1,7 @@
 /* Buffs from the party's and the GM's own casts (0.1.0): a spell with no damage, save or attack whose text links one spell effect
    goes on by itself, on the active GM's page, and the cast card says who got it. */
 import { ID, applyEffect, spreadsItself, restoreCopies } from "./effect.mjs";
-import { askUndo, button, undoFor, undoOnce } from "./shared.mjs";
+import { askUndo, button, undoFor, undoOnce, oncePerTroop, sameTroop } from "./shared.mjs";
 import { SPELL_COOLDOWN } from "./afterlogic.mjs";
 export { isCastCard };
 import {
@@ -155,15 +155,17 @@ export async function handleCast(message, { blocked = [], secret = [], lost = fa
         const grid = scene.grid?.size ?? 100,
           feet = scene.grid?.distance ?? 5,
           here = spaceOf(token, grid);
-        const caught = scene.tokens.contents.filter(
-          t =>
-            t.id !== token.id &&
-            !t.hidden &&
-            t.actor?.isOfType?.("creature") &&
-            t.actor.isAllyOf?.(caster) &&
-            !isDead(t.actor) &&
-            feetBetween(here, spaceOf(t, grid), feet) <= shape.radius &&
-            lineOfEffect(scene, token, t)
+        const caught = oncePerTroop(
+          scene.tokens.contents.filter(
+            t =>
+              !sameTroop(t, token) &&
+              !t.hidden &&
+              t.actor?.isOfType?.("creature") &&
+              t.actor.isAllyOf?.(caster) &&
+              !isDead(t.actor) &&
+              feetBetween(here, spaceOf(t, grid), feet) <= shape.radius &&
+              lineOfEffect(scene, token, t)
+          )
         );
         for (const t of caught) await put(t, t.actor, false);
       }

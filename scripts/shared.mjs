@@ -105,6 +105,16 @@ export function actorsAround() {
   return [...out.values()];
 }
 
+/* ---------- troops ---------- */
+
+/** The troop a token is part of (PF2e 8.7: a troop stands on the map as up to four tokens, each with its own unlinked actor, that share
+    their hit points; one of them is in the fight), or null. */
+export const troopOf = token => (token?.document ?? token)?.flags?.pf2e?.troop?.id ?? null;
+/** Are these two tokens parts of one troop (or the same token)? */
+export const sameTroop = (a, b) => !!a && !!b && (a.id === b.id || (troopOf(a) != null && troopOf(a) === troopOf(b)));
+/** One token a creature: the first of each troop's. */
+export const oncePerTroop = tokens => tokens.filter((t, i) => troopOf(t) == null || tokens.findIndex(x => sameTroop(x, t)) === i);
+
 /* ---------- the one job queue ---------- */
 
 /* one job at a time, in the order they come. Code review CM-3 (0.13.4): the caller gets the job's own result, so a button around a
@@ -220,8 +230,9 @@ export function askHooks() {
     if (!isActiveGM()) return;
     for (const m of game.messages.contents.slice(-50)) {
       if (isRequest(m)) onRequest(m, m.author, { replay: true });
-      /* a request from 0.13.4 or before, still waiting at the upgrade: taken away (its button can be pressed again) */
-      else if (OLD_REQUEST_KEYS.some(k => m.flags?.[ID]?.[k])) {
+      /* a request from 0.13.4 or before, still waiting at the upgrade: taken away (its button can be pressed again) */ else if (
+        OLD_REQUEST_KEYS.some(k => m.flags?.[ID]?.[k])
+      ) {
         console.warn(`${ID} | an old request card (before 0.13.5) was taken away: press its button again`);
         m.delete().catch(() => null);
       }
@@ -311,7 +322,10 @@ export async function giveBack(actor, n) {
   await actor.update({ "system.attributes.hp.value": Math.min(hp.max, hp.value + n) }, { damageUndo: true });
 }
 /* the copy that counts: PF2e gives a lower second one no rules, so it takes nothing */
-const drainedOn = actor => new Map((actor?.itemTypes?.condition ?? []).filter(c => c.slug === "drained" && c.active !== false).map(c => [c.id, Number(c.value) || 1]));
+const drainedOn = actor =>
+  new Map(
+    (actor?.itemTypes?.condition ?? []).filter(c => c.slug === "drained" && c.active !== false).map(c => [c.id, Number(c.value) || 1])
+  );
 /** Do something that puts conditions back (an Undo) with the hit points as they were: drained put back would take its own again (0.14.4). */
 export async function sameHp(actor, fn) {
   const before = hpOf(actor)?.value ?? null,

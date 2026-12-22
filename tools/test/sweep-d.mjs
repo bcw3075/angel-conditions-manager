@@ -406,6 +406,24 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     assert.equal(conds(e), "frightened 1, stunned 1");
   });
 
+  await check("a troop's other tokens: their frightened goes down with the troop's turn, and their hit points falling with it bring no card of their own", async () => {
+    const [x, y] = [0, 0].map(() => w.actor({ name: "Troop", type: "npc", hp: 20, max: 20 })),
+      c = fight(x);
+    put([
+      [x, 0],
+      [y, 2],
+    ]);
+    for (const a of [x, y]) a.token.flags = { pf2e: { troop: { id: "tr" } } };
+    await y.increaseCondition("frightened", { value: 2 });
+    await T.reduceFrightened(c.turns[0]);
+    assert.equal(conds(y), "frightened 1");
+    const made = await said(() => y.update({ "system.attributes.hp.value": 0 }, { fromTroop: true }));
+    assert.equal(made.length, 0);
+    await x.update({ "system.attributes.hp.value": 0 }, { fromTroop: true });
+    const hit = await said(() => down(y)); /* the token that was hit isn't the one in the fight */
+    assert.ok(hit.length && (c.turns[0].defeated || c.turns[0].isDefeated));
+  });
+
   /* ---------- D5, D7 ---------- */
   await check("D5 Numb to Death waits for regained Hit Points", async () => {
     const a = w.actor({ feats: ["numb-to-death"] });

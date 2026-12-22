@@ -17,6 +17,7 @@ import {
   tokenOf,
   undoFor,
   undoOnce,
+  sameTroop,
 } from "./shared.mjs";
 import { readAbilities, setsOff, dealtFromOptions, basicMultiplier, triggerWords, wordsOf, takenTypes } from "./triggerlogic.mjs";
 import { feetBetween, spaceOf } from "./logic.mjs";
@@ -198,7 +199,13 @@ export async function onDamageTaken(message) {
     const by = message.flags?.pf2e?.origin?.uuid ?? null,
       one = off === "ask" ? { ...f, reading: { ...f.reading, auto: [], gm: true }, asked: by } : f;
     /* 0.14.4: once an ability and weapon, not at every hit */
-    if (by && one.asked && game.messages.contents.some(m => m.flags?.[ID]?.trigger?.asked === by && m.flags[ID].trigger.item === f.item.uuid && m.flags[ID].trigger.actor === actor.uuid))
+    if (
+      by &&
+      one.asked &&
+      game.messages.contents.some(
+        m => m.flags?.[ID]?.trigger?.asked === by && m.flags[ID].trigger.item === f.item.uuid && m.flags[ID].trigger.actor === actor.uuid
+      )
+    )
       continue;
     /* and one reminder a blow: a second reading of the same ability that puts nothing on says nothing new */
     if (!one.reading.auto.length && fire.some(x => x.item.id === f.item.id)) continue;
@@ -232,7 +239,12 @@ async function typeAnswers(uuid, dealt) {
 const tookWords = dealt => ((dealt?.types ?? []).length ? dealt.types.join(" and ") : "");
 
 /** Fire one ability: the card first (saves point at it), then the splash's saves and what goes on the creature itself. */
-export async function fireAbility(actor, item, reading, { from = null, dealt = null, depth = 0, token: tok = null, origin = null, asked = null } = {}) {
+export async function fireAbility(
+  actor,
+  item,
+  reading,
+  { from = null, dealt = null, depth = 0, token: tok = null, origin = null, asked = null } = {}
+) {
   const token = tok ?? tokenOf(actor),
     scene = token?.parent ?? null,
     name = token?.name ?? actor.name,
@@ -273,9 +285,17 @@ export async function fireAbility(actor, item, reading, { from = null, dealt = n
       feet = scene.grid?.distance ?? 5,
       here = spaceOf(token, grid);
     if (p.reach > 5 && canvas?.scene?.id !== scene.id) walls = false;
+    const mine = []; /* a troop is splashed once, and never by its own */
     for (const t of scene.tokens.contents) {
-      if ((t.id === token.id && !p.self) || !t.actor?.isOfType?.("creature") || isDead(t.actor)) continue;
+      if (
+        (sameTroop(t, token) && !(p.self && t.id === token.id)) ||
+        mine.some(x => sameTroop(x, t)) ||
+        !t.actor?.isOfType?.("creature") ||
+        isDead(t.actor)
+      )
+        continue;
       if (feetBetween(here, spaceOf(t, grid), feet) > p.reach || (p.reach > 5 && !lineOfEffect(scene, token, t))) continue;
+      mine.push(t);
       rows.push({
         token: t.uuid,
         actor: t.actor.uuid,
@@ -338,7 +358,8 @@ export async function fireAbility(actor, item, reading, { from = null, dealt = n
         });
         if (r.effect) undo.made.push(r.effect.id);
         if (r.old?.length) undo.old.push(...r.old); /* review 0.12.0, 5: a renewed effect's earlier copy comes back on Undo */
-        const what = r.effect?.name?.replace(/^(?:Spell )?Effect:\s*/i, "") || (p.name === "its effect" ? `the effect of ${item.name}` : p.name);
+        const what =
+          r.effect?.name?.replace(/^(?:Spell )?Effect:\s*/i, "") || (p.name === "its effect" ? `the effect of ${item.name}` : p.name);
         done.push(
           r.state === "on" || r.state === "renewed"
             ? `${name} gets ${what}.`

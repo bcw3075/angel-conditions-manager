@@ -19,6 +19,7 @@ import {
   tokenOf,
   undoFor,
   undoOnce,
+  sameTroop,
 } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { degreeOf } from "./afterlogic.mjs";
@@ -150,7 +151,13 @@ const offGuardVs = (sig, reach = "melee") => ({
 });
 /** Off-guard to everyone's attacks of a kind (0.14.4: a scoundrel's critical Feint), on the target itself: PF2e puts it on only in an attack's
     own reckoning, where the attack's options are known. */
-const offGuardToAll = reach => ({ key: "GrantItem", uuid: condUuid("off-guard"), inMemoryOnly: true, allowDuplicate: true, predicate: REACH[reach] });
+const offGuardToAll = reach => ({
+  key: "GrantItem",
+  uuid: condUuid("off-guard"),
+  inMemoryOnly: true,
+  allowDuplicate: true,
+  predicate: REACH[reach],
+});
 
 /** The grips on a creature, by grappler token uuid (or all). */
 /** The token ids of the creatures whose grips hold this creature (0.11.0 review: the Runner aims its monster's Escape at one of them). */
@@ -374,9 +381,14 @@ const weaponOf = (actor, item) =>
     unless one is marked held. */
 function weaponStrikes(actor) {
   const list = (actor.system?.actions ?? [])
-    .filter(a => a.type === "strike" && a.item && a.item.system?.category !== "unarmed" && !(a.item.system?.traits?.value ?? []).includes("unarmed"))
+    .filter(
+      a =>
+        a.type === "strike" && a.item && a.item.system?.category !== "unarmed" && !(a.item.system?.traits?.value ?? []).includes("unarmed")
+    )
     .map(a => ({ a, w: weaponOf(actor, a.item), npc: a.item.type !== "weapon" }))
-    .filter(x => x.w && (x.npc ? !["dropped", "stowed"].includes(x.w.system?.equipped?.carryType) : x.w.system?.equipped?.carryType === "held"));
+    .filter(
+      x => x.w && (x.npc ? !["dropped", "stowed"].includes(x.w.system?.equipped?.carryType) : x.w.system?.equipped?.carryType === "held")
+    );
   const held = list.filter(x => x.w.system?.equipped?.carryType === "held");
   return held.length ? held : list;
 }
@@ -439,7 +451,10 @@ export async function weaponChanged(actor, weapon, gone = false) {
   if (!out.length) return [];
   const tok = tokenOf(actor),
     removed = out.map(e => e.toObject());
-  await actor.deleteEmbeddedDocuments("Item", out.map(e => e.id).filter(id => actor.items.has(id)));
+  await actor.deleteEmbeddedDocuments(
+    "Item",
+    out.map(e => e.id).filter(id => actor.items.has(id))
+  );
   const name = tok?.name ?? actor.name;
   const rows = [
     {
@@ -461,7 +476,9 @@ async function drop(targetTok) {
   const target = targetTok.actor,
     name = targetTok.name ?? target.name,
     marked = heldWeapons(target),
-    held = marked.length ? marked : [...new Set(weaponStrikes(target).map(x => x.w))]; /* 0.14.4: an NPC's weapon is often not marked held */
+    held = marked.length
+      ? marked
+      : [...new Set(weaponStrikes(target).map(x => x.w))]; /* 0.14.4: an NPC's weapon is often not marked held */
   if (!held.length && target.type === "npc") return { state: "no-weapon", drop: true, name, actor: target.uuid, gmOnly: true };
   if (held.length !== 1) return { state: "nodrop", name, actor: target.uuid, hidden: hiddenTok(targetTok) };
   const w = held[0],
@@ -492,9 +509,13 @@ async function feint(message, tok, targetTok, how) {
         text: `${shownName(tok)} is off-guard to this creature's melee attacks until the end of its next turn (a critically failed Feint).`,
       },
     ]);
-    return [{ state: "feint-self", name, by, actor: target.uuid, made: eff ? [eff.id] : [], hidden: hiddenTok(tok) || hiddenTok(targetTok) }];
+    return [
+      { state: "feint-self", name, by, actor: target.uuid, made: eff ? [eff.id] : [], hidden: hiddenTok(tok) || hiddenTok(targetTok) },
+    ];
   }
-  const texts = [...(actor.itemTypes?.feat ?? []), ...(actor.itemTypes?.action ?? [])].map(i => plainText(i.system?.description?.value ?? "")),
+  const texts = [...(actor.itemTypes?.feat ?? []), ...(actor.itemTypes?.action ?? [])].map(i =>
+      plainText(i.system?.description?.value ?? "")
+    ),
     own = feintReach(texts),
     crit = how === "crit" || own.turn,
     words = reachWords(own.reach),
@@ -678,7 +699,10 @@ async function grapplerOut(tokens, why, { gone = false, down = true } = {}) {
     });
     if (!list.length) continue;
     const removed = list.map(e => e.toObject());
-    await actor.deleteEmbeddedDocuments("Item", list.map(e => e.id).filter(id => actor.items.has(id)));
+    await actor.deleteEmbeddedDocuments(
+      "Item",
+      list.map(e => e.id).filter(id => actor.items.has(id))
+    );
     rows.push({
       state: "ended",
       name: tok?.name ?? actor.name,
@@ -702,7 +726,9 @@ const isDefeated = c => !!(c?.isDefeated ?? c?.defeated);
 /** A creature that dropped to 0 HP: dead lets go. Knocked out or dying lets go by its condition (its own hook); kept up, not at all. */
 function killed(actor) {
   if ((actor.system?.attributes?.hp?.value ?? 1) > 0 || ["unconscious", "dying"].some(s => actor.hasCondition?.(s))) return;
-  const dead = actor.statuses?.has?.("dead") || (game.combats?.contents ?? []).some(c => (c.combatants?.contents ?? c.turns ?? []).some(x => x.actor === actor && isDefeated(x)));
+  const dead =
+    actor.statuses?.has?.("dead") ||
+    (game.combats?.contents ?? []).some(c => (c.combatants?.contents ?? c.turns ?? []).some(x => x.actor === actor && isDefeated(x)));
   if (dead || !takingOver("dying")) return grapplerOut(tokensOf(actor), "is dead", { gone: true });
 }
 /** PF2e's Undo of the blow that took the grappler out (it brought its hit points from what they are again to 0): what it held is held
@@ -715,12 +741,21 @@ async function gripsBack(message) {
   if (!(took > 0) || (hpOf(actor)?.value ?? 0) > took) return;
   const card = game.messages.contents.findLast(m => {
     const mv = m.flags?.[ID]?.maneuver;
-    return mv?.kind === "ended" && !mv.undone && (m.timestamp ?? 0) >= (message.timestamp ?? 0) && mv.rows.some(r => r.grappler === actor.uuid && r.down);
+    return (
+      mv?.kind === "ended" &&
+      !mv.undone &&
+      (m.timestamp ?? 0) >= (message.timestamp ?? 0) &&
+      mv.rows.some(r => r.grappler === actor.uuid && r.down)
+    );
   });
   if (!card) return;
   if (hpOf(actor)?.value > 0 && !actor.hasCondition?.("unconscious")) await undoManeuver(card);
 }
-const tokensOf = actor => [...new Set([...(actor?.getActiveTokens?.(false, true) ?? []), actor?.token, tokenOf(actor)].filter(Boolean).map(t => t.document ?? t))];
+/* a troop's (0.14.4): every token of it, since any of them may hold somebody */
+const tokensOf = actor => {
+  const own = [...(actor?.getActiveTokens?.(false, true) ?? []), actor?.token, tokenOf(actor)].filter(Boolean).map(t => t.document ?? t);
+  return [...new Set(own.flatMap(t => [t, ...(t.parent?.tokens ?? []).filter(x => sameTroop(x, t))]))];
+};
 
 /* 0.14.4: a one-attack Feint's effect a miss used up, by the attacker (this page's memory: only a reroll a moment later asks for it) */
 const missed = new Map();
@@ -736,7 +771,12 @@ async function feintUsed(message) {
       const m = e.flags[ID].maneuver;
       return m.oneAttack === token && (has("item:melee") || ((m.reach ?? "melee") !== "melee" && has("item:ranged")));
     }),
-    end = list => list.length && actor.deleteEmbeddedDocuments("Item", list.map(e => e.id).filter(id => actor.items.has(id))),
+    end = list =>
+      list.length &&
+      actor.deleteEmbeddedDocuments(
+        "Item",
+        list.map(e => e.id).filter(id => actor.items.has(id))
+      ),
     spent = mine.filter(e => e.flags[ID].maneuver.spent);
   if (ctx.type === "damage-roll") return void (await end(spent));
   const hit = ![0, 1].includes(degreeOf(ctx.outcome)); /* no result known: it may have hit */
@@ -969,20 +1009,21 @@ export function maneuverHooks() {
   });
   /* 0.14.4: a grappler that can't hold any more */
   Hooks.on("updateCombatant", (c, ch) => {
-    if (isActiveGM() && ch?.defeated) afterDown(() => isDefeated(c) && grapplerOut([c.token], "is defeated", { gone: true }));
+    if (isActiveGM() && ch?.defeated) afterDown(() => isDefeated(c) && grapplerOut(tokensOf(c.actor), "is defeated", { gone: true }));
   });
   Hooks.on("deleteCombatant", c => {
-    if (isActiveGM()) later(() => grapplerOut([c.token], "left the fight", { gone: true, down: false }));
+    if (isActiveGM()) later(() => grapplerOut([c.token, ...tokensOf(c.actor)], "left the fight", { gone: true, down: false }));
   });
   Hooks.on("deleteToken", tokenDoc => {
     if (isActiveGM()) later(() => grapplerOut([tokenDoc], "is gone", { gone: true, down: false }));
   });
-  Hooks.on("updateActor", (actor, ch) => {
-    if (!isActiveGM() || ch?.system?.attributes?.hp?.value === undefined) return;
+  Hooks.on("updateActor", (actor, ch, options) => {
+    if (!isActiveGM() || options?.fromTroop || ch?.system?.attributes?.hp?.value === undefined) return;
     if (actor.system?.attributes?.hp?.value <= 0 && !usesDying(actor)) afterDown(() => killed(actor));
   });
   Hooks.on("updateChatMessage", (message, ch) => {
-    if (isActiveGM() && on() && foundry.utils.getProperty(ch, "flags.pf2e.appliedDamage.isReverted")) afterDown(() => gripsBack(message)); /* its hit points and its waking have arrived by then */
+    if (isActiveGM() && on() && foundry.utils.getProperty(ch, "flags.pf2e.appliedDamage.isReverted"))
+      afterDown(() => gripsBack(message)); /* its hit points and its waking have arrived by then */
   });
   Hooks.on("createItem", item => {
     if (isActiveGM() && item.type === "condition" && ["unconscious", "dying"].includes(item.slug) && item.actor)

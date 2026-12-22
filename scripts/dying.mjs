@@ -19,6 +19,7 @@ import {
   tokenOf,
   undoFor,
   undoOnce,
+  sameTroop,
 } from "./shared.mjs";
 import { takingOver, workbenchDoes } from "./takeover.mjs";
 import { REROLL_WITHIN } from "./commonlogic.mjs";
@@ -109,7 +110,7 @@ const slugs = (actor, type) =>
 function combatantOf(actor, token = tokenOf(actor)) {
   for (const c of game.combats ?? []) {
     if (!c.started) continue;
-    const x = c.combatants.find(b => (token && b.tokenId === token.id) || (!token && b.actor === actor));
+    const x = c.combatants.find(b => (token && (b.tokenId === token.id || sameTroop(b.token, token))) || (!token && b.actor === actor));
     if (x) return x;
   }
   return null;
@@ -141,7 +142,10 @@ const tellFailed = (actor, failed) =>
 /** A whole job of ours on a creature (0.14.4): hushed, and when it fails the GM is told instead of being left with half of it. */
 const change = (actor, fn) =>
   hushed(actor, fn).catch(async e => {
-    await tellGM(actor, `${nameOf(actor)}: a change to its dying, wounded or unconscious stopped halfway (${e.message}). Check them by hand.`);
+    await tellGM(
+      actor,
+      `${nameOf(actor)}: a change to its dying, wounded or unconscious stopped halfway (${e.message}). Check them by hand.`
+    );
     throw e;
   });
 /** Mark a card as acted on. A card that is gone (deleted since) is no reason to leave the creature as it is (0.14.4). */
@@ -526,7 +530,10 @@ export async function enemyDown(actor, facts = {}) {
     snap = snapshot(actor, combatant);
   /* 0.14.4: Ferocity, a regeneration, a vampire: not dead by itself. Already down, another blow changes nothing for these */
   const kept = facts.noSave ? null : staysUp(actor, facts, snap),
-    up = facts.nonlethal && kept?.kind !== "ferocity" ? null : kept; /* a nonlethal blow kills nobody; Ferocity keeps its creature from being knocked out too */
+    up =
+      facts.nonlethal && kept?.kind !== "ferocity"
+        ? null
+        : kept; /* a nonlethal blow kills nobody; Ferocity keeps its creature from being knocked out too */
   if (up && !facts.dropped) return null;
   if (up?.kind === "ferocity") return change(actor, () => monsterFerocity(actor, token, combatant, snap, facts, up));
   if (up)
@@ -602,10 +609,17 @@ export async function hurt(actor, facts = {}) {
     snap = snapshot(actor, combatant);
   if (snap.dead || from >= maxOf(actor)) return null;
   return change(actor, async () => {
-    const r = facts.instant ? { dying: maxOf(actor), dead: true } : capped(actor, hurtWhileDying({ dying: from, crit: !!facts.crit, max: maxOf(actor) }), facts);
+    const r = facts.instant
+      ? { dying: maxOf(actor), dead: true }
+      : capped(actor, hurtWhileDying({ dying: from, crit: !!facts.crit, max: maxOf(actor) }), facts);
     if (r.dead) await die(actor, combatant);
     else await setValue(actor, "dying", r.dying);
-    return card(actor, token, { kind: "hurt", from, dying: r.dying, dead: r.dead, crit: !!facts.crit, ...(r.regen ? { regen: true } : {}) }, { snap, facts, combatant });
+    return card(
+      actor,
+      token,
+      { kind: "hurt", from, dying: r.dying, dead: r.dead, crit: !!facts.crit, ...(r.regen ? { regen: true } : {}) },
+      { snap, facts, combatant }
+    );
   });
 }
 
@@ -646,7 +660,8 @@ export async function dyingLost(actor) {
   const token = tokenOf(actor),
     combatant = combatantOf(actor, token),
     snap = snapshot(actor, combatant);
-  if (hpOf(actor) <= 0) snap.unconscious = true; /* 0.14.3: dying took its unconscious with it: the Undo takes back the wounded, never leaves it awake at 0 HP */
+  if (hpOf(actor) <= 0)
+    snap.unconscious = true; /* 0.14.3: dying took its unconscious with it: the Undo takes back the wounded, never leaves it awake at 0 HP */
   return change(actor, async () => {
     const w = await woundOnLosing(actor);
     if (hpOf(actor) <= 0) await setUnconscious(actor, true);
@@ -936,8 +951,7 @@ export async function doomedNow(actor) {
     the HP agrees with it. The HP stays as PF2e set it. */
 export async function damageUndone(actor, message = null) {
   if (!actor || !on()) return null;
-  const cards = () =>
-    game.messages.contents.filter(x => x.flags?.[ID]?.dyingCard?.actor === actor.uuid && !x.flags[ID].dyingCard.undone);
+  const cards = () => game.messages.contents.filter(x => x.flags?.[ID]?.dyingCard?.actor === actor.uuid && !x.flags[ID].dyingCard.undone);
   const DOWN = ["knockout", "enemy", "ferocity"];
   let mine = message ? cards().findLast(x => x.flags[ID].dyingCard.from === message.id) : null;
   if (!mine) {
@@ -981,7 +995,8 @@ export async function damageUndone(actor, message = null) {
       if (!(await undoDying(newer, { keepHp: true }))) break;
     }
   const newest = cards().findLast(x => x.flags[ID].dyingCard.snap);
-  if (DOWN.includes(d.kind) && newest && newest.id !== mine.id && (newest.timestamp ?? 0) > (mine.timestamp ?? 0)) return healedUp(actor, { healed: false }); /* never left dying above 0 HP */
+  if (DOWN.includes(d.kind) && newest && newest.id !== mine.id && (newest.timestamp ?? 0) > (mine.timestamp ?? 0))
+    return healedUp(actor, { healed: false }); /* never left dying above 0 HP */
   const done = await undoDying(mine, { keepHp: true, whole: true });
   if (done && d.kind === "ferocity") {
     /* Ferocity's own 1 HP, and its temporary HP, go too: PF2e added back what the blow took on top of them */
@@ -1094,6 +1109,7 @@ export function dyingHooks() {
   });
   Hooks.on("updateActor", (actor, changes, options, userId) => {
     if (!isActiveGM() || !on() || isQuiet(actor, userId) || !foundry.utils.hasProperty(changes, "system.attributes.hp.value")) return;
+    if (options.fromTroop) return; /* 0.14.4: a troop's other tokens follow the one that was hit */
     if ("finePowder" in options) return; /* PF2e's applyDamage: its damage-taken card says more (critical, nonlethal) */
     if (options.damageUndo) {
       /* review 2: PF2e's own undo of a damage card: what that damage made this module do is taken back too (HP as PF2e set it). 0.14.3:

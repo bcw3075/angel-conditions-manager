@@ -4,7 +4,7 @@
    turn, not to a card, so cm-1's card rule doesn't apply). All of it runs on the active GM's page only, where PF2e fires its turn
    events. */
 import { ID, nameHidden } from "./effect.mjs";
-import { askUndo, button, docSync, esc, gmIds, isActiveGM, later, undoFor, undoOnce } from "./shared.mjs";
+import { askUndo, button, docSync, esc, gmIds, isActiveGM, later, undoFor, undoOnce, sameTroop, troopOf } from "./shared.mjs";
 import {
   WORKBENCH,
   DOUBLE_FRIGHT,
@@ -30,6 +30,10 @@ export function actorsOfTurn(combatant) {
   const actor = combatant?.actor;
   if (!actor) return [];
   const out = [actor];
+  /* 0.14.4: a troop's other tokens have no turn of their own; a condition a save gave one of them runs with the troop's turn */
+  if (troopOf(combatant.token))
+    for (const t of combatant.token.parent?.tokens ?? [])
+      if (t.actor && !out.includes(t.actor) && sameTroop(t, combatant.token)) out.push(t.actor);
   if (actor.isOfType?.("character")) {
     const own = a => !!(combatant.parent ?? combatant.combat)?.combatants?.some?.(c => c.actor === a);
     if (actor.familiar) out.push(actor.familiar);

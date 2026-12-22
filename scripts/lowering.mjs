@@ -18,13 +18,25 @@ import {
   trusted,
   undoFor,
   undoOnce,
+  oncePerTroop,
+  sameTroop,
 } from "./shared.mjs";
 import { isCastCard, feetBetween, spaceOf, isEmanation } from "./logic.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { readOnGain, readWouldGain, readTurnAura, readUse, lowerWords, readInstead } from "./lowerlogic.mjs";
 import { putTimed } from "./timers.mjs";
 import { readHolds, sentences } from "./sourcelogic.mjs";
-import { lowerCondition, turnEndTime, restoreLowered, addHolds, dropHolds, runningOf, recordRunning, copiesOf, gainPlain } from "./sources.mjs";
+import {
+  lowerCondition,
+  turnEndTime,
+  restoreLowered,
+  addHolds,
+  dropHolds,
+  runningOf,
+  recordRunning,
+  copiesOf,
+  gainPlain,
+} from "./sources.mjs";
 import { counteractSlugs } from "./counteract.mjs";
 import { MAGIC } from "./commonlogic.mjs";
 
@@ -261,7 +273,8 @@ const timeOf = giver => {
 async function swapInstead(actor, item, rule) {
   const c = copiesOf(actor, item.slug).find(x => x.id === item.id);
   if (!c) return { gm: `${item.slug} is no longer there` };
-  if (c.kind === "granted" || c.kind === "affliction" || c.locked) return { gm: `${item.slug} comes from an effect that would give it again` };
+  if (c.kind === "granted" || c.kind === "affliction" || c.locked)
+    return { gm: `${item.slug} comes from an effect that would give it again` };
   const time = c.kind === "timed" ? timeOf(c.giver) : null;
   const value = item.value ?? null,
     changes = [],
@@ -304,7 +317,11 @@ async function swapInstead(actor, item, rule) {
       lowered.push(`${l.slug} ${res.from} → ${res.to}`);
     }
   }
-  return { changes, made, words: `${said} instead of ${item.slug}${value ? ` ${value}` : ""}${lowered.length ? `; ${lowered.join(", ")}` : ""}` };
+  return {
+    changes,
+    made,
+    words: `${said} instead of ${item.slug}${value ? ` ${value}` : ""}${lowered.length ? `; ${lowered.join(", ")}` : ""}`,
+  };
 }
 
 /** A condition arrived (active GM, queued): a creature rule that swaps it does so now, or offers the swap (a reaction: a button for the
@@ -322,7 +339,9 @@ export async function insteadArrive(item) {
   const rec = { source: rule.name, kind: "instead", actor: actor.uuid, rows: [], changes: [], made: [], undone: false, words: [] };
   if (rule.choice) {
     rec.offer = { item: item.id, slug: item.slug, value: item.value ?? null, rule, done: false };
-    rec.words = [`${rule.name}: ${name} may become ${rule.to}${rule.value ? ` ${rule.value}` : ""} instead of ${item.slug}${item.value ? ` ${item.value}` : ""} (a reaction).`];
+    rec.words = [
+      `${rule.name}: ${name} may become ${rule.to}${rule.value ? ` ${rule.value}` : ""} instead of ${item.slug}${item.value ? ` ${item.value}` : ""} (a reaction).`,
+    ];
   } else {
     const res = await swapInstead(actor, item, rule);
     if (res.gm) rec.words = [`${rule.name}: ${name} would become ${rule.to} instead of ${item.slug}, but ${res.gm}: left to the GM.`];
@@ -349,7 +368,10 @@ export async function pickInstead(message) {
     item = actor?.items.get(rec.offer.item);
   const name = tokenOf(actor)?.name ?? actor?.name ?? "";
   if (!actor || !item) {
-    return message.update({ [`flags.${ID}.lowering.offer.done`]: true, [`flags.${ID}.lowering.words`]: [...rec.words, `${rec.offer.slug} is gone already.`] });
+    return message.update({
+      [`flags.${ID}.lowering.offer.done`]: true,
+      [`flags.${ID}.lowering.words`]: [...rec.words, `${rec.offer.slug} is gone already.`],
+    });
   }
   const res = await swapInstead(actor, item, rec.offer.rule);
   return message.update({
@@ -391,7 +413,8 @@ async function reach(message, row, user) {
   if (row.who === "target") {
     const t = (await Promise.all((message.flags?.[ID]?.targets ?? []).map(u => fromUuid(u).catch(() => null)))).filter(x => x?.actor);
     /* a foe still targeted from the last Strike isn't who the salts are for */
-    if (row.orSelf && !t.some(x => x.actor === user || !enemyOf(x.actor, user))) return { list: [{ actor: user, token: tok }] }; /* 0.14.3: "used on yourself or a creature within your reach" */
+    if (row.orSelf && !t.some(x => x.actor === user || !enemyOf(x.actor, user)))
+      return { list: [{ actor: user, token: tok }] }; /* 0.14.3: "used on yourself or a creature within your reach" */
     return t.length === 1
       ? { list: [{ actor: t[0].actor, token: t[0] }] }
       : { gm: t.length ? "more than one creature targeted" : "no creature targeted" };
@@ -402,16 +425,16 @@ async function reach(message, row, user) {
     grid = scene.grid?.size ?? 100,
     sq = scene.grid?.distance ?? 5,
     here = spaceOf(tok, grid);
-  const list = scene.tokens.contents
-    .filter(
+  const list = oncePerTroop(
+    scene.tokens.contents.filter(
       t =>
-        t.id !== tok.id &&
+        !sameTroop(t, tok) &&
         t.actor?.isOfType?.("creature") &&
         t.actor.isAllyOf?.(user) &&
         !isDead(t.actor) &&
         feetBetween(here, spaceOf(t, grid), sq) <= row.feet
     )
-    .map(t => ({ actor: t.actor, token: t }));
+  ).map(t => ({ actor: t.actor, token: t }));
   if (row.who === "self+allies") list.unshift({ actor: user, token: tok });
   return { list };
 }
@@ -550,13 +573,15 @@ const near = (tok, feet, test) => {
   const grid = scene.grid?.size ?? 100,
     sq = scene.grid?.distance ?? 5,
     here = spaceOf(tok, grid);
-  return scene.tokens.contents.filter(
-    t =>
-      t.id !== tok.id &&
-      t.actor?.isOfType?.("creature") &&
-      !isDead(t.actor) &&
-      test(t.actor) &&
-      feetBetween(here, spaceOf(t, grid), sq) <= feet
+  return oncePerTroop(
+    scene.tokens.contents.filter(
+      t =>
+        !sameTroop(t, tok) &&
+        t.actor?.isOfType?.("creature") &&
+        !isDead(t.actor) &&
+        test(t.actor) &&
+        feetBetween(here, spaceOf(t, grid), sq) <= feet
+    )
   );
 };
 
@@ -573,7 +598,7 @@ export function auraAtTurnEnd(actor) {
     here = spaceOf(tok, grid);
   for (const t of scene.tokens.contents) {
     const a = t.actor;
-    if (!a || a === actor || isDead(a)) continue;
+    if (!a || a === actor || sameTroop(t, tok) || isDead(a)) continue;
     const rules = ownRules(a).auras;
     if (!rules.lower.length && !rules.floor.length) continue;
     const d = feetBetween(here, spaceOf(t, grid), sq);

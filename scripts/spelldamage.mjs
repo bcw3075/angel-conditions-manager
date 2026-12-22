@@ -11,7 +11,7 @@
      applied (its buttons stand down: nothing applies twice), and the card's line says who got what, with the GM's Undo.
    The Encounter Runner's cards and monsters stay the Runner's (cm-1). */
 import { ID, nameHidden } from "./effect.mjs";
-import { askUndo, button, damageCardAfter, isActiveGM, later, undoFor, undoOnce } from "./shared.mjs";
+import { askUndo, button, damageCardAfter, isActiveGM, later, undoFor, undoOnce, sameTroop, troopOf } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { degreeOf, planTarget, missDamage, damageWords, meets, squareCentres, casterCounts } from "./spelldamagelogic.mjs";
 import { otherSave } from "./spellsavelogic.mjs";
@@ -168,7 +168,9 @@ function targetsOf(message, span, spell) {
 const notItsSave = (stat, spell) =>
   !!otherSave(
     stat,
-    String(spell?.description ?? spell?.system?.description?.value ?? "").replace(/@Localize\[([^\]]+)\]/g, (m, k) => game.i18n.localize(k)),
+    String(spell?.description ?? spell?.system?.description?.value ?? "").replace(/@Localize\[([^\]]+)\]/g, (m, k) =>
+      game.i18n.localize(k)
+    ),
     spell?.system?.defense?.save?.statistic ?? null
   );
 
@@ -212,7 +214,8 @@ function saveOf(message, token, span, others, old = null) {
     const m = span.all[i];
     if (m === message || m.flags?.pf2e?.origin?.uuid !== span.origin) continue;
     if (others.used.has(m.id) || i < others.last) continue;
-    if (answered && (!m.flags?.pf2e?.context?.isReroll || others.orphan)) continue; /* the newest damage whose save was taken away is the one rerolled */
+    if (answered && (!m.flags?.pf2e?.context?.isReroll || others.orphan))
+      continue; /* the newest damage whose save was taken away is the one rerolled */
     const r = rowOn(m, token, spell);
     if (r) return r;
     const ctx = m.flags?.pf2e?.context;
@@ -251,7 +254,13 @@ async function rollHiddenSave(token, spell, message) {
     Number(spell.spellcasting?.statistic?.dc?.value) ||
     null;
   if (!stat || !dc) return false;
-  await stat.roll({ dc: { value: dc }, item: spell, origin: message.actor ?? undefined, skipDialog: true, messageMode: "gm" }); /* PF2e checks take messageMode, not rollMode (traps; found live in 0.13.11) */
+  await stat.roll({
+    dc: { value: dc },
+    item: spell,
+    origin: message.actor ?? undefined,
+    skipDialog: true,
+    messageMode: "gm",
+  }); /* PF2e checks take messageMode, not rollMode (traps; found live in 0.13.11) */
   return true;
 }
 
@@ -282,7 +291,7 @@ async function applyTo(message, token, multiplier, outcome = null) {
     skipIWR: multiplier <= 0,
     rollOptions,
     shieldBlockRequest: false,
-    outcome, /* review 9: this target's own attack result, not the card's */
+    outcome /* review 9: this target's own attack result, not the card's */,
   });
   return damageCardAfter(before, actor);
 }
@@ -325,7 +334,31 @@ export async function handleSpellDamage(message) {
     rows[id] = row;
     await message.update({ ...more, [`flags.${ID}.spellDamage.rows.${id}`]: row }); /* review 11: each target kept as it is done */
   };
+  /* 0.14.4: a troop is up to four tokens that share their hit points: the first whose result is known takes it for all of them */
+  const twinDone = t =>
+    troopOf(t) != null &&
+    Object.values(rows).some(r => r.token !== t.id && !r.twin && ANSWERED.has(r.state) && sameTroop(t, t.parent?.tokens?.get?.(r.token)));
+  const settleTwin = t =>
+    rows[t.id]?.twin
+      ? null
+      : write(
+          t.id,
+          {
+            name: t.name,
+            token: t.id,
+            actor: t.actor.uuid,
+            hidden: !!t.hidden || nameHidden(t),
+            state: "none",
+            why: "part of the same troop",
+            twin: true,
+          },
+          tbCard ? { [`flags.${TB}.targetHelper.applied.${t.id}.0`]: true } : {}
+        );
   for (const t of tokens) {
+    if (twinDone(t)) {
+      await settleTwin(t);
+      continue;
+    }
     const actor = t.actor;
     const old = rows[t.id];
     const hidden = !!t.hidden || nameHidden(t);
@@ -351,7 +384,8 @@ export async function handleSpellDamage(message) {
       redo = true;
     }
     /* the reroll came out the same: its card is the one a later reroll replaces (0.14.3) */
-    if (old && !redo && saveRes?.reroll && saveRes.degree === old.degree && saveRes.card !== old.saveCard) await write(t.id, { ...old, saveCard: saveRes.card });
+    if (old && !redo && saveRes?.reroll && saveRes.degree === old.degree && saveRes.card !== old.saveCard)
+      await write(t.id, { ...old, saveCard: saveRes.card });
     const now = rows[t.id];
     /* a second roll by mistake stays the GM's once its round is over: the next round's save belongs to the next round's damage (0.14.3) */
     if (now?.again && rec.world != null && rec.world !== game.time.worldTime) continue;
@@ -375,7 +409,8 @@ export async function handleSpellDamage(message) {
     if (others.last >= 0 && !(needsSave ? saveRes : attack && nature === "harm" ? attackDegree != null : false)) {
       const later = lasting && (others.world !== game.time.worldTime || !game.combats?.some?.(c => c.started));
       if (!later || (attack && nature === "harm") || (!needsSave && others.world === game.time.worldTime)) {
-        if (now?.state !== "gm") await write(t.id, { ...base, state: "gm", why: "already had this cast's damage from an earlier roll: left to you", again: true });
+        if (now?.state !== "gm")
+          await write(t.id, { ...base, state: "gm", why: "already had this cast's damage from an earlier roll: left to you", again: true });
         continue;
       }
     }
@@ -423,13 +458,21 @@ export async function handleSpellDamage(message) {
     /* no damage by its result: Toolbelt's row is marked done too, so its buttons stand down */
     await write(t.id, row, plan.state === "none" && tbCard ? { [`flags.${TB}.targetHelper.applied.${t.id}.0`]: true } : {});
   }
+  for (const t of tokens) if (twinDone(t)) await settleTwin(t); /* those that were still waiting */
   /* an area's creatures become Toolbelt's targets, so each gets its save row (no picking by hand); hidden ones stay off (review 7) */
   if (from === "area" && tbCard) {
     const want = tokens.filter(t => !t.hidden).map(t => t.uuid);
     const have = message.flags[TB].targetHelper.targets ?? [];
     if (want.join() !== have.join()) tail[`flags.${TB}.targetHelper.targets`] = want;
   }
-  const next = { ...(message.flags?.[ID]?.spellDamage ?? {}), rows, from, area: area?.id ?? rec.area ?? null, at: rec.at ?? Date.now(), world: rec.world ?? game.time.worldTime };
+  const next = {
+    ...(message.flags?.[ID]?.spellDamage ?? {}),
+    rows,
+    from,
+    area: area?.id ?? rec.area ?? null,
+    at: rec.at ?? Date.now(),
+    world: rec.world ?? game.time.worldTime,
+  };
   if (JSON.stringify(next) === JSON.stringify(rec) && !Object.keys(tail).length) return rec;
   await message.update({ ...tail, [`flags.${ID}.spellDamage`]: new foundry.data.operators.ForcedReplacement(next) });
   return next;
@@ -518,7 +561,9 @@ function standDown(message, html) {
   const rows = message?.flags?.[ID]?.spellDamage?.rows ?? {};
   if (message.flags[ID].spellDamage.undone) return;
   for (const sec of html.querySelectorAll?.("section[data-target-uuid]") ?? []) {
-    const id = String(sec.dataset.targetUuid ?? "").split(".").pop();
+    const id = String(sec.dataset.targetUuid ?? "")
+      .split(".")
+      .pop();
     if (!ANSWERED.has(rows[id]?.state)) continue;
     for (const b of sec.querySelectorAll("[data-action^='target-'][data-action$='Damage'], [data-action='target-shieldBlock']"))
       b.style.display = "none";
@@ -546,7 +591,7 @@ export function renderSpellDamage(message, html) {
   html.querySelector(".acm-spelldamage")?.remove();
   const gm = !!game.user.isGM;
   if (!gm && message.isContentVisible === false) return;
-  const rows = Object.values(rec.rows ?? {});
+  const rows = Object.values(rec.rows ?? {}).filter(r => !r.twin); /* a troop is named once */
   const words = damageWords(rows, { gm, undone: !!rec.undone });
   if (!words.length) return;
   const box = document.createElement("div");
@@ -559,7 +604,9 @@ export function renderSpellDamage(message, html) {
   box.append(p);
   /* second review: a card where every row came to nothing keeps an Undo too, so the GM can get Toolbelt's buttons back */
   if (gm && !rec.undone && rows.some(r => r.state === "applied" || r.state === "none"))
-    box.append(button("Undo", () => askUndo(message, "spellDamage"), { style: "margin:2px 0 4px;", what: "undo", data: { acmUndoSpelldamage: 1 } }));
+    box.append(
+      button("Undo", () => askUndo(message, "spellDamage"), { style: "margin:2px 0 4px;", what: "undo", data: { acmUndoSpelldamage: 1 } })
+    );
   const content = html.querySelector(".message-content");
   if (content) content.after(box);
   else html.append(box);

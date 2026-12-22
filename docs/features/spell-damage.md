@@ -25,6 +25,7 @@ Spell damage and healing for every caster: when a spell the party or the GM cast
 - **Who an area caught is settled once it is applied** (0.14.3): a creature that walks in later isn't hit by an old roll.
 - **A miss that still deals damage** (0.14.4): when a spell attack's text gives damage on that miss (Live Wire, Horizon Thunder Sphere, Warshard Shot, Pierce the Sky), the target is left to the GM with a line, and Toolbelt's buttons stay on its row.
 - **Whose save counts** (0.14.4): only a save the spell's damage is for. A later save of another kind in its text (Phantasmal Calamity's Reflex save after its Will save) changes nothing; a save the creature may choose (Shadow Raid) counts.
+- **A troop takes an area's damage once** (0.14.4): of its tokens caught in it, the first whose save is known takes the damage for all (they share hit points; before, a fireball counted once for each token); the others' rows stand down, and the card names it once.
 - **A text's own "basic Reflex save" is the damage's** (0.14.4), whatever kind the spell's data names (Searing Rain).
 
 ## How it works
@@ -43,6 +44,7 @@ Spell damage and healing for every caster: when a spell the party or the GM cast
 - (sd-10) {unit} 0.14.4: a miss that still deals damage, and a second save of another kind (`tools/test/sweep-a.mjs`).
 - (sd-11) {live} 0.14.4: Live Wire misses: no damage by itself, the GM's line says why, and Toolbelt's damage buttons on that row still work.
 - (sd-12) {live} 0.14.4: Phantasmal Calamity: Will critically failed, then the Reflex save rolled, then the damage: double damage.
+- (sd-13) {live} 0.14.4: a fireball over all four tokens of a troop, their saves rolled: its hit points go down once; Undo gives them back. Down to 0: one card, its combatant defeated.
 
 ## Traps
 - Toolbelt rolls a save from its row with no chat card: the row's `success` changes on the card (`updateChatMessage`).

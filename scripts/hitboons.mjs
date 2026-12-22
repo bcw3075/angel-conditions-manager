@@ -4,7 +4,7 @@
    its numbers, like the Charisma modifier, are the user's), with a line on the card and the GM's Undo.
    0.14.4: gains (HIT_GAINS): a hit that always gives its user something, with no card first (Replenishment of War, Aldori Swordlord). */
 import { ID, applyEffect, restoreCopies, nameHidden } from "./effect.mjs";
-import { askUndo, button, docSync, esc, isActiveGM, later, lostToFlat, undoFor, undoOnce } from "./shared.mjs";
+import { askUndo, button, docSync, esc, isActiveGM, later, lostToFlat, undoFor, undoOnce, oncePerTroop, sameTroop } from "./shared.mjs";
 import { feetBetween, spaceOf } from "./logic.mjs";
 import { strikeStep } from "./onestrikelogic.mjs";
 import { serverNow } from "./clock.mjs";
@@ -55,12 +55,10 @@ export function hitBoonKind(message) {
 /** Write (or clear) the waiting boon; answers whether the write went through (code review CM-25). */
 async function setPending(actor, next) {
   const op = foundry.data.operators;
-  return actor
-    .update({ [`flags.${ID}.hitBoon`]: next ? new op.ForcedReplacement(next) : new op.ForcedDeletion() })
-    .then(
-      () => true,
-      e => (console.warn(`${ID} | hit boon`, e), false)
-    );
+  return actor.update({ [`flags.${ID}.hitBoon`]: next ? new op.ForcedReplacement(next) : new op.ForcedDeletion() }).then(
+    () => true,
+    e => (console.warn(`${ID} | hit boon`, e), false)
+  );
 }
 
 /** Put the boon on: the user and/or its allies in range. Answers the card's rows. */
@@ -94,15 +92,17 @@ async function give(user, userTok, slug, which, card) {
     const grid = scene.grid?.size ?? 100,
       sq = scene.grid?.distance ?? 5,
       here = spaceOf(userTok, grid);
-    const allies = scene.tokens.contents.filter(
-      t =>
-        t.id !== userTok.id &&
-        t.actor &&
-        t.actor !== user &&
-        t.actor.isOfType?.("creature") &&
-        t.actor.isAllyOf?.(user) &&
-        !isDead(t.actor) &&
-        feetBetween(here, spaceOf(t, grid), sq) <= spec.allies
+    const allies = oncePerTroop(
+      scene.tokens.contents.filter(
+        t =>
+          !sameTroop(t, userTok) &&
+          t.actor &&
+          t.actor !== user &&
+          t.actor.isOfType?.("creature") &&
+          t.actor.isAllyOf?.(user) &&
+          !isDead(t.actor) &&
+          feetBetween(here, spaceOf(t, grid), sq) <= spec.allies
+      )
     );
     for (const t of allies) {
       const blind = spec.see && ["blinded", "unconscious"].find(c => t.actor.hasCondition?.(c));
@@ -153,7 +153,9 @@ export async function handleHitBoon(message, kind, { lost = false, again = false
     const tgt = ctx.target?.actor ? await fromUuid(ctx.target.actor).catch(() => null) : null;
     const slug = pendingOf(user)?.slug;
     const notEnemy =
-      !!tgt && HIT_BOONS[slug]?.needs === "damage" && (tgt.uuid === user?.uuid || !!user?.isAllyOf?.(tgt) || (!!tgt.alliance && tgt.alliance === user?.alliance));
+      !!tgt &&
+      HIT_BOONS[slug]?.needs === "damage" &&
+      (tgt.uuid === user?.uuid || !!user?.isAllyOf?.(tgt) || (!!tgt.alliance && tgt.alliance === user?.alliance));
     ev = {
       kind: "attack",
       outcome: (lost || notEnemy) && ["success", "criticalSuccess"].includes(ctx.outcome) ? "failure" : ctx.outcome,
@@ -177,7 +179,8 @@ export async function handleHitBoon(message, kind, { lost = false, again = false
     return null;
   }
   const r = boonStep(pending, ev);
-  if (kind === "attack" && lost && ev.outcome === "failure" && r.next?.strike === message.id) await message.update({ [`flags.${ID}.boonLost`]: pending.slug });
+  if (kind === "attack" && lost && ev.outcome === "failure" && r.next?.strike === message.id)
+    await message.update({ [`flags.${ID}.boonLost`]: pending.slug });
   if (r.redo) {
     /* review 1: through the card's own Undo, so it is marked undone and its button can't put copies back again */
     const was = pending.rowsCard ? game.messages.get(pending.rowsCard) : null;
@@ -241,14 +244,21 @@ async function gainFacts(message) {
     ctx = pf?.context,
     options = ctx?.options ?? [];
   if (ctx?.type === "damage-taken") {
-    if (!pf.appliedDamage || pf.appliedDamage.isHealing || pf.origin?.type === "condition" || !options.includes("action:strike")) return null;
+    if (!pf.appliedDamage || pf.appliedDamage.isHealing || pf.origin?.type === "condition" || !options.includes("action:strike"))
+      return null;
     const user = pf.origin?.actor ? await fromUuid(pf.origin.actor).catch(() => null) : null;
     if (!user || user.uuid === pf.appliedDamage.uuid) return null;
     const critical = options.includes("check:outcome:critical-success");
     return { user, token: tokenFor(null, user), gains: gainsOf({ step: "damage", options, critical, feats: ownSlugs(user) }) };
   }
   const user = message?.actor;
-  if (!user || !/^(spell-)?attack-roll$/.test(ctx?.type ?? "") || !["success", "criticalSuccess"].includes(ctx.outcome) || lostToFlat(message)) return null;
+  if (
+    !user ||
+    !/^(spell-)?attack-roll$/.test(ctx?.type ?? "") ||
+    !["success", "criticalSuccess"].includes(ctx.outcome) ||
+    lostToFlat(message)
+  )
+    return null;
   const doc = ctx.target?.token ? await fromUuid(ctx.target.token).catch(() => null) : null,
     target = doc?.actor ?? null;
   /* a hit an image took hit nobody, and a critical it took is a hit */
@@ -292,7 +302,12 @@ async function giveGains(message) {
     if (r.state === "already") continue; /* this card's own gain is on */
     const old = r.old?.length ? r.old : null;
     if (r.effect) await r.effect.update({ [`flags.${ID}.gain`]: { at: Date.now(), old } }).catch(() => null);
-    const row = { name: token?.name ?? user.name, token: token?.uuid ?? null, actor: user.uuid, hidden: !!token?.hidden || nameHidden(token) };
+    const row = {
+      name: token?.name ?? user.name,
+      token: token?.uuid ?? null,
+      actor: user.uuid,
+      hidden: !!token?.hidden || nameHidden(token),
+    };
     gains.push({
       effect: r.effect?.name ?? (await fromUuid(g.effect).catch(() => null))?.name ?? g.slug,
       why: ctx.type === "damage-taken" ? "damage" : "hit",

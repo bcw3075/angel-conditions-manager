@@ -231,6 +231,35 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     assert.equal(hurt(a), 20);
   });
 
+  /* ---------- a troop: four tokens, one creature (PF2e 8.7, found by placing one live) ---------- */
+  const troop = (n = 4) => {
+    const parts = Array.from({ length: n }, () => goblin()),
+      byId = id => parts.find(a => a.token.id === id)?.token;
+    for (const a of parts) Object.assign(a.token, { flags: { pf2e: { troop: { id: `troop${parts[0].id}` } } }, parent: { tokens: { get: byId } } });
+    return parts;
+  };
+  await check("a fireball's damage hits a troop once, by the first of its tokens whose save is known; the Undo and a later save change nothing", async () => {
+    const parts = troop(),
+      s = item("Shadow Raid");
+    await cast(s, ...parts);
+    await save(parts[1], s, 1, { stat: "reflex" });
+    const m = await damage(s, 40);
+    assert.deepEqual(parts.map(hurt), [0, 40, 0, 0]);
+    await save(parts[0], s, 0, { stat: "reflex" });
+    assert.deepEqual(parts.map(hurt), [0, 40, 0, 0]);
+    const row = Object.values(game.messages.get(m.id).flags[ID].spellDamage.rows);
+    assert.deepEqual(row.map(r => r.state).sort(), ["applied", "none", "none", "none"]);
+  });
+  await check("a troop's saves on one cast card count once", async () => {
+    const [x, y] = troop(2),
+      s = item("Phantasmal Killer"),
+      m = await cast(s, x, y),
+      row = a => SS.onSpellSave(a.token, { dc: 20, stat: "will", degree: 1, origin: s.uuid, card: m.id, key: `${m.id}:${a.token.id}`, value: 12, basic: false }, m, a.token.id);
+    await row(x);
+    await row(y);
+    assert.deepEqual([conds(x), conds(y)], ["frightened 2", ""]);
+  });
+
   /* ---------- "As failure, but" ---------- */
   const plan = (name, degree) => {
     const p = SL.damagePlan(TEXTS[name].html, degree);
