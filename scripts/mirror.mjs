@@ -11,6 +11,7 @@ import {
   MIRROR_SLUGS,
   MIRROR_SOURCE,
   mirrorDie,
+  mirrorLapse,
   mirrorOutcome,
   mirrorOwed,
   mirrorRecords,
@@ -129,8 +130,11 @@ export async function resolveMirror({ target, degree, attacker = null, item = nu
     actor: actor.uuid,
     undone: false,
   };
+  /* 0.14.4: an attack is known only by its weapon, so while an older hit with it still waits for its damage, this blow's isn't stopped */
+  const past = mirrorLapse(recordsOf(actor), item),
+    waits = out.why === "image" && !!mirrorOwed(past, { item, at: rec.at });
   /* the record before the images change (EB 0.64.0 review 4): while a card's answer is on its way, either the effect is there or the record names the card */
-  await setRecords(actor, [rec, ...recordsOf(actor)]);
+  await setRecords(actor, [rec, ...past]);
   if (out.destroy) {
     if (left > 0) await eff.update({ "system.badge.value": left });
     else await actor.deleteEmbeddedDocuments("Item", [eff.id]);
@@ -138,7 +142,7 @@ export async function resolveMirror({ target, degree, attacker = null, item = nu
   const words = mirrorWords(name, out, { die: rolled, left });
   if (card)
     await card
-      .update({ [`flags.${ID}.mirror`]: new foundry.data.operators.ForcedReplacement({ ...rec, words, hidden }) })
+      .update({ [`flags.${ID}.mirror`]: new foundry.data.operators.ForcedReplacement({ ...rec, words, hidden, ...(waits ? { waits } : {}) }) })
       .catch(e => console.warn(`${ID} | mirror card`, e));
   return { you: out.you, degree: out.degree, why: out.why, images, left, words };
 }
@@ -203,7 +207,7 @@ export async function mirrorPaid(message) {
   if (due)
     await setRecords(
       actor,
-      list.map(r => (r === due ? { ...r, paid: message.id } : r))
+      list.map(r => (r === due ? { ...r, paid: message.id, paidAt: Date.now() } : r))
     );
 }
 
@@ -220,6 +224,11 @@ export function renderMirror(message, html) {
   p.style.margin = "0";
   p.textContent = `${m.words}${m.undone ? " (Undone by the GM.)" : ""}`;
   box.append(p);
+  if (game.user.isGM && !m.undone && m.waits) {
+    const w = p.cloneNode();
+    w.textContent = "(GM) An earlier hit with this weapon still waits for its damage, so this one's isn't stopped by itself: don't apply it.";
+    box.append(w);
+  }
   if (game.user.isGM && !m.undone && m.why !== "you") /* 0.14.4: past the images, nothing changed */
     box.append(
       button("Undo", () => askUndo(message, "mirror"), { style: "margin:2px 0 4px;", what: "undo", data: { acmUndoMirror: "1" } })

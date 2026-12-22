@@ -15,12 +15,16 @@ import {
   damageCardAfter,
   damageRollClass,
   docSync,
+  drainedTook,
   esc,
+  giveBack,
+  hpOf,
   isActiveGM,
   later,
   lostToFlat,
   askActiveGM,
   onAsk,
+  pause,
   tokenOf,
   undoFor,
   undoOnce,
@@ -120,23 +124,6 @@ async function postCard(actor, effect, kind, r, extra = {}) {
 
 /** The effect's name: the affliction, with its stage. */
 const effectName = aff => `${aff.source} (${aff.stage ? `stage ${aff.stage}` : "onset"})`;
-
-const pause = ms => new Promise(r => setTimeout(r, ms));
-const hpOf = actor => actor?.system?.attributes?.hp ?? null;
-/** What putting drained on, or raising it, takes from a creature's hit points (0.14.4): PF2e takes its level for each step (at least 1), and
-    doesn't wait for that write when the condition is new. Waits for it (a second at most), so the stage's damage counts from the right hit points. Answers how many it took. */
-async function drainedTook(actor, before, steps) {
-  const due = Math.min(before ?? 0, Math.max(1, Number(actor.level) || 1) * steps);
-  if (before == null || due <= 0) return 0;
-  for (let i = 0; i < 20 && hpOf(actor).value > before - due; i++) await pause(50);
-  return Math.max(0, Math.min(due, before - hpOf(actor).value));
-}
-/** Hit points a stage's drained took, given back (an Undo, a reroll, a stage put back): no healing, so nothing reacts to it. */
-async function giveBack(actor, n) {
-  const hp = hpOf(actor);
-  if (!hp || !(n > 0)) return;
-  await actor.update({ "system.attributes.hp.value": Math.min(hp.max, hp.value + n) }, { damageUndo: true });
-}
 
 const givenBy = (actor, effect) => actor.items.filter(i => i.type === "condition" && i.flags?.[ID]?.afflicted === effect.id);
 
@@ -252,11 +239,28 @@ async function stageTimed(actor, aff, undo) {
 
 /** Take back what a card's stage did to hit points (PF2e's own damage Undo) and the persistent damage it put on. */
 async function revertDamage(actor, undo) {
-  await giveBack(actor, undo?.took); /* 0.14.4: what its drained took */
+  /* 0.14.4: what its drained took */
+  if (undo?.took > 0 && downedSince(actor, undo.cards)) await tellKept(actor, undo.took);
+  else await giveBack(actor, undo?.took);
   for (const id of undo?.cards ?? []) await revertCard(id);
   const items = (undo?.items ?? []).filter(id => actor.items.has(id));
   if (items.length) await actor.deleteEmbeddedDocuments("Item", items);
 }
+/** Is the creature at 0 HP from another blow than these damage cards (0.14.4)? Then hit points given back would put it on its feet. */
+function downedSince(actor, own = []) {
+  if (!((hpOf(actor)?.value ?? 1) <= 0)) return false;
+  const last = game.messages.contents.findLast(m => {
+    const d = m.flags?.[ID]?.dyingCard;
+    return d?.actor === actor.uuid && !d.undone && ["knockout", "enemy", "hurt"].includes(d.kind);
+  })?.flags[ID].dyingCard;
+  return !!last?.from && !(own ?? []).includes(last.from);
+}
+const tellKept = (actor, n) =>
+  ChatMessage.implementation.create({
+    content: `<p>${esc(tokenOf(actor)?.name ?? actor.name)} is down from something else, so the Undo left its Hit Points alone: ${n} to give back by hand if it should have them.</p>`,
+    whisper: game.users.filter(u => u.isGM).map(u => u.id),
+    flags: { [ID]: { handled: true } },
+  });
 /** PF2e's own Undo of a damage-taken card, once (0.14.4: maneuvers.mjs uses it too). Answers false when the card is gone. */
 export async function revertCard(id) {
   const m = game.messages.get(id),
@@ -264,7 +268,9 @@ export async function revertCard(id) {
   if (!applied) return false;
   if (!applied.isReverted) {
     const target = docSync(applied.uuid);
-    if (target?.undoDamage) {
+    const lost = (applied.updates ?? []).filter(u => /hp\.value$/.test(u.path)).reduce((n, u) => n + (Number(u.value) || 0), 0);
+    if (target && lost > 0 && downedSince(target, [id])) await tellKept(target, lost); /* the card keeps PF2e's own Undo */
+    else if (target?.undoDamage) {
       const was = hpOf(target)?.value,
         back = (applied.updates ?? []).some(u => /hp\.value$/.test(u.path) && u.value);
       await target.undoDamage(applied);
@@ -757,6 +763,13 @@ async function restore(actor, card, { bump = true } = {}) {
     if (live) await endAffliction(actor, live, { never: true });
     const left = actor.items.filter(i => i.flags?.[ID]?.leftBy === c.effect).map(i => i.id); /* 0.14.4: ended already (its maximum): what it left */
     if (left.length) await actor.deleteEmbeddedDocuments("Item", left);
+    /* 0.14.4: a condition with a time of its own that a later stage gave */
+    for (const m of game.messages.contents) {
+      const o = m.flags?.[ID]?.afflictCard;
+      if (m.id === card.id || o?.undone || !o?.undo?.items?.length || o.effect !== c.effect || o.actor !== c.actor) continue;
+      const items = o.undo.items.filter(id => actor.items.has(id));
+      if (items.length) await actor.deleteEmbeddedDocuments("Item", items);
+    }
     await revertDamage(actor, c.undo); /* 0.14.4: after the conditions, so drained no longer lowers the most it can have */
     /* 0.14.4: with an onset, the first stage came with its own card, which has no Undo: what it did goes back here */
     for (const m of game.messages.contents) {
@@ -935,6 +948,24 @@ export async function handleExposeSave(message, facts) {
   return afflictFromSave(actor, { origin: c.ability, dc: c.dc, stat: c.stat, degree: facts.degree, key: card.id, reroll: !!facts.reroll });
 }
 
+/** A Strike's attack card: the poisons it carries, once Mirror Image has said its piece. Also for a hit a flat check had lost and the GM's Void
+    brought back (main.mjs, 0.14.4). */
+export function exposeTargets(message) {
+  if (!handedOver(message, "poison") || message.flags?.pf2e?.context?.type !== "attack-roll") return;
+  /* 0.13.7 live test: the Mirror Image answer is awaited outside the job queue; awaited inside, this job held up the image's own job behind it
+     and the exposure went out after the wait ran out */
+  const tok = message.flags?.pf2e?.context?.target?.token;
+  let target = null;
+  try {
+    target = tok ? (fromUuidSync(tok, { strict: false })?.actor ?? null) : null;
+  } catch {
+    target = null;
+  }
+  mirrorSettled(message, target)
+    .catch(() => null)
+    .then(() => isActiveGM() && afflictOn() && later(() => onStrikeHit(message)));
+}
+
 /** Wire the hooks (main.mjs, at init). */
 export function afflictHooks() {
   const go = job => {
@@ -953,21 +984,8 @@ export function afflictHooks() {
     go(() => onTurn(combatant, "end"));
   });
   /* a hit with a poison: a card someone else owns (the Runner's) is left alone (the card-ownership contract) */
-  Hooks.on("createChatMessage", message => {
-    if (!handedOver(message, "poison") || message.flags?.pf2e?.context?.type !== "attack-roll") return;
-    /* 0.13.7 live test: the Mirror Image answer is awaited outside the job queue; awaited inside, this job held up the image's own job behind it
-       and the exposure went out after the wait ran out */
-    const tok = message.flags?.pf2e?.context?.target?.token;
-    let target = null;
-    try {
-      target = tok ? (fromUuidSync(tok, { strict: false })?.actor ?? null) : null;
-    } catch {
-      target = null;
-    }
-    mirrorSettled(message, target)
-      .catch(() => null)
-      .then(() => go(() => onStrikeHit(message)));
-  }); /* 0.11.0: a Runner monster's Strike is handed over for its poison */
+  Hooks.on("createChatMessage", exposeTargets);
+  /* 0.11.0: a Runner monster's Strike is handed over for its poison */
   /* the GM ended it by hand (the sheet, the Timers list): its conditions go with it */
   Hooks.on("deleteItem", item => {
     if (!afflictionOf(item) || !isActiveGM()) return;

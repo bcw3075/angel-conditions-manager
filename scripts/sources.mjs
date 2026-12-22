@@ -3,7 +3,7 @@
    feature that lowers or ends a condition goes through lowerCondition, so floors and locks count and every copy is lowered (Rules
    2456: "lowering a value lowers every copy"), the module's own timed copies included. Writes run on the active GM's page. */
 import { ID, restoreCopies } from "./effect.mjs";
-import { docSync, esc, gmIds, isActiveGM, later, tokenOf } from "./shared.mjs";
+import { docSync, esc, gmIds, isActiveGM, later, sameHp, tokenOf } from "./shared.mjs";
 import { readHolds, tieStands, holdOn, lowerPlan, holdWords, turnEndAt, roundsAlive } from "./sourcelogic.mjs";
 import { feetBetween, spaceOf, isCastCard } from "./logic.mjs";
 import { spellDuration } from "./spellsavelogic.mjs";
@@ -460,6 +460,9 @@ export const endCondition = (actor, slug, opts = {}) => lowerCondition(actor, sl
 /** Put back what a lowering did (the GM's Undo), only where nothing has moved it since. Answers how many changes were put back. */
 export async function restoreLowered(actor, changes = []) {
   if (!actor) return 0;
+  return changes.some(c => c.slug === "drained") ? sameHp(actor, () => putBackLowered(actor, changes)) : putBackLowered(actor, changes);
+}
+async function putBackLowered(actor, changes) {
   const RAW = { [ID]: { raw: true } }; /* review A2: every page's on-gain hooks (lowering) leave an Undo's writes alone */
   let n = 0;
   for (const c of [...changes].reverse()) {

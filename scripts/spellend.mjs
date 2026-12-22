@@ -168,7 +168,8 @@ function dismissable(actor) {
   const list = all.filter(may);
   if (!list.length) return { list: all, sure: false };
   const others = runningOf(actor).filter(
-    r => runningAlive(actor, r.key) && !all.some(x => x.key === r.key) && (r.sustained || !["target", null].includes(dismissOf(r)))
+    /* an earlier cast of a spell on the list with nothing left hanging on it (a recast took its effects over) is no other spell */
+    r => runningAlive(actor, r.key) && !all.some(x => x.key === r.key || (x.uuid && x.uuid === r.uuid)) && (r.sustained || !["target", null].includes(dismissOf(r)))
   );
   return { list, sure: !others.length };
 }

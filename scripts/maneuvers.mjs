@@ -10,6 +10,7 @@ import {
   button as cardButton,
   damageCardAfter,
   damageRollClass,
+  docSync,
   esc,
   isActiveGM,
   later,
@@ -22,6 +23,7 @@ import { ownedElsewhere } from "./buffs.mjs";
 import { degreeOf } from "./afterlogic.mjs";
 import { plainText } from "./dclogic.mjs";
 import { usesDying } from "./dying.mjs";
+import { takingOver } from "./takeover.mjs";
 import { revertCard } from "./afflict.mjs";
 import {
   DISARM,
@@ -683,11 +685,34 @@ async function grapplerOut(tokens, why, { gone = false } = {}) {
       why: `${first.name} ${why}`,
       actor: actor.uuid,
       removed,
+      grappler: first.actor?.uuid ?? null,
       hidden: hiddenTok(tok) || hiddenTok(first),
     });
   }
   await endCard(rows, null);
   return rows;
+}
+/** How long a creature at 0 HP or marked defeated has before its grips go: the dying feature (Ferocity, a regeneration, a nonlethal blow)
+    says first what became of it (0.14.4). */
+export const DOWN_WAIT = { ms: 1500 };
+const afterDown = job => setTimeout(() => isActiveGM() && later(job), DOWN_WAIT.ms);
+const isDefeated = c => !!(c?.isDefeated ?? c?.defeated);
+/** A creature that dropped to 0 HP: dead lets go. Knocked out or dying lets go by its condition (its own hook); kept up, not at all. */
+function killed(actor) {
+  if ((actor.system?.attributes?.hp?.value ?? 1) > 0 || ["unconscious", "dying"].some(s => actor.hasCondition?.(s))) return;
+  const dead = actor.statuses?.has?.("dead") || (game.combats?.contents ?? []).some(c => (c.combatants?.contents ?? c.turns ?? []).some(x => x.actor === actor && isDefeated(x)));
+  if (dead || !takingOver("dying")) return grapplerOut(tokensOf(actor), "is dead", { gone: true });
+}
+/** PF2e's Undo of the blow that took the grappler out: what it held is held again. */
+async function gripsBack(message) {
+  const actor = docSync(message.flags?.pf2e?.appliedDamage?.uuid ?? "") ?? message.actor;
+  if (!actor) return;
+  const card = game.messages.contents.findLast(m => {
+    const mv = m.flags?.[ID]?.maneuver;
+    return mv?.kind === "ended" && !mv.undone && (m.timestamp ?? 0) >= (message.timestamp ?? 0) && mv.rows.some(r => r.grappler === actor.uuid);
+  });
+  if (!card) return;
+  if (actor.system?.attributes?.hp?.value > 0 && !actor.hasCondition?.("unconscious")) await undoManeuver(card);
 }
 const tokensOf = actor => [...new Set([...(actor?.getActiveTokens?.(false, true) ?? []), actor?.token, tokenOf(actor)].filter(Boolean).map(t => t.document ?? t))];
 
@@ -938,7 +963,7 @@ export function maneuverHooks() {
   });
   /* 0.14.4: a grappler that can't hold any more */
   Hooks.on("updateCombatant", (c, ch) => {
-    if (isActiveGM() && ch?.defeated) later(() => grapplerOut([c.token], "is defeated", { gone: true }));
+    if (isActiveGM() && ch?.defeated) afterDown(() => isDefeated(c) && grapplerOut([c.token], "is defeated", { gone: true }));
   });
   Hooks.on("deleteCombatant", c => {
     if (isActiveGM()) later(() => grapplerOut([c.token], "left the fight", { gone: true }));
@@ -948,7 +973,10 @@ export function maneuverHooks() {
   });
   Hooks.on("updateActor", (actor, ch) => {
     if (!isActiveGM() || ch?.system?.attributes?.hp?.value === undefined) return;
-    if (actor.system?.attributes?.hp?.value <= 0 && !usesDying(actor)) later(() => grapplerOut(tokensOf(actor), "is dead", { gone: true }));
+    if (actor.system?.attributes?.hp?.value <= 0 && !usesDying(actor)) afterDown(() => killed(actor));
+  });
+  Hooks.on("updateChatMessage", (message, ch) => {
+    if (isActiveGM() && on() && foundry.utils.getProperty(ch, "flags.pf2e.appliedDamage.isReverted")) afterDown(() => gripsBack(message)); /* its hit points and its waking have arrived by then */
   });
   Hooks.on("createItem", item => {
     if (isActiveGM() && item.type === "condition" && ["unconscious", "dying"].includes(item.slug) && item.actor)

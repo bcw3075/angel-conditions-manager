@@ -291,3 +291,33 @@ export const trusted = message => {
   }
 };
 export { PLAYER_KEYS };
+
+/* ---------- hit points drained takes ---------- */
+
+export const pause = ms => new Promise(r => setTimeout(r, ms));
+export const hpOf = actor => actor?.system?.attributes?.hp ?? null;
+/** What putting drained on, or raising it, takes from a creature's hit points (0.14.4): PF2e takes its level for each step (at least 1), and
+    doesn't wait for that write when the condition is new. Waits for it (a second at most), so what comes next counts from the right hit points. Answers how many it took. */
+export async function drainedTook(actor, before, steps) {
+  const due = Math.min(before ?? 0, Math.max(1, Number(actor.level) || 1) * steps);
+  if (before == null || due <= 0) return 0;
+  for (let i = 0; i < 20 && hpOf(actor).value > before - due; i++) await pause(50);
+  return Math.max(0, Math.min(due, before - hpOf(actor).value));
+}
+/** Hit points drained took, given back (an Undo, a reroll, a stage put back): no healing, so nothing reacts to it. */
+export async function giveBack(actor, n) {
+  const hp = hpOf(actor);
+  if (!hp || !(n > 0)) return;
+  await actor.update({ "system.attributes.hp.value": Math.min(hp.max, hp.value + n) }, { damageUndo: true });
+}
+const drainedOn = actor => new Map((actor?.itemTypes?.condition ?? []).filter(c => c.slug === "drained").map(c => [c.id, Number(c.value) || 1]));
+/** Do something that puts conditions back (an Undo) with the hit points as they were: drained put back would take its own again (0.14.4). */
+export async function sameHp(actor, fn) {
+  const before = hpOf(actor)?.value ?? null,
+    had = drainedOn(actor),
+    out = await fn();
+  let steps = 0;
+  for (const [id, v] of drainedOn(actor)) steps += Math.max(0, v - (had.get(id) ?? 0));
+  if (steps) await giveBack(actor, await drainedTook(actor, before, steps));
+  return out;
+}

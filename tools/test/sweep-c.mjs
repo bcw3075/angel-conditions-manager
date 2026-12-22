@@ -276,6 +276,21 @@ export async function sweepC(root = new URL("../../", import.meta.url).href) {
     await SE.undoSpellEnd(w.cards("spellEnd").at(-1));
     assert.equal(effects(ally), "Light");
   });
+  await check("review: a spell cast again and then Dismissed ends without asking", async () => {
+    const [me] = scene(someone("Wizard"));
+    const s = spell(me, "Pest Form", { duration: "10 minutes", text: YOU });
+    await cast(me, s);
+    await cast(me, s);
+    assert.equal(effects(me), "Pest Form");
+    assert.equal(asked(await dismiss(me)), null);
+    assert.equal(effects(me), "");
+  });
+  await check("review: a spell for all living creatures for miles isn't its caster's alone (Halt Death)", async () => {
+    const [me, ally] = scene(someone("Wizard"), someone("Fighter", { at: 1 }));
+    const m = await cast(me, spell(me, "Halt Death", { target: "all living creatures", area: { type: "emanation", value: 5280 }, duration: "1 day" }));
+    assert.deepEqual([effects(me), effects(ally), rows(m)], ["", "", "Wizard all"]);
+    assert.match(gmLine(m), /drag it/);
+  });
   await check("C2: a Dismiss never ends a spell that may not be the one meant: it asks", async () => {
     const [me, ally] = scene(someone("Wizard"), someone("Fighter", { at: 1 }));
     await cast(me, spell(me, "Pest Form", { duration: "10 minutes", text: YOU }));

@@ -4,7 +4,7 @@
    its numbers, like the Charisma modifier, are the user's), with a line on the card and the GM's Undo.
    0.14.4: gains (HIT_GAINS): a hit that always gives its user something, with no card first (Replenishment of War, Aldori Swordlord). */
 import { ID, applyEffect, restoreCopies, nameHidden } from "./effect.mjs";
-import { askUndo, button, docSync, isActiveGM, later, lostToFlat, undoFor, undoOnce } from "./shared.mjs";
+import { askUndo, button, docSync, esc, isActiveGM, later, lostToFlat, undoFor, undoOnce } from "./shared.mjs";
 import { feetBetween, spaceOf } from "./logic.mjs";
 import { strikeStep } from "./onestrikelogic.mjs";
 import { serverNow } from "./clock.mjs";
@@ -177,6 +177,7 @@ export async function handleHitBoon(message, kind, { lost = false, again = false
     return null;
   }
   const r = boonStep(pending, ev);
+  if (kind === "attack" && lost && ev.outcome === "failure" && r.next?.strike === message.id) await message.update({ [`flags.${ID}.boonLost`]: pending.slug });
   if (r.redo) {
     /* review 1: through the card's own Undo, so it is marked undone and its button can't put copies back again */
     const was = pending.rowsCard ? game.messages.get(pending.rowsCard) : null;
@@ -206,6 +207,20 @@ export async function handleHitBoon(message, kind, { lost = false, again = false
   }
   if (!r.keep) await setPending(user, r.next ? nextOf(r.give ? { rows, rowsCard: message.id } : {}) : null);
   return rows;
+}
+
+/** A Strike whose lost flat check the GM Voided after its user went on to another (0.14.4): the feat has moved on, so the GM gives what this hit
+    would have. */
+export async function boonPassed(message) {
+  const slug = message.flags?.[ID]?.boonLost;
+  if (!slug) return null;
+  const eff = await fromUuid(HIT_BOONS[slug]?.effect).catch(() => null),
+    what = eff?.name?.replace(/^Effect:\s*/i, "") ?? slug;
+  return ChatMessage.implementation.create({
+    content: `<p>${esc(message.token?.name ?? message.actor?.name ?? "It")} hit after all, but has made another Strike since: what ${esc(what)} gives for that hit is yours to put on.</p>`,
+    whisper: game.users.filter(u => u.isGM).map(u => u.id),
+    flags: { [ID]: { handled: true } },
+  });
 }
 
 /** The GM's Undo. */

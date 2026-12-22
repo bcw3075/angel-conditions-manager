@@ -318,6 +318,49 @@ function resultSave(html, main) {
   return (pick ?? saves[0])?.[1].toLowerCase() ?? null;
 }
 
+/** 0.14.4: a text's sets of results, each with the save asked for last before it: [{ kind, at: [[start, end] of its paragraphs] }]. A save with
+    its own "or" ("must succeed at a Fortitude save or be paralyzed"), a basic one, a way out or a bonus is none of theirs. */
+function resultBlocks(html) {
+  const s = String(html ?? ""),
+    out = [];
+  let end = 0,
+    last = 9;
+  for (const m of s.matchAll(/<p>\s*<strong>\s*(Critical Success|Success|Failure|Critical Failure)\s*<\/strong>[\s\S]*?<\/p>/gi)) {
+    const d = DEGREES[m[1].toLowerCase()];
+    if (!out.length || d >= last) {
+      const asked = plainText(s.slice(end, m.index))
+        .split(/(?<=[.!])\s+/)
+        .filter(x => !/\b(?:may|can|bonus|penalty)\b|\bmust succeed\b[^.]*\bor\b/i.test(x))
+        .flatMap(x => [...x.matchAll(new RegExp(`(?<!\\bbasic )\\b${SAVE_NAME}\\b(?= sav)`, "gi"))].map(y => y[1].toLowerCase()));
+      if (!out.length || asked.length) out.push({ kind: asked.at(-1) ?? null, at: [] });
+    }
+    out.at(-1).at.push([m.index, m.index + m[0].length]);
+    last = d;
+    end = m.index + m[0].length;
+  }
+  return out;
+}
+
+/** 0.14.4: the results a save of this kind has in a text whose results aren't (all) its main save's: { html (the text without the other
+    save's results) }, { none: true } for a main save whose results are another save's (Grisly Growths: the Fortitude save is its damage's,
+    the results its Will save's), { two: true } when the same kind has two sets (Pyrotechnics), or null: nothing special about it. */
+export function resultsFor(stat, html, main = null) {
+  const kind = String(stat ?? "").toLowerCase(),
+    own = main ? String(main).toLowerCase() : null,
+    blocks = resultBlocks(html);
+  if (blocks.length < 2) {
+    const its = blocks[0]?.kind;
+    if (!its || !own || its === own) return null;
+    return kind === its ? { html } : kind === own ? { none: true } : null;
+  }
+  const mine = blocks.filter(b => b.kind === kind);
+  if (mine.length > 1) return { two: true };
+  if (!mine.length) return null;
+  let out = String(html);
+  for (const [a, b] of blocks.filter(x => x !== mine[0]).flatMap(x => x.at).sort((x, y) => y[0] - x[0])) out = out.slice(0, a) + out.slice(b);
+  return { html: out };
+}
+
 /** 0.14.4: is a save of this kind another one than the save the results are for (Phantasmal Killer's Fortitude save after its Will save)?
     { main, text (the sentence that asks for it) }, or null: the same save, one the text lets the creature choose ("a Fortitude or Will
     save"), or a kind the text never asks for (something else let the creature use it). */
@@ -334,6 +377,8 @@ export function otherSave(stat, html, main = null) {
     `\\bDC \\d+ ${kind} sav|\\b(?:attempts?|succeeds? (?:at|on)|makes?|rolls?|fails?|passe?s?|with|successful) (?:an? |the |their |its )?(?:new |additional |second |basic |successful )*${kind} sav`,
     "i"
   );
+  /* Searing Rain: its data says Fortitude, its text "a basic Reflex save" and nothing of Fortitude: the text's save is its own */
+  if (main && new RegExp(`\\bbasic ${kind} sav`, "i").test(t) && !new RegExp(`\\b${own}\\b`, "i").test(t)) return null;
   const checked = new RegExp(`@Check\\[(?:type:)?${kind}\\b`, "i").test(String(html ?? ""));
   const text = t.split(/(?<=[.!])\s+/).find(x => asks.test(x)) ?? (checked ? t.split(/(?<=[.!])\s+/).find(x => new RegExp(`\\b${kind}\\b`, "i").test(x)) : null);
   return text || checked ? { main: own, text: (text ?? "").replace(/\bsave save\b/g, "save") } : null;

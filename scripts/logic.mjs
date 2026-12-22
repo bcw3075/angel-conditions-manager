@@ -42,7 +42,7 @@ export function versionOf(effectName, spellName) {
     { damage: number of damage parts, save: statistic or null, attack: true when it rolls against AC or has the attack trait,
       targetText, area: { type, value } or null, links: spellEffectLinks(...), slug, name, rank: the cast rank }.
     Answers null (leave it to the GM) or { effect: { uuid, name }, mode: "area" | "target" | "self" | "gm", radius, why }. "gm" (0.14.4):
-    the card says the GM drags it, why "version" (one of several the caster picks from) or "later" (not at the cast). */
+    the card says the GM drags it, why "version" (one of several the caster picks from), "later" (not at the cast) or "all" (everyone for miles). */
 export function buffShape(s) {
   if (!s || s.damage > 0 || s.save || s.attack) return null;
   if (!Array.isArray(s.links) || s.links.length !== 1) return null;
@@ -53,6 +53,8 @@ export function buffShape(s) {
   if (from) {
     if (!(Number(s.rank) >= from)) return null; /* Inside Ropes: its effect is only for a cast at 3rd rank or higher */
   } else if (version) return { effect, mode: "gm", why: "version" };
+  if (/^all\b/i.test(String(s.targetText ?? "").trim()) && isEmanation(s.area) && !/\b(?:you|ally|allies)\b/i.test(s.targetText))
+    return { effect, mode: "gm", why: "all" }; /* "all living creatures" for miles around (Halt Death) */
   if (isEmanation(s.area) && Number(s.area.value) > 0) return { effect, mode: "area", radius: Number(s.area.value) };
   if (s.area) return { effect, mode: "target" }; /* a burst or other area aimed by the caster: its targets (Toolbelt's or the caster's) */
   const t = String(s.targetText ?? "").trim();
@@ -215,6 +217,7 @@ export function cardWords(effectName, rows, { undone = false, aura = false, gm =
   if (rows.some(r => r.state === "gm")) out.push(`No target was picked: drag it from the card onto who gets it.`);
   if (rows.some(r => r.state === "version")) out.push(`The spell has more than one version: if this one was chosen, drag it from the card onto who gets it.`);
   if (rows.some(r => r.state === "later")) out.push(`It comes later, not as the spell is cast: drag it from the card when it does.`);
+  if (rows.some(r => r.state === "all")) out.push(`It goes on every creature in a wide area: drag it from the card onto those it is for.`);
   return out.length ? out : gm ? [`${e}: nobody in reach to put it on.`] : [];
 }
 

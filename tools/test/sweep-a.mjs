@@ -412,6 +412,66 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
       assert.deepEqual([key, conds(a), said.length, m.flags[ID][key].undone], [key, "enfeebled 3", 1, false]);
     }
   });
+  /* ---------- what the review of 0.14.4 found ---------- */
+  const COND = x => `@UUID[Compendium.pf2e.conditionitems.Item.${x}]`;
+  const hex = (html, { save: stat = "fortitude", basic = false, damage = {} } = {}) =>
+    w.know({
+      uuid: `Item.sweep${++made}`,
+      type: "spell",
+      name: "Test Spell",
+      rank: 5,
+      actor: caster,
+      system: { traits: { value: [] }, duration: { value: "", sustained: false }, damage, defense: { save: { statistic: stat, basic } }, description: { value: html } },
+    });
+  const GRISLY =
+    `<p>The target takes 10d6 piercing damage (basic Fortitude save) as the new features erupt.</p><p>In addition, creatures within 30 feet must attempt @Check[will|against:spell] saves, after which they're temporarily immune for 1 hour.</p><hr /><p><strong>Success</strong> The creature is unaffected.</p><p><strong>Failure</strong> The creature is ${COND("Sickened")}{Sickened 1}.</p><p><strong>Critical Failure</strong> The creature is ${COND("Sickened")}{Sickened 2}.</p>`;
+  const TEMPEST =
+    `<p><strong>Arrive</strong> Each enemy must attempt a Fortitude save.</p><hr /><p><strong>Failure</strong> The creature is ${COND("Drained")}{Drained 2}.</p><p><strong>Critical Failure</strong> The creature is ${COND("Drained")}{Drained 3}.</p><hr /><p><strong>Depart</strong> All your enemies must attempt @Check[will|name:Depart] saves.</p><hr /><p><strong>Failure</strong> The creature is ${COND("Frightened")}{Frightened 3}.</p><p><strong>Critical Failure</strong> The creature is ${COND("Frightened")}{Frightened 4}.</p>`;
+  await check("review: results that belong to a spell's second save go on by that save, and not by its damage's (Grisly Growths)", async () => {
+    const [a, b] = [goblin(), goblin()],
+      s = hex(GRISLY, { basic: true, damage: { 0: { formula: "10d6", type: "piercing", kinds: ["damage"] } } });
+    const m = await save(a, s, 1, { stat: "will" });
+    assert.deepEqual([conds(a), states(m).includes("gm")], ["sickened 1", false]);
+    const f = await save(b, s, 0, { stat: "fortitude" });
+    assert.deepEqual([conds(b), states(f)], ["", []]);
+  });
+  await check("review: two saves with results of their own each get their own (Incarnate Tempest of Shades); two of one kind are the GM's", async () => {
+    const [a, b, c] = [goblin(), goblin(), goblin()],
+      s = hex(TEMPEST);
+    await save(a, s, 1, { stat: "fortitude" });
+    await save(b, s, 1, { stat: "will" });
+    assert.deepEqual([conds(a), conds(b)], ["drained 2", "frightened 3"]);
+    const m = await save(c, hex(TEMPEST.replace("@Check[will|name:Depart]", "@Check[fortitude|name:Depart]")), 1);
+    assert.deepEqual([conds(c), states(m)], ["", ["gm"]]);
+  });
+  await check("review: a save with an 'or' of its own before the results isn't theirs (Possession)", async () => {
+    const a = goblin(),
+      s = hex(
+        `<p>The target must attempt a Will save. If the possessed body dies, you must succeed at a Fortitude save or be ${COND("Paralyzed")} for 1 hour.</p><p><strong>Failure</strong> The target is ${COND("Slowed")}{Slowed 1} for 1 round.</p>`,
+        { save: "will" }
+      );
+    await save(a, s, 1, { stat: "will" });
+    assert.equal(conds(a), "slowed 1 (1 rounds)");
+  });
+  await check("review: damage in a result with no roll in its text is told to the GM", async () => {
+    const m = await save(goblin(), hex(`<p><strong>Failure</strong> The creature falls ${COND("Prone")}.</p><p><strong>Critical Failure</strong> The creature falls ${COND("Prone")} and takes 1d6 bludgeoning damage.</p>`), 0);
+    assert.ok(rows(m).some(r => r.hidden && /1d6 bludgeoning/.test(r.text)));
+    const calm = await save(goblin(), hex(`<p><strong>Failure</strong> The creature falls ${COND("Prone")}.</p>`), 1);
+    assert.deepEqual(states(calm), ["on"]);
+  });
+  await check("review: a text with no results brings no line about another save (a kobold's breath)", async () => {
+    const m = await save(goblin(), hex("<p>Each creature must attempt a basic Fortitude save.</p><p>@Check[fortitude|against:class-spell] @Check[reflex|against:class-spell]</p>"), 1, { stat: "reflex" });
+    assert.deepEqual(rows(m), []);
+  });
+  await check("review: a text's own basic save is the damage's, whatever the spell's data says (Searing Rain)", async () => {
+    const a = goblin(),
+      s = hex("<p>Boiling water deals 6d6 bludgeoning damage, with a basic Reflex save to each creature in the area.</p>", { basic: true, damage: { 0: { formula: "6d6", type: "bludgeoning", kinds: ["damage"] } } });
+    await cast(s, a);
+    await save(a, s, 2, { stat: "reflex" });
+    await damage(s, 40);
+    assert.equal(hurt(a), 20);
+  });
+
   await check("no error reached the GM", () => assert.deepEqual(w.errors, []));
   if (failed.length) throw new Error(`${failed.length} of ${n + failed.length} sweep checks (saves and spell damage) failed:\n- ${failed.join("\n- ")}`);
   return n;

@@ -15,6 +15,7 @@ import {
   isActiveGM,
   later,
   onAsk,
+  sameHp,
   tokenOf,
   undoFor,
   undoOnce,
@@ -650,7 +651,7 @@ async function putBack(changes) {
     if (c.kind === "effects") {
       const [eff, ...rest] = c.kept;
       if (actor.items.has(eff._id)) continue;
-      await asRaw(actor, async () => {
+      await sameHp(actor, () => asRaw(actor, async () => {
         const [made] = await restoreCopies(actor, [eff], RAW);
         const back = rest.filter(k => !actor.items.has(k._id));
         if (back.length) await actor.createEmbeddedDocuments("Item", back, { ...RAW, keepId: true });
@@ -661,7 +662,7 @@ async function putBack(changes) {
             : null;
           if (cond && Number(cond.value) !== v) await cond.update({ "system.value.value": v }, RAW);
         }
-      });
+      }));
     }
   }
 }

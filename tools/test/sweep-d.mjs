@@ -678,6 +678,63 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     assert.equal(SL.readHolds(words)[0].ties[0].k, "gm");
   });
 
+  /* ---------- what the review of 0.14.4 found ---------- */
+  const MV = await from("maneuvers.mjs"),
+    AF = await from("afflict.mjs");
+  MV.maneuverHooks();
+  const condOf = game.pf2e.ConditionManager.getCondition;
+  game.pf2e.ConditionManager.getCondition = s => Object.assign(condOf(s), { uuid: `${COND}${s}` });
+  const speaker = ChatMessage.implementation.getSpeaker;
+  ChatMessage.implementation.getSpeaker = (x = {}) => speaker(x);
+  if (MV.DOWN_WAIT) MV.DOWN_WAIT.ms = 10;
+  const settled = async () => {
+    await new Promise(r => setTimeout(r, 30));
+    await idle();
+  };
+  const grabbed = async (o, h) => {
+    fight(o, h);
+    canvas.scene = { tokens: [o.token, h.token] };
+    await later(() => MV.grip(o.token, h.token, "grabbed", { card: null }));
+    await idle();
+    assert.equal(conds(h), "grabbed");
+  };
+  await check("review: a grappler that Ferocity keeps up doesn't let go; a dead one does, and PF2e's Undo of the blow gives the hold back", async () => {
+    const o = await orc(),
+      h = w.actor({ name: "Hero" });
+    await grabbed(o, h);
+    await down(o);
+    await settled();
+    assert.deepEqual([hp(o), conds(h)], [1, "grabbed"]);
+    const g = w.actor({ name: "Ogre", type: "npc", hp: 20, max: 20 }),
+      k = w.actor({ name: "Hero" });
+    await grabbed(g, k);
+    const blow = await down(g);
+    await settled();
+    assert.equal(conds(k), "");
+    const card = game.messages.contents.findLast(m => m.flags.pf2e?.appliedDamage?.uuid === g.uuid);
+    await g.undoDamage(card.flags.pf2e.appliedDamage);
+    await card.update({ "flags.pf2e.appliedDamage.isReverted": true });
+    await settled();
+    assert.deepEqual([hp(g), conds(k)], [20, "grabbed"], String(blow));
+  });
+  await check("review: a monster's Ferocity answers a nonlethal blow too", async () => {
+    const o = await orc();
+    await later(() => D.enemyDown(o, { nonlethal: true, dropped: true }).catch(() => null));
+    await o.update({ "system.attributes.hp.value": 0 }, { finePowder: true });
+    await later(() => D.enemyDown(o, { nonlethal: true, dropped: true }));
+    assert.deepEqual([hp(o), o.hasCondition("unconscious")], [1, false]);
+  });
+  await check("review: the Undo of an old card never lifts a creature another blow brought down; the GM is told", async () => {
+    const h = w.actor({ name: "Hero", hp: 20, max: 20 });
+    await h.applyDamage({ damage: 5 });
+    await idle();
+    const first = game.messages.contents.findLast(m => m.flags.pf2e?.appliedDamage?.uuid === h.uuid);
+    await down(h);
+    assert.equal(conds(h).includes("dying"), true);
+    const out = await said(() => AF.revertCard(first.id));
+    assert.deepEqual([hp(h), out.filter(toGM).length], [0, 1]);
+  });
+
   await check("no error reached the GM", () => assert.deepEqual(w.errors, []));
   if (failed.length) throw new Error(`${failed.length} of ${n + failed.length} sweep D checks failed:\n- ${failed.join("\n- ")}`);
   return n;

@@ -522,7 +522,8 @@ export function otherSave(html, { stat = null, dc = null } = {}, parsed = null) 
     if (/^Stage\s*\d/i.test(l)) continue;
     for (const s of l.split(/(?<=[.;!?])\s+/))
       for (const m of s.matchAll(/DC\s*(\d+)\s+(Fortitude|Reflex|Will)/gi)) {
-        if (m[2].toLowerCase() !== stat) continue;
+        /* "a DC 25 Fortitude save or become infected with demon fever" is the affliction's own */
+        if (m[2].toLowerCase() !== stat || /\bor (?:become infected|contract|be (?:afflicted|exposed|infected))\b/i.test(s)) continue;
         (/^Saving Throw\b/i.test(l) ? own : checks).push({ dc: Number(m[1]), addiction: /\baddiction\b/i.test(s) });
       }
   }

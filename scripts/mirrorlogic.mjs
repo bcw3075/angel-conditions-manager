@@ -67,6 +67,14 @@ export function mirrorOwed(marks, hit, { within = 120000, crit = null } = {}) {
   return (crit == null ? null : open.find(r => (r.why === "crit" || r.degree === 3) === crit)) ?? open[0] ?? null;
 }
 
+/** A new attack with this item comes: an older hit still owed its damage, though damage with the item has come since, had it in that same roll
+    (a Flurry of Blows' two hits in one), so it is owed nothing more (0.14.4). */
+export function mirrorLapse(marks, item) {
+  const list = mirrorRecords(marks),
+    came = Math.max(0, ...list.filter(r => r.item === item && r.paidAt).map(r => r.paidAt));
+  return list.map(r => (r.item === item && owed(r) && !r.spent && Number(r.at) < came ? { ...r, paid: "together" } : r));
+}
+
 /** Does a damage application belong to an attack whose blow an image took? marks: the creature's `lastMirror` (or one record); hit:
     { item, at } of the damage (its item's uuid, the time). within: how long after the attack its damage may come. Answers "block" (an
     image took it: no damage), "halve" (a critical turned into a success: a critical damage roll counts as a hit's), or null. An attack

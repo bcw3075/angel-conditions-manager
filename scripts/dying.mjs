@@ -525,7 +525,8 @@ export async function enemyDown(actor, facts = {}) {
     combatant = combatantOf(actor, token),
     snap = snapshot(actor, combatant);
   /* 0.14.4: Ferocity, a regeneration, a vampire: not dead by itself. Already down, another blow changes nothing for these */
-  const up = facts.noSave || facts.nonlethal ? null : staysUp(actor, facts, snap);
+  const kept = facts.noSave ? null : staysUp(actor, facts, snap),
+    up = facts.nonlethal && kept?.kind !== "ferocity" ? null : kept; /* a nonlethal blow kills nobody; Ferocity keeps its creature from being knocked out too */
   if (up && !facts.dropped) return null;
   if (up?.kind === "ferocity") return change(actor, () => monsterFerocity(actor, token, combatant, snap, facts, up));
   if (up)

@@ -557,10 +557,11 @@ export function effectOf(html, trig, names = [], next = null) {
       }
     }
     if (damage.some(d => !d.persistent)) gm = true;
-    /* the text goes on past what was read (Thin of Blood's -2, Blood Contract's recharge, Water Vulnerability's last line) */
-    const rest = after.replace(trig?.sentence ?? "", "").trim();
-    if (rest && !(fx.length && /^Effect:/.test(rest))) gm = true;
   }
+  /* the text goes on past what was read (Thin of Blood's -2, Blood Contract's recharge, Water Vulnerability's last line). 0.14.4: after a
+     linked effect only what no effect does (Fed by Wood's recharge, whoever has hold of it) */
+  const rest = after.replace(trig?.sentence ?? "", "").trim();
+  if (fx.length ? /\brecharges?\b|\bends if\b|\bany creature currently\b/i.test(after) : rest) gm = true;
   return { auto, gm: gm || !auto.length };
 }
 

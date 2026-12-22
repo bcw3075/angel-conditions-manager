@@ -194,14 +194,22 @@ export async function onDamageTaken(message) {
   for (const f of list) {
     const off = f.item.uuid !== fromItem && setsOff(f.reading.trigger, dealt);
     /* 0.14.4: "ask": only the GM can tell (what a weapon is made of), so nothing goes on by itself */
-    if (off) fire.push(off === "ask" ? { ...f, reading: { ...f.reading, auto: [], gm: true } } : f);
+    if (!off) continue;
+    const by = message.flags?.pf2e?.origin?.uuid ?? null,
+      one = off === "ask" ? { ...f, reading: { ...f.reading, auto: [], gm: true }, asked: by } : f;
+    /* 0.14.4: once an ability and weapon, not at every hit */
+    if (by && one.asked && game.messages.contents.some(m => m.flags?.[ID]?.trigger?.asked === by && m.flags[ID].trigger.item === f.item.uuid && m.flags[ID].trigger.actor === actor.uuid))
+      continue;
+    /* and one reminder a blow: a second reading of the same ability that puts nothing on says nothing new */
+    if (!one.reading.auto.length && fire.some(x => x.item.id === f.item.id)) continue;
+    fire.push(one);
   }
   if (!fire.length) return null;
   await message.update({ [`flags.${ID}.triggered`]: [...new Set(fire.map(f => f.item.id))] });
   const out = [];
   for (const f of fire) {
     try {
-      out.push(await fireAbility(actor, f.item, f.reading, { from: message, dealt, depth, token, origin }));
+      out.push(await fireAbility(actor, f.item, f.reading, { from: message, dealt, depth, token, origin, asked: f.asked }));
     } catch (e) {
       console.error(`${ID} | ${f.item.name}`, e);
     }
@@ -224,7 +232,7 @@ async function typeAnswers(uuid, dealt) {
 const tookWords = dealt => ((dealt?.types ?? []).length ? dealt.types.join(" and ") : "");
 
 /** Fire one ability: the card first (saves point at it), then the splash's saves and what goes on the creature itself. */
-export async function fireAbility(actor, item, reading, { from = null, dealt = null, depth = 0, token: tok = null, origin = null } = {}) {
+export async function fireAbility(actor, item, reading, { from = null, dealt = null, depth = 0, token: tok = null, origin = null, asked = null } = {}) {
   const token = tok ?? tokenOf(actor),
     scene = token?.parent ?? null,
     name = token?.name ?? actor.name,
@@ -298,6 +306,7 @@ export async function fireAbility(actor, item, reading, { from = null, dealt = n
     from: from?.id ?? null,
     depth,
     traits: item.system?.traits?.value ?? [],
+    ...(asked ? { asked } : {}),
     parts,
     rows,
     done,
@@ -329,12 +338,13 @@ export async function fireAbility(actor, item, reading, { from = null, dealt = n
         });
         if (r.effect) undo.made.push(r.effect.id);
         if (r.old?.length) undo.old.push(...r.old); /* review 0.12.0, 5: a renewed effect's earlier copy comes back on Undo */
+        const what = r.effect?.name?.replace(/^(?:Spell )?Effect:\s*/i, "") || (p.name === "its effect" ? `the effect of ${item.name}` : p.name);
         done.push(
           r.state === "on" || r.state === "renewed"
-            ? `${name} gets ${p.name}.`
+            ? `${name} gets ${what}.`
             : r.state === "already"
-              ? `${name} already has ${p.name}.`
-              : `${p.name}: for the GM to put on (${r.state}).`
+              ? `${name} already has ${what}.`
+              : `${what}: for the GM to put on (${r.state}).`
         );
       } else if (p.kind === "condition") {
         const word = `${p.slug}${p.value ? ` ${p.value}` : ""}`;

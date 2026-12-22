@@ -13,6 +13,7 @@ import {
   degreeTexts,
   damagePlan,
   otherSave,
+  resultsFor,
   refOf,
   spellSaveWords,
   saveHead,
@@ -115,7 +116,11 @@ export async function onSpellSave(saver, save, message, slot) {
   if (!handed && (ownedElsewhere(message) || runnerPlays(casterToken))) return null;
   /* 0.14.0 review F5: the Runner hands over only its save spells; anything else on its cards stays its own */
   if (!isSpell && (handed || ownedElsewhere(message) || runnerPlays(casterToken))) return null;
-  const html = localized(spell.description ?? spell.system?.description?.value);
+  const whole = localized(spell.description ?? spell.system?.description?.value),
+    main = isSpell ? spell.system?.defense?.save?.statistic : null,
+    set = resultsFor(save.stat, whole, main);
+  if (set?.none) return null; /* 0.14.4: the results are its other save's */
+  const html = set?.html ?? whole;
   const results = readResults(html, {
     durationText: isSpell ? (spell.system?.duration?.value ?? "") : "",
     sustained: isSpell && !!spell.system?.duration?.sustained,
@@ -126,13 +131,15 @@ export async function onSpellSave(saver, save, message, slot) {
     rows = [];
   /* 0.14.4: a second save of another kind in the same text (Phantasmal Killer's Fortitude save) isn't answered with the first one's
      results: its own line for the GM, beside the first save's rows, which stay */
-  const other = otherSave(save.stat, html, isSpell ? spell.system?.defense?.save?.statistic : null);
+  const has = [0, 1, 2, 3].some(d => texts[d] != null); /* a text with no results has none to be wrong about (a kobold's breath) */
+  const other = !has || set?.html ? null : set?.two ? set : otherSave(save.stat, html, main);
   if (other) {
     const at = `${slot}-${save.stat}`,
       was = message.flags?.[ID]?.spellSaves?.[at];
     if (was && was.key === save.key && was.degree === save.degree && was.value === (save.value ?? null)) return null;
     const degree = ["critical failure", "failure", "success", "critical success"][save.degree];
-    rows.push({ state: "gm", name, text: `${degree} on a ${save.stat} save, not the ${other.main} save the results are for: ${other.text}`, hidden: true });
+    const why = other.two ? "the text has two sets of results for it" : `not the ${other.main} save the results are for: ${other.text}`;
+    rows.push({ state: "gm", name, text: `${degree} on a ${save.stat} save, ${why}`, hidden: true });
     await keepRows(message, at, { rows, undone: false, at: Date.now(), key: save.key, degree: save.degree, value: save.value ?? null });
     return rows;
   }
@@ -307,6 +314,17 @@ export async function onSpellSave(saver, save, message, slot) {
         rows.push({ state: "rest", name, text, hidden: true });
       else if (r.rest && !r.conds.length && /Spell Effect:/i.test(text))
         rows.push({ state: "gm", name, text, hidden: true }); /* a linked effect by degree */
+      /* 0.14.4: "plus the creature takes 1d6 bludgeoning damage", with no roll in its text: said, unless a line above says it already */
+      if (
+        !ownDamage &&
+        !(save.basic ?? false) &&
+        !spell.system?.defense?.save?.basic &&
+        !traitImm &&
+        /\b\d*d\d+\b[^.]*\bdamage\b/i.test(text) &&
+        !damagePlan(html, save.degree) &&
+        !rows.some(x => ["gm", "rest"].includes(x.state) && x.text?.includes(text))
+      )
+        rows.push({ state: "gm", name, text: `its damage: left to you (${text})`, hidden: true });
       /* 0.14.1 (part 6): what a walking value ends in, when it isn't petrified, is the GM's */
       if (r.walkEnd && rows.some(x => x.state === "on" && x.walk))
         rows.push({ state: "gm", name, text: `when it can no longer act: ${r.walkEnd}`, hidden: true });

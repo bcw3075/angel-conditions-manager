@@ -268,6 +268,30 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     assert.equal((await fires("scamps", { amount: 45 })).n, 0);
   });
 
+  await check("review: what only the GM can tell of a weapon is asked once a weapon, not at every hit", async () => {
+    w.fresh();
+    const t = w.mk("Goblin", "opposition", 0),
+      h = w.mk("Fighter", "party", 1);
+    w.ability(t, TEXTS.metal[0], TEXTS.metal[1].replace("the forest dragon", "the goblin"));
+    for (let i = 0; i < 3; i++) await w.hurt(t, 9, h, { dealt: { weapon: true, melee: true }, options: ["item:type:weapon", "item:melee"] });
+    const one = w.cards("trigger").length;
+    await w.hurt(t, 9, h, { wp: "axe", dealt: { weapon: true, melee: true }, options: ["item:type:weapon", "item:melee"] });
+    assert.deepEqual([one, w.cards("trigger").length], [1, 2]);
+  });
+  await check("review: beside a linked effect the GM hears what no effect does, and the card names the effect", async () => {
+    const { readAbilities } = await from("triggerlogic.mjs");
+    const fx = `<p>@UUID[Compendium.pf2e.bestiary-effects.Item.Effect: Stoked]</p>`,
+      read = t => readAbilities({ html: `<p>${t}</p>${fx}`, actionType: "passive", names: ["Goblin"], traits: [], kinds: [] })[0];
+    assert.equal(read("If the goblin takes fire damage, it is stoked until the end of its next turn. Its Red Breath recharges.").gm, true);
+    assert.equal(read("If the goblin takes fire damage, it is stoked until the end of its next turn. While burning, its Strikes deal an additional 1d6 fire damage.").gm, false);
+    w.fresh();
+    w.knowEffect("Compendium.pf2e.bestiary-effects.Item.Effect: Stoked", "Effect: Stoked", "effect-stoked");
+    const t = w.mk("Goblin", "opposition", 0);
+    w.ability(t, "Fed by Fire", `<p>If the goblin takes fire damage, it is stoked until the end of its next turn.</p>${fx}`);
+    await w.hurt(t, 5, w.mk("Fighter", "party", 1), { type: "fire" });
+    assert.deepEqual(w.cards("trigger")[0].flags[ID].trigger.done, ["Goblin gets Stoked."]);
+  });
+
   /* ---------- E2, E3, E4: flat checks and Mirror Image ---------- */
   const images = a => a.itemTypes.effect.find(e => e.slug === "spell-effect-mirror-image")?.system.badge.value ?? 0;
   const { mirrorCheck, renderMirror } = await from("mirror.mjs");
@@ -314,6 +338,38 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     await w.undo(m, "hitBoon");
     assert.deepEqual([w.effects(a), w.effects(al)], ["", ""]);
   });
+  await check("review: a finisher's Void after another Strike is told to the GM, once", async () => {
+    const a = w.mk("Swashbuckler", "party", 0, { feats: ["revitalizing-finisher"] }),
+      b = w.mk("Goblin", "opposition", 1);
+    w.mk("Cleric", "party", 2);
+    await w.concealed(b);
+    await w.post(a, { origin: { type: "feat", actor: a.uuid, rollOptions: ["origin:item:slug:revitalizing-finisher"] } });
+    w.dice = [2, 20];
+    const m = await w.strike(a, b, "rapier", "success");
+    await w.post(a, { origin: { type: "feat", actor: a.uuid, rollOptions: ["origin:item:slug:revitalizing-finisher"] } });
+    await w.strike(a, b, "rapier", "failure");
+    const told = () => w.messages.filter(x => /hit after all/.test(x.content));
+    await voidIt(m);
+    assert.deepEqual([told().length, told()[0]?.whisper], [1, ["gm"]]);
+  });
+  await check("review: a poisoned hit lost to a flat check exposes its target when the GM Voids the check", async () => {
+    const a = w.mk("Snake", "opposition", 0),
+      b = w.mk("Fighter", "party", 1);
+    w.ability(a, "Venom", `<p><strong>Saving Throw</strong> @Check[fortitude|dc:17]</p><p><strong>Stage 1</strong> @Damage[1d6[poison]] damage (1 round)</p>`, ["poison"]);
+    const venom = a.items.contents?.find(i => i.name === "Venom") ?? a.items.find(i => i.name === "Venom");
+    venom.slug = "venom";
+    const fang = { id: "fang", uuid: `${a.uuid}.Item.fang`, type: "melee", name: "Fangs", actor: a, flags: {}, system: { attackEffects: { value: ["venom"] }, traits: { value: [] }, description: { value: "" } } };
+    a.items.set("fang", fang);
+    w.know(fang);
+    await w.concealed(b);
+    w.dice = [2];
+    const m = await w.strike(a, b, { id: "fang", type: "melee" }, "success");
+    await w.settle();
+    assert.equal(w.cards("afflictCard").length, 0);
+    await voidIt(m);
+    await w.settle();
+    assert.deepEqual(w.cards("afflictCard").map(x => x.flags[ID].afflictCard.kind), ["exposed"]);
+  });
   await check("E3: a hit lost to concealed destroys no image; the Void rolls for one", async () => {
     const [a, b] = await mirrored();
     await w.concealed(b);
@@ -336,6 +392,25 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     assert.equal(mirrorCheck(b, { item, damage: {} }), "block");
     await w.revert(b, card); /* the GM takes it back to apply it again */
     assert.equal(mirrorCheck(b, { item, damage: {} }), null);
+  });
+  await check("review: two hits whose damage came in one roll leave nothing owed when the next attack comes", async () => {
+    const [a, b, item] = await mirrored();
+    w.dice = [1, 1, 3];
+    await w.strike(a, b, "fist", "success");
+    await w.strike(a, b, "fist", "success");
+    await new Promise(r => setTimeout(r, 3));
+    await w.hurt(b, 12, a, { wp: "fist" });
+    const third = await w.strike(a, b, "fist", "success");
+    assert.equal(images(b), 2);
+    assert.equal(mirrorCheck(b, { item, damage: {} }), "block");
+    assert.equal(third.flags[ID].mirror.waits ?? false, false);
+  });
+  await check("review: an image takes a blow while an older hit still waits: its line tells the GM", async () => {
+    const [a, b] = await mirrored();
+    w.dice = [1, 3];
+    await w.strike(a, b, "fist", "success");
+    const second = await w.strike(a, b, "fist", "success");
+    assert.equal(second.flags[ID].mirror.waits, true);
   });
   await check("E4: a plain miss after a hit that got through holds nothing back either", async () => {
     const [a, b, item] = await mirrored();
@@ -568,6 +643,25 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     assert.deepEqual(choice(a), [1]);
   });
   const dueling = { id: "d", options: ["item:base:aldori-dueling-sword", "item:melee", "item:type:weapon"] };
+  await check("review: a second hit that gives the same temporary Hit Points keeps them (Aldori Swordlord)", async () => {
+    w.fresh();
+    /* PF2e's TempHP rule: gives only more than there is, and takes its own away when its effect goes */
+    Hooks.on("createItem", i => {
+      const hp = i.actor?.system.attributes.hp;
+      if (/Aldori/.test(i.name) && 5 > (hp.temp || 0)) Object.assign(hp, { temp: 5, tempSource: i.id });
+    });
+    Hooks.on("deleteItem", i => {
+      const hp = i.actor?.system.attributes.hp;
+      if (hp?.tempSource === i.id) Object.assign(hp, { temp: 0, tempSource: null });
+    });
+    const a = w.mk("Hero", "party", 0, { feats: ["aldori-swordlord"] }),
+      b = w.mk("Goblin", "opposition", 1);
+    for (let i = 0; i < 2; i++) {
+      await w.strike(a, b, { id: "duel", options: ["item:base:aldori-dueling-sword", "item:melee"] }, "success");
+      await w.settle();
+    }
+    assert.deepEqual([w.effects(a), a.system.attributes.hp.temp], ["Aldori Swordlord (Temporary Hit Points)", 5]);
+  });
   await check("E12: Aldori Swordlord on a hit; a reroll that misses takes it back", async () => {
     const a = w.mk("Duelist", "party", 0, { feats: ["aldori-swordlord"] }),
       b = w.mk("Goblin", "opposition", 1);

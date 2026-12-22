@@ -183,6 +183,10 @@ export async function applyEffect(
   const old = mine.map(e => e.toObject());
   const [eff] = await actor.createEmbeddedDocuments("Item", [data]);
   if (!eff) return { state: "error" };
+  /* 0.14.4: temporary Hit Points the old copy gave are the new one's from here on, so they don't go with it (PF2e takes a source's temporary Hit
+     Points away when it ends, and a gain no higher than what is there gives none) */
+  const temp = (actor._source ?? actor).system?.attributes?.hp;
+  if (temp?.temp > 0 && mine.some(e => e.id === temp.tempSource)) await actor.update({ "system.attributes.hp.tempSource": eff.id });
   if (mine.length)
     await actor.deleteEmbeddedDocuments(
       "Item",

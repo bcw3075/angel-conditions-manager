@@ -8,7 +8,7 @@ import { isCastCard, stampTargets, handleCast, renderLine, ownedElsewhere } from
 import { flatCardKind, handleFlat, voidFlat, renderFlat, flatToTarget } from "./flat.mjs";
 import { afterCardKind, wantsTargets, handleAfter, renderAfter } from "./after.mjs";
 import { timerHooks, openTimers, openTool, putTimed, timersOf, timerList, switchOffToolbelt, putBackToolbelt } from "./timers.mjs";
-import { afflictHooks, renderAfflict, afflict, afflictionsOf, afflictionOf, rollStageSave, handleStageSave, sweep } from "./afflict.mjs";
+import { afflictHooks, exposeTargets, renderAfflict, afflict, afflictionsOf, afflictionOf, rollStageSave, handleStageSave, sweep } from "./afflict.mjs";
 import { saveFacts } from "./dclogic.mjs";
 import { turnHooks, reduceStunned, reduceFrightened, handleTurnCard, stunReductionOf } from "./turns.mjs";
 import { syncWorkbench } from "./takeover.mjs";
@@ -32,7 +32,7 @@ import { renderSpellSaves, renderAreaSave } from "./spellsaves.mjs";
 import { spellDamageHooks, stampDamageTargets, renderSpellDamage, handleSpellDamage, spellDamageKind } from "./spelldamage.mjs";
 import { mirrorCard, mirrorHooks, renderMirror, resolveMirror, mirrorOf, wrapMirrorDamage } from "./mirror.mjs";
 import { oneStrikeKind, handleOneStrike, renderOneStrike, undoOneStrike } from "./onestrike.mjs";
-import { hitBoonKind, handleHitBoon, renderHitBoon, hitBoonTurnEnd, gainCard } from "./hitboons.mjs";
+import { hitBoonKind, handleHitBoon, boonPassed, renderHitBoon, hitBoonTurnEnd, gainCard } from "./hitboons.mjs";
 import { bardCardKind, onBardCard, bardGapHooks, renderBardGap } from "./bardgaps.mjs";
 import { reliefCardKind, handleRelief, reliefHooks, renderRelief, pick as reliefPick } from "./relief.mjs";
 import { championCardKind, handleChampion, renderChampion, championAfterDamage, championOn } from "./champion.mjs";
@@ -92,6 +92,7 @@ import {
   onTriggerSave,
   rollTriggerSave,
 } from "./triggers.mjs";
+import { setsOff } from "./triggerlogic.mjs";
 
 /* the guard on player-written module data first, then the requests to the active GM: their hooks run before every other chat hook of
    this module, so the queued jobs read cleaned cards (guard.mjs, shared.mjs) */
@@ -442,8 +443,10 @@ Hooks.on("updateChatMessage", (message, changes) => {
     if (game.settings.get(ID, "afterEffects")) {
       await undoOneStrike(message);
       if (message.actor?.flags?.[ID]?.hitBoon?.strike === message.id) await handleHitBoon(message, "attack", { again: true });
+      else await boonPassed(message);
     }
     mirrorCard(message); /* queued behind this */
+    exposeTargets(message); /* after the image has had its say */
     gainCard(message);
   }, "a Voided flat check").catch(e => console.error(`${ID} | a Voided flat check`, e));
 });
@@ -665,7 +668,8 @@ Hooks.once("ready", () => {
     fireAbility: async (actor, itemId, dealt = {}) => {
       const a = actor?.actor ?? actor,
         it = a?.items?.get(itemId),
-        r = it && abilitiesOf(a).find(x => x.item.id === itemId)?.reading;
+        all = it ? abilitiesOf(a).filter(x => x.item.id === itemId).map(x => x.reading) : [],
+        r = all.find(x => setsOff(x.trigger, dealt) === true) ?? all[0];
       if (!r || !isActiveGM()) return null;
       return later(() => fireAbility(a, it, r, { dealt }));
     },

@@ -509,6 +509,43 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     await idle();
     assert.deepEqual([affs(a), conds(a), a.itemTypes.effect.length], ["Shadow Essence (stage 2)", "enfeebled 1", 1]);
   });
+  await check("review: the first card's Undo takes a condition with its own time that a later stage gave", async () => {
+    const a = npc({ saves: [1, 1, 1] });
+    await fail(a, "Goliath Spider Venom", 1);
+    const start = last(a);
+    for (let i = 0; i < 3 && !/paralyzed/.test(conds(a)); i++) await next(a, 6);
+    assert.match(conds(a), /paralyzed/);
+    assert.notEqual(last(a).id, start.id);
+    await AF.undoAfflict(start);
+    await idle();
+    assert.deepEqual([affs(a), conds(a)], ["", ""]);
+  });
+  await check("review: the Undo of a counteracted poison, or of a lowered drained, costs no hit points", async () => {
+    const CT = await from("counteract.mjs"),
+      S = await from("sources.mjs");
+    const a = npc();
+    await fail(a, "Yellow Mold Spores", 1);
+    const before = hp(a),
+      had = conds(a),
+      read = { mode: "counteract", kinds: ["affliction"], traits: ["poison"], types: ["poison"] },
+      [o] = CT.optionsOn(a, read);
+    assert.match(had, /drained/);
+    const m = await ChatMessage.implementation.create({ actor: a, content: "", flags: { [ID]: { counter: { actor: a.uuid, read, state: "done", changes: [], rows: [{ state: "gm", key: o.key }] } } } });
+    await later(() => CT.gmEnd(m, 0));
+    await idle();
+    assert.equal(affs(a), "");
+    await CT.undoCounter(m);
+    await idle();
+    assert.deepEqual([conds(a), hp(a)], [had, before]);
+    const b = npc();
+    await b.increaseCondition("drained", { value: 2 });
+    await new Promise(r => setTimeout(r, 10));
+    const was = hp(b),
+      low = await later(() => S.lowerCondition(b, "drained", 1));
+    await later(() => S.restoreLowered(b, low.changes));
+    await new Promise(r => setTimeout(r, 10));
+    assert.deepEqual([conds(b), hp(b)], ["drained 2", was]);
+  });
   await check("B15: damage by hand is said to the GM", async () => {
     const a = npc();
     await fail(a, "Fraudslayer Oil", 1);
@@ -540,6 +577,7 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     ML = await from("maneuverlogic.mjs"),
     AT = await from("after.mjs");
   MV.maneuverHooks();
+  if (MV.DOWN_WAIT) MV.DOWN_WAIT.ms = 5; /* the dying feature's answer is waited for */
   w.know({
     uuid: ML.DISARM,
     toObject: () => ({ _id: "x", type: "effect", name: "Effect: Disarm (Success)", system: { rules: [{ key: "ChoiceSet" }], duration: { value: -1, unit: "unlimited" } } }),
@@ -611,7 +649,10 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
         f.turns[0].isDefeated = true;
         w.call("updateCombatant", f.turns[0], { defeated: true });
       },
-      async o => o.update({ "system.attributes.hp.value": 0 }),
+      async o => {
+        o.dead = true; /* the dying feature's mark (sweep-d.mjs runs it with this) */
+        await o.update({ "system.attributes.hp.value": 0 });
+      },
       async o => o.increaseCondition("unconscious"),
       async (o, f) => w.call("deleteCombatant", f.turns[0]),
       async o => w.call("deleteToken", o.token),
@@ -625,6 +666,7 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
       await idle();
       assert.equal(conds(h), "grabbed"); /* hurt isn't out */
       await out(o, f);
+      await new Promise(r => setTimeout(r, 15));
       await idle();
       assert.equal(conds(h), "", out.toString());
       await later(() => MV.undoManeuver(w.cards("maneuver").at(-1)));
@@ -757,6 +799,11 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     assert.equal(conds(g), "frightened 1");
   });
 
+  await check("review: a save the text calls the way to be infected is the affliction's own (Devil's Trident)", () => {
+    const t = "<p>A creature damaged by the trident must succeed at a DC 25 Fortitude save or become infected with a rotting fever.</p>" + save("fortitude", 23) + stages(`${c("Clumsy", 1)} (1 day)`);
+    assert.equal(L.otherSave(t, { stat: "fortitude", dc: 25 }, L.parseAffliction(t)), null);
+    assert.equal(L.otherSave(t.replace("become infected with a rotting fever", "fall over"), { stat: "fortitude", dc: 25 }, L.parseAffliction(t)), "other");
+  });
   await check("no error reached the GM", () => assert.deepEqual(w.errors, []));
   if (failed.length) throw new Error(`${failed.length} of ${n + failed.length} sweep B checks failed:\n- ${failed.join("\n- ")}`);
   return n;
