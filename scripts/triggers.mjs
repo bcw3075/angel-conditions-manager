@@ -18,7 +18,7 @@ import {
   undoFor,
   undoOnce,
 } from "./shared.mjs";
-import { readAbility, setsOff, dealtFromOptions, basicMultiplier, triggerWords, wordsOf, takenTypes } from "./triggerlogic.mjs";
+import { readAbilities, setsOff, dealtFromOptions, basicMultiplier, triggerWords, wordsOf, takenTypes } from "./triggerlogic.mjs";
 import { feetBetween, spaceOf } from "./logic.mjs";
 import { damageWords } from "./dyinglogic.mjs";
 import { degreeOf } from "./afterlogic.mjs";
@@ -46,8 +46,10 @@ const applying = new Map();
 export function dealtOf(damage, { outcome = null, rollOptions = null, item = null } = {}) {
   const types = new Set(),
     perType = {};
-  let total = 0;
+  let total = 0,
+    fresh = false;
   if (typeof damage === "number") {
+    fresh = true;
     if (damage > 0) {
       types.add("untyped");
       perType.untyped = damage;
@@ -58,6 +60,7 @@ export function dealtOf(damage, { outcome = null, rollOptions = null, item = nul
     if (i.persistent && !i.options?.evaluatePersistent) continue;
     const v = Number(i.total) || 0;
     if (v <= 0) continue;
+    if (!i.persistent) fresh = true;
     types.add(i.type);
     perType[i.type] = (perType[i.type] ?? 0) + v;
     total += v;
@@ -67,7 +70,8 @@ export function dealtOf(damage, { outcome = null, rollOptions = null, item = nul
   const crit = outcome === "criticalSuccess" || opts.includes("check:outcome:critical-success") || damage?.options?.degreeOfSuccess === 3;
   const attack =
     opts.includes("action:strike") || opts.some(o => o === "attack" || o.startsWith("item:type:weapon") || o.startsWith("item:type:melee"));
-  return { types: [...types], perType, total, crit, traits: [...traits], attack };
+  /* 0.14.4: persistent: true when all of it is the end-of-turn roll of persistent damage */
+  return { types: [...types], perType, total, crit, traits: [...traits], attack, persistent: total > 0 && !fresh };
 }
 
 async function applyDamageWrap(wrapped, params = {}, ...rest) {
@@ -137,24 +141,24 @@ export function stampDealt(message, data) {
 }
 
 /* ---------- the abilities ---------- */
-/** A creature's passive abilities that fire on damage: [{ item, reading }]. */
+/** A creature's passive abilities that fire on damage: [{ item, reading }], one for each trigger an ability holds (0.14.4). */
 export function abilitiesOf(actor) {
   const tok = tokenOf(actor),
     names = [actor?.name, tok?.name, actor?.prototypeToken?.name].filter(Boolean);
   const out = [];
   for (const item of actor?.itemTypes?.action ?? []) {
-    let reading = null;
     try {
-      reading = readAbility({
+      const all = readAbilities({
         html: item.system?.description?.value,
         actionType: item.system?.actionType?.value,
         names,
         traits: item.system?.traits?.value ?? [],
+        kinds: [...(actor.traits ?? [])],
       });
+      for (const reading of all) out.push({ item, reading });
     } catch (e) {
       console.warn(`${ID} | ${item.name}`, e);
     }
-    if (reading) out.push({ item, reading });
   }
   return out;
 }
@@ -175,16 +179,23 @@ export async function onDamageTaken(message) {
   const flat = foundry.utils.flattenObject(game.i18n.translations?.PF2E?.Actor?.ApplyDamage ?? {});
   const none = damageWords(message.content, { none: [flat.TakesNoDamage, flat.ShieldAbsorbsAll, flat.StartsTakingDamage] }) === "none";
   const stamp = message.flags?.[ID]?.dealt;
-  const dealt = { ...(stamp ?? dealtFromOptions(opts)), none };
+  /* 0.14.4: what the stamp doesn't say (an area, a spell, a melee weapon) is read from PF2e's own options on the card */
+  const dealt = { ...dealtFromOptions(opts), ...(stamp ?? {}), none };
+  if (fromItem) dealt.source = (await fromUuid(fromItem).catch(() => null))?.name ?? null;
   if (!stamp) dealt.total = (message.flags?.pf2e?.appliedDamage?.updates ?? []).reduce((a, u) => a + Math.max(0, Number(u.value) || 0), 0);
   /* review 0.12.0, 8: the token that took it, from the card (not whichever scene this page shows) */
   const sp = message.speaker ?? {},
     token = (sp.scene && sp.token ? game.scenes.get(sp.scene)?.tokens?.get(sp.token) : null) ?? tokenOf(actor);
   const origin = message.flags?.pf2e?.origin?.actor ? await fromUuid(message.flags.pf2e.origin.actor).catch(() => null) : null;
   dealt.enemy = origin ? origin.uuid !== actor.uuid && !(origin.isAllyOf?.(actor) ?? false) : null;
-  const fire = list.filter(({ item, reading }) => item.uuid !== fromItem && setsOff(reading.trigger, dealt));
+  const fire = [];
+  for (const f of list) {
+    const off = f.item.uuid !== fromItem && setsOff(f.reading.trigger, dealt);
+    /* 0.14.4: "ask": only the GM can tell (what a weapon is made of), so nothing goes on by itself */
+    if (off) fire.push(off === "ask" ? { ...f, reading: { ...f.reading, auto: [], gm: true } } : f);
+  }
   if (!fire.length) return null;
-  await message.update({ [`flags.${ID}.triggered`]: fire.map(f => f.item.id) });
+  await message.update({ [`flags.${ID}.triggered`]: [...new Set(fire.map(f => f.item.id))] });
   const out = [];
   for (const f of fire) {
     try {
@@ -193,6 +204,18 @@ export async function onDamageTaken(message) {
       console.error(`${ID} | ${f.item.name}`, e);
     }
   }
+  return out;
+}
+
+/** The answers of an effect's ChoiceSets whose choices are damage types, when the blow dealt just one of them: { rule index: type }. */
+async function typeAnswers(uuid, dealt) {
+  const out = {},
+    src = await fromUuid(uuid).catch(() => null);
+  (src?.system?.rules ?? []).forEach((r, i) => {
+    if (r.key !== "ChoiceSet" || !Array.isArray(r.choices)) return;
+    const fit = r.choices.map(c => c.value).filter(v => (dealt?.types ?? []).includes(v));
+    if (fit.length === 1) out[i] = fit[0];
+  });
   return out;
 }
 
@@ -241,7 +264,7 @@ export async function fireAbility(actor, item, reading, { from = null, dealt = n
       here = spaceOf(token, grid);
     if (p.reach > 5 && canvas?.scene?.id !== scene.id) walls = false;
     for (const t of scene.tokens.contents) {
-      if (t.id === token.id || !t.actor?.isOfType?.("creature") || isDead(t.actor)) continue;
+      if ((t.id === token.id && !p.self) || !t.actor?.isOfType?.("creature") || isDead(t.actor)) continue;
       if (feetBetween(here, spaceOf(t, grid), feet) > p.reach || (p.reach > 5 && !lineOfEffect(scene, token, t))) continue;
       rows.push({
         token: t.uuid,
@@ -293,7 +316,15 @@ export async function fireAbility(actor, item, reading, { from = null, dealt = n
   for (const p of reading.auto) {
     try {
       if (p.kind === "effect") {
-        const r = await applyEffect(actor, p.uuid, { self: true, cast: card.id });
+        /* 0.14.4: the creature is the effect's origin (Fed by Metal reads its bonus from there, and "until the end of its next turn" is its
+           own); an effect that asks for a damage type takes the one that set it off (Protean Anatomy) */
+        const r = await applyEffect(actor, p.uuid, {
+          caster: actor,
+          token,
+          self: true,
+          cast: card.id,
+          selections: await typeAnswers(p.uuid, dealt),
+        });
         if (r.effect) undo.made.push(r.effect.id);
         if (r.old?.length) undo.old.push(...r.old); /* review 0.12.0, 5: a renewed effect's earlier copy comes back on Undo */
         done.push(
@@ -341,6 +372,14 @@ export async function fireAbility(actor, item, reading, { from = null, dealt = n
       } else if (p.kind === "persistent") {
         const cond = game.pf2e.ConditionManager.getCondition("persistent-damage");
         if (!cond) continue;
+        /* 0.14.4 (Flammable): burning already, or its own burning is what hurt it: not a second fire */
+        const same = (actor.itemTypes?.condition ?? []).some(
+          x => x.slug === "persistent-damage" && x.system?.persistent?.damageType === p.type && x.system.persistent.formula === p.formula
+        );
+        if (same || (dealt?.persistent && dealt.types?.includes(p.type))) {
+          done.push(`${name} already takes persistent ${p.type} damage.`);
+          continue;
+        }
         cond.updateSource({ system: { persistent: { formula: p.formula, damageType: p.type, dc: 15 } }, [`flags.${ID}.trigger`]: card.id });
         const [made] = await actor.createEmbeddedDocuments("Item", [cond.toObject()]);
         if (made) {

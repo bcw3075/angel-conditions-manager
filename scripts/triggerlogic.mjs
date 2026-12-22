@@ -210,90 +210,210 @@ export function typesNamed(words) {
     if (w === "physical") PHYSICAL.forEach(t => out.add(t));
     else if (w === "energy") ENERGY.forEach(t => out.add(t));
     else if (w === "persistent") continue;
+    else if (w === "lightning") out.add("electricity");
     else if (DAMAGE_TYPES.includes(w)) out.add(w);
     else return null;
   }
   return [...out];
 }
 
-/** What follows "damage from ..." / "damage by ...": { crit, enemy, trait } or null when it can't be judged from a blow. */
-function qualifier(q) {
+/** The creature a sentence's subject names, by one of its own names, or by a bare creature trait of its ("the protean" in the ability of a
+    protean with a name of its own; 0.14.4). */
+const names1 = (subject, names, kinds) => {
+  if (isSelf(subject, names)) return true;
+  const w = String(subject ?? "")
+    .toLowerCase()
+    .trim()
+    .replace(/^(?:the|a|an)\s+/, "");
+  return !OTHERS.has(w) && kinds.includes(w);
+};
+
+const LIST = "[\\w-]+(?:(?:, or |, | or )[\\w-]+)*";
+const list = s => s.split(/, or |, | or /).filter(Boolean);
+/** What one "from ..." / "by ..." says of the blow, as conditions `setsOff` can judge, or null when it can't be judged from a blow. */
+function qualifierOf(q) {
   const s = String(q ?? "")
     .trim()
     .toLowerCase()
     .replace(/[.,;]$/, "");
   if (!s) return {};
+  const typed = (words, more = {}) => {
+    const ty = typesNamed(words);
+    return ty?.length ? { types: ty, ...more } : null;
+  };
+  let m;
   if (/^(?:a|an)(?: attacker's)? critical hit$/.test(s)) return { crit: true };
   if (/^an? (?:enemy|foe)$/.test(s)) return { enemy: true };
-  let m = /^(?:its|their|his|her) (\w+) weakness$/.exec(s);
-  if (m) return { trait: m[1] };
-  m = /^an? (\w+) effect$/.exec(s);
-  if (m) return { trait: m[1] };
+  if ((m = /^(?:its|their|his|her) (\w+) weakness$/.exec(s))) return { trait: m[1] };
+  /* 0.14.4: "an area effect" is no trait: PF2e marks such a blow with roll options of its own */
+  if (/^an area(?: or splash)? effect$/.test(s)) return { area: true };
+  if (/^a single (?:source|effect|attack or effect)$/.test(s)) return {};
+  if (/^(?:an?|any)(?: single)?(?: weapon)? (?:attack|strike)$/.test(s)) return { attack: true };
+  if (/^(?:an?|any) melee (?:attack|strike)$/.test(s)) return { attack: true, melee: true };
+  if ((m = /^(?:an?|any) attack that deals (.+?) damage$/.exec(s))) return typed(m[1], { attack: true });
+  if ((m = /^an? (\w+) (?:attack|weapon)$/.exec(s))) return typed(m[1], { attack: true });
+  if ((m = /^(\w+) energy$/.exec(s))) return typed(m[1]);
+  if ((m = /^a source other than (.+)$/.exec(s))) return { except: m[1] };
+  if ((m = new RegExp(`^an? (spell|(?:spell or )?(?:effect|ability)) with the (${LIST}) trait$`).exec(s)))
+    return { trait: list(m[2]), ...(m[1] === "spell" ? { spell: true } : {}) };
+  /* what a weapon is made of isn't on its card: a weapon's Strike asks the GM (the elemental dragons' Countered by and Fed by) */
+  if ((m = new RegExp(`^an? (metal) (?:item|weapon) or (?:an )?effect with the (${LIST}) trait$`).exec(s)))
+    return { trait: list(m[2]), made: m[1] };
+  if ((m = new RegExp(`^a weapon made primarily of (\\w+) or affected by a spell with the (${LIST}) trait$`).exec(s)))
+    return { trait: list(m[2]), spell: true, made: m[1] };
+  if (/^a spell or unarmed strike of a creature with the metal trait, or a metallic weapon$/.test(s))
+    return { trait: ["metal"], of: true, made: "metal" };
+  if ((m = /^an? (\w+) effect$/.exec(s))) return { trait: m[1] };
   return null;
 }
+/** The longest part of the words that can be judged: "a critical hit or is affected by a Shatter spell" holds "a critical hit". */
+function qualifier(q) {
+  let s = String(q ?? "").trim();
+  for (;;) {
+    const got = qualifierOf(s);
+    if (got) return got;
+    const cut = Math.max(...[" or ", " and ", ","].map(x => s.lastIndexOf(x)));
+    if (cut <= 0) return null;
+    s = s.slice(0, cut).trim();
+  }
+}
 
-/** The trigger in an ability's text: { subject, would, types (null: any), crit, min, enemy, trait, attack, extra, sentence, at } or null
-    when the text has no damage trigger on the creature itself that a blow can decide. */
-export function triggerOf(html, names = [], { aura = false } = {}) {
+const VERBS = "takes?|suffers?|is dealt|is damaged by|is struck by|is hit by|(?:is|are) critically hit";
+/* 0.14.4: "Immediately after it takes ...", "Any time it takes ..." */
+const WHEN = "whenever|when|each time|every time|any ?time|the first time each round(?: that)?|immediately after|after|if";
+const HEAD = new RegExp(`\\b(${WHEN})\\s+(.{1,80}?)\\s+(would\\s+)?(?:ever\\s+)?(${VERBS})(?=[\\s,.;])\\s*(.*)$`, "i");
+/** The words of a trigger, without what follows from it: up to the first comma that ends it ("takes acid, electricity, or sonic damage"
+    and "takes fire damage, takes a critical hit, or ..." go on past one). */
+function clauseOf(verb, rest) {
+  const parts = rest.split(/(?<=,|;)/);
+  let out = parts.shift() ?? "";
+  const open = () =>
+    (/^(?:takes?|suffers?|is dealt)$/i.test(verb) && !/\bdamage\b|\bcritical hit\b/i.test(out)) || /\bdeals?\b(?!.*\bdamage\b)/i.test(out);
+  while (parts.length && !out.trim().endsWith(";") && (open() || new RegExp(`^\\s*(?:or\\b|(?:${VERBS})\\b)`, "i").test(parts[0])))
+    out += parts.shift();
+  return out.trim().replace(/[.,;]$/, "");
+}
+
+/** One "takes ..." of a trigger, as the conditions a blow is judged by (see `setsOff`), or null. `unsure`: the rest of it can't be judged. */
+function conditionOf(verb, words) {
+  const v = verb.toLowerCase(),
+    rest = words.trim();
+  let m;
+  /* "is critically hit", "takes a critical hit": 0.14.4. What it can't judge after that leaves it to the GM */
+  const crit = tail => {
+    const q = tail.trim().replace(/^(?:by|from|with)\s+(?!or\b)/i, "");
+    const got = !q || /^or\b/i.test(q) ? {} : qualifier(q);
+    return got ? { types: null, crit: true, ...got } : { types: null, crit: true, unsure: true };
+  };
+  if (/critically hit$/.test(v)) return crit(rest);
+  if (v === "is damaged by") {
+    if ((m = /^(?:an? )?(?:attacker's )?critical hit\b/i.exec(rest))) return { types: null, crit: true };
+    const q = qualifier(rest);
+    return q ? { types: null, ...q } : null;
+  }
+  if (v === "is struck by" || v === "is hit by") {
+    if ((m = /^a critical hit that deals (.+?) damage\b/i.exec(rest))) {
+      const ty = typesNamed(m[1]);
+      return ty ? { types: ty, crit: true } : null;
+    }
+    if ((m = /^an attack( or effect)? that would deal (.+?) damage\b/i.exec(rest))) {
+      const ty = typesNamed(m[2]);
+      return ty ? { types: ty, ...(m[1] ? {} : { attack: true }), would: true } : null;
+    } /* "would deal": sets it off even when immune (live test 0.12.0: black pudding) */
+    const q = /^a weapon made\b/i.test(rest) ? qualifier(rest) : null;
+    return q ? { types: null, ...q } : null;
+  }
+  if ((m = /^(?:an?|any) critical hit\b(.*)$/i.exec(rest))) return crit(m[1]);
+  m = /^(?:any (?:amount of )?)?(?:(?:at least|more than) (\d+) |(\d+) (?:or more )?)?(?:([a-z ,]+?) )?damage\b(.*)$/i.exec(rest);
+  if (!m) return null;
+  const named = (m[3] ?? "").replace(/^hit point$/i, ""),
+    ty = named ? typesNamed(named) : [],
+    n = m[1] ?? m[2],
+    out = {
+      types: ty?.length ? ty : null,
+      ...(n ? { min: Number(n) + (/^more than/i.test(rest) ? 1 : 0) } : {}),
+      ...(/^persistent \w+$/i.test(named) ? { persistent: true } : {}),
+    };
+  if (!ty) return null;
+  let tail = m[4].trim();
+  /* 0.14.4 (Tallow Ooze): prevented or not, the damage counts */
+  if (/^\(even if that damage is prevented\b/i.test(tail)) return { ...out, even: true };
+  tail = tail.replace(/^beyond (?:its|their) resistance\b/i, "").trim();
+  if (!tail || /^[,;]|^(?:or|and)\b|^if not for\b|^\(if it weren't\b/i.test(tail)) return out;
+  if ((m = /^(?:from|by) (.+?)(?: beyond (?:its|their) resistance)?$/i.exec(tail))) {
+    const q = qualifier(m[1]);
+    /* "damage from a piercing attack" names the type itself */
+    if (q) return { ...out, ...q, types: q.types ?? out.types };
+  }
+  /* the type is right and the rest can't be judged ("while it has a swollen tumor"): the GM says. Any damage at all from something
+     unknown ("from Striding into hazardous terrain") is left out, as before */
+  return out.types && /^(?:from|by|while|to which)\b/i.test(tail) ? { ...out, unsure: true } : null;
+}
+
+/** The first trigger in an ability's text, from character `from` on: { subject, would, types (null: any), crit, min, enemy, trait (one or
+    a list), attack, extra, sentence, at, or: [more of the same, any of which does] } or null when the text has no damage trigger on the
+    creature itself that a blow can decide. `kinds`: the creature's own traits. */
+export function triggerOf(html, names = [], { aura = false, kinds = [], from = 0 } = {}) {
   const text = wordsOf(html);
   const sentences = text.split(/(?<=[.!?])\s+/);
   let at = 0;
   for (const sentence of sentences) {
     const s = sentence;
-    const head =
-      /\b(whenever|when|each time|every time|if)\s+(.{1,80}?)\s+(would\s+)?(takes?|is dealt|is damaged by|is struck by|is hit by)\s+(.*)$/i.exec(
-        s
-      );
+    const head = at >= from ? HEAD.exec(s) : null;
     if (head) {
       const subject = head[2],
         would = !!head[3],
-        verb = head[4].toLowerCase(),
-        rest = head[5];
-      const subj = subject.replace(/\bthat\b.*$/i, "");
-      /* review 0.12.0, 2: in an aura's text a bare "it" can be the creature in the aura */
-      const self = isSelf(subj, names) && !(aura && PRONOUNS.has(subj.trim().toLowerCase()));
-      if (self) {
-        let t = null;
-        let m;
-        if (verb === "is damaged by" && (m = /^(?:an? )?(attacker's )?critical hit\b/i.exec(rest))) t = { types: null, crit: true };
-        else if ((verb === "is struck by" || verb === "is hit by") && (m = /^a critical hit that deals (.+?) damage\b/i.exec(rest))) {
-          const ty = typesNamed(m[1]);
-          if (ty) t = { types: ty, crit: true };
-        } else if (verb === "is hit by" && (m = /^an attack that would deal (.+?) damage\b/i.exec(rest))) {
-          const ty = typesNamed(m[1]);
-          if (ty) t = { types: ty, attack: true, would: true };
-        } /* "would deal": sets it off even when immune (live test 0.12.0: black pudding) */
-        else if (
-          /^takes?$|^is dealt$/.test(verb) &&
-          (m =
-            /^(?:(?:at least|more than) (\d+) |(\d+) or more )?(?:([a-z ,]+?) )?damage(?: (?:from|by) ([^,;]+?))?(?: beyond (?:its|their) resistance)?(?=,|;| or | and |\.|$)/i.exec(
-              rest
-            ))
-        ) {
-          const ty = m[3] ? typesNamed(m[3]) : [],
-            q = qualifier(m[4]),
-            n = m[1] ?? m[2];
-          if (ty && q) t = { types: ty.length ? ty : null, ...q, ...(n ? { min: Number(n) + (/^more than/i.test(rest) ? 1 : 0) } : {}) };
-        }
-        if (t)
+        verb = head[4].toLowerCase();
+      /* "a lagofir or a creature coated in its oil": the first is enough. A comma: the "takes" is what follows, not the trigger */
+      const subj = /,/.test(subject) ? "" : subject.replace(/\b(?:that|or)\b.*$/i, ""),
+        pronoun = PRONOUNS.has(subj.trim().toLowerCase()),
+        lead = s.slice(0, head.index).trim();
+      /* review 0.12.0, 2: in an aura's text a bare "it" can be the creature in the aura (a "she" is the one the text names) */
+      const self = names1(subj, names, kinds) && !(aura && /^(?:it|they)$/i.test(subj.trim()));
+      /* 0.14.4: "a zombie's cybernetics are disabled if it takes ...": the "it" is whoever the sentence speaks of; "only if" sets nothing off */
+      const mine =
+        !pronoun ||
+        names1(lead.replace(/'s\b/g, ""), names, kinds) ||
+        !lead.toLowerCase().split(/[^a-z]+/).some(x => OTHERS.has(singular(x)));
+      if (self && mine && !/\bonly$/i.test(lead)) {
+        const clause = clauseOf(verb, head[5]);
+        const more = clause.split(new RegExp(`(?:,\\s*|\\s+)(?:or\\s+)?(?=(?:${VERBS})\\b)|\\s+or\\s+(?=(?:an? critical hit|\\d+ (?:\\w+ )?damage)\\b)`, "i"));
+        const conds = [];
+        more.forEach((p, i) => {
+          const vb = i ? new RegExp(`^(${VERBS})\\b`, "i").exec(p) : null;
+          const c = conditionOf(i ? (vb?.[1] ?? "takes") : verb, vb ? p.slice(vb[0].length) : p);
+          if (c) conds.push(c);
+        });
+        const t = conds[0];
+        if (t) {
+          const full = c => ({
+            would: would || !!c.would,
+            types: c.types ?? null,
+            crit: !!c.crit,
+            min: c.min ?? null,
+            enemy: !!c.enemy,
+            trait: c.trait ?? null,
+            attack: !!c.attack,
+            ...Object.fromEntries(
+              ["area", "melee", "spell", "persistent", "even", "made", "of", "except"].filter(k => c[k]).map(k => [k, c[k]])
+            ),
+          });
           return {
             subject: subject.trim(),
-            would: would || !!t.would,
-            types: t.types ?? null,
-            crit: !!t.crit,
-            min: t.min ?? null,
-            enemy: !!t.enemy,
-            trait: t.trait ?? null,
-            attack: !!t.attack,
+            ...full(t),
+            ...(conds.length > 1 ? { or: conds.slice(1).map(full) } : {}),
             sentence: s,
             at,
             /* a condition a blow can't judge: "a creature that...", "a Large ooze" (its split halves share the block), "...and it has 10 or more HP"
              (live sweep 0.12.0: Pyronite Ooze's explosion) */
             extra:
+              conds.some(c => c.unsure) ||
               /\bthat\b/i.test(subject) ||
               /\b(?:tiny|small|medium|large|huge|gargantuan)\b/i.test(subject) ||
-              /\band (?:it |they )?(?:has|have|is|are)\b/i.test(rest.split(/[,;]/)[0]),
+              /\bfirst time each round\b/i.test(head[1]) ||
+              /\band (?:it |they )?(?:has|have|is|are)\b/i.test(clause),
           };
+        }
       }
     }
     at += s.length + 1;
@@ -322,7 +442,7 @@ export function reachOf(html, words) {
     { kind: "effect", uuid, name } (a creature effect on itself), { kind: "condition", slug, value, duration } (on itself),
     { kind: "persistent", formula, type } (on itself). Anything else (an aimed area, a save that isn't basic, a flat check first, a split,
     words this can't act on) leaves the ability to the GM, who gets the card's reminder. */
-export function effectOf(html, trig, names = []) {
+export function effectOf(html, trig, names = [], next = null) {
   const s = String(html ?? ""),
     wl = wordsAndLinks(s),
     words = wl.text,
@@ -333,14 +453,18 @@ export function effectOf(html, trig, names = []) {
   const from = trig?.at ?? 0,
     past = from + (trig?.sentence?.length ?? 0);
   const nx = /\b(?:whenever|when|each time|every time)\b[^.]*?\b(?:takes?|is dealt|is damaged|is struck|is hit)\b/i.exec(words.slice(past));
-  const cut = nx ? past + nx.index : Infinity;
+  /* 0.14.4: a second trigger that has a reading of its own (`next`: where its sentence starts) isn't the GM's */
+  const own = next != null && (!nx || past + nx.index >= next),
+    cut = own ? next : nx ? past + nx.index : Infinity;
   const links = wl.links.filter(l => l.wat >= from && l.wat < cut);
   /* review 0.12.0, 1: a subject this can't judge ("a blob that has 10 or more HP") leaves it all to the GM */
   if (trig?.extra) return { auto: [], gm: true };
-  let gm = !!trig?.would || cut < Infinity;
+  let gm = !!trig?.would || (cut < Infinity && !own);
   const checks = links.filter(l => l.kind === "Check").map(l => checkOf(l.inner));
   const damage = links.filter(l => l.kind === "Damage").flatMap(l => damageParts(l.inner));
   if (checks.some(c => c.stat === "flat")) return { auto: [], gm: true };
+  /* 0.14.4 (Exploding Guts): "Roll 1d4 to determine what effect this has": a table is the GM's */
+  if (/\broll\b[^.]*\bto determine\b/i.test(words.slice(from, cut))) return { auto: [], gm: true };
   const saves = checks.filter(c => ["fortitude", "reflex", "will"].includes(c.stat));
   const after = words.slice(from, cut === Infinity ? undefined : cut);
   if (saves.length) {
@@ -359,6 +483,7 @@ export function effectOf(html, trig, names = []) {
       auto.push({
         kind: "splash",
         reach,
+        ...(/\bincluding itself\b/i.test(after) ? { self: true } : {}),
         damage: hits.map(d => ({ formula: d.formula, type: d.type })),
         save: { stat: save.stat, dc: save.dc },
         options: save.options,
@@ -411,6 +536,8 @@ export function effectOf(html, trig, names = []) {
         continue;
       }
       const r = /^\s*for (\d+) (round|minute)s?\b/.exec(tail);
+      /* 0.14.4: "slowed 1 for 1 round and can't use its Engulf ability": the rest is the GM's */
+      if (/^\s*(?:for \d+ (?:round|minute)s?|until the end of (?:its|their|his|her) next turn) and\b/.test(tail)) gm = true;
       if (r) duration = { value: Number(r[1]), unit: `${r[2]}s`, expiry: "turn-start" };
       else if (/^\s*until the end of (?:its|their|his|her) next turn\b/.test(tail))
         duration = { value: 1, unit: "rounds", expiry: "turn-end" };
@@ -420,7 +547,15 @@ export function effectOf(html, trig, names = []) {
       }
       auto.push({ kind: "condition", slug, value: m[2] ? Number(m[2]) : null, duration });
     }
-    for (const d of damage.filter(x => x.persistent)) auto.push({ kind: "persistent", formula: d.formula, type: d.type });
+    for (const l of links.filter(x => x.kind === "Damage")) {
+      /* 0.14.4 (Exploding Guts): only what the creature itself takes, not "each creature in the area takes ..." */
+      const before = words.slice(from, l.wat).split(/[.;]\s/).pop();
+      const other = /\b(?:each|all|any|every|the triggering) (?:\w+ )?creatures?\b|\bcreatures\b|\bthe attacker\b/i.test(before);
+      for (const d of damageParts(l.inner).filter(x => x.persistent)) {
+        if (other) gm = true;
+        else auto.push({ kind: "persistent", formula: d.formula, type: d.type });
+      }
+    }
     if (damage.some(d => !d.persistent)) gm = true;
     /* the text goes on past what was read (Thin of Blood's -2, Blood Contract's recharge, Water Vulnerability's last line) */
     const rest = after.replace(trig?.sentence ?? "", "").trim();
@@ -430,30 +565,59 @@ export function effectOf(html, trig, names = []) {
 }
 
 /** An ability's whole reading: { trigger, auto, gm } or null (not a passive ability with a damage trigger on its creature). */
-export function readAbility({ html, actionType, names = [], traits = [] } = {}) {
+export function readAbility({ html, actionType, names = [], traits = [], kinds = [] } = {}) {
   if (actionType !== "passive") return null;
-  const trigger = triggerOf(html, names, { aura: (traits ?? []).includes("aura") });
+  const trigger = triggerOf(html, names, { aura: (traits ?? []).includes("aura"), kinds });
   if (!trigger) return null;
   const { auto, gm } = effectOf(html, trigger, names);
   return { trigger, auto, gm };
 }
 
+/** Every trigger an ability holds, each with what it does (0.14.4: Congealed's cold damage after its fire damage was never read). */
+export function readAbilities({ html, actionType, names = [], traits = [], kinds = [] } = {}) {
+  if (actionType !== "passive") return [];
+  const found = [];
+  for (let from = 0; ; ) {
+    const t = triggerOf(html, names, { aura: (traits ?? []).includes("aura"), kinds, from });
+    if (!t) break;
+    found.push(t);
+    from = t.at + t.sentence.length;
+  }
+  return found.map((trigger, i) => ({ trigger, ...effectOf(html, trigger, names, found[i + 1]?.at ?? null) }));
+}
+
 /** Does a blow set the trigger off? dealt: { types: [the types it took now], perType: { type: amount }, total, crit, enemy, traits,
-    attack, none (it took no damage) }. */
+    attack, none (it took no damage) }, and as `dealtFromOptions` says them: { area, melee, spell, weapon, persistent, by (the attacker's
+    traits), source (the damaging item's name) }. Answers true, false, or "ask": it may, and only the GM can tell (0.14.4). */
 export function setsOff(trigger, dealt) {
   if (!trigger || !dealt) return false;
-  if (dealt.none && !trigger.would) return false;
+  const got = [trigger, ...(trigger.or ?? [])].map(t => meets(t, dealt));
+  return got.includes(true) || (got.includes("ask") && "ask");
+}
+function meets(trigger, dealt) {
+  const anyway = trigger.would || trigger.even;
+  if (dealt.none && !anyway) return false;
   /* review 0.12.0, 3: "takes fire damage" counts the types left after immunities and resistances; "would take" counts the blow's own */
   const types = trigger.types,
-    got = (trigger.would ? (dealt.rawTypes ?? dealt.types) : dealt.types) ?? [];
+    got = (anyway ? (dealt.rawTypes ?? dealt.types) : dealt.types) ?? [];
   if (types && !types.some(t => got.includes(t))) return false;
   if (trigger.crit && !dealt.crit) return false;
   if (trigger.enemy && dealt.enemy !== true) return false;
   if (trigger.attack && !dealt.attack) return false;
-  if (trigger.trait && !(dealt.traits ?? []).includes(trigger.trait) && !got.includes(trigger.trait)) return false;
+  if (trigger.area && !dealt.area) return false;
+  if (trigger.melee && !dealt.melee) return false;
+  if (trigger.persistent && !dealt.persistent) return false;
+  if (trigger.except && dealt.source && trigger.except.includes(dealt.source.toLowerCase())) return false;
   if (trigger.min != null) {
     const amt = types ? types.reduce((a, t) => a + (Number(dealt.perType?.[t]) || 0), 0) : Number(dealt.total) || 0;
     if (amt < trigger.min) return false;
+  }
+  if (trigger.trait) {
+    const has = [trigger.trait]
+      .flat()
+      .some(t => (dealt.traits ?? []).includes(t) || got.includes(t) || (trigger.of && (dealt.by ?? []).includes(t)));
+    if (has && trigger.of) return "ask"; /* "a spell or unarmed Strike of a creature with the metal trait": which of them it was */
+    if (!has || (trigger.spell && !dealt.spell)) return trigger.made && dealt.weapon ? "ask" : false;
   }
   return true;
 }
@@ -499,6 +663,7 @@ export function dealtFromOptions(options = []) {
     m = /^item:trait:(.+)$/.exec(x);
     if (m) traits.add(m[1]);
   }
+  const strike = o.has("action:strike") || o.has("item:type:weapon") || o.has("item:type:melee");
   return {
     types: [...types],
     perType: {},
@@ -508,6 +673,12 @@ export function dealtFromOptions(options = []) {
     attack: o.has("action:strike") || o.has("attack") || [...o].some(x => x.startsWith("attack-roll")),
     enemy: null,
     none: false,
+    /* 0.14.4: PF2e marks an area's damage with options of its own, not a trait */
+    area: o.has("area-damage") || o.has("area-effect"),
+    melee: strike && o.has("item:melee"),
+    spell: o.has("item:type:spell"),
+    weapon: strike && !o.has("item:category:unarmed") && !o.has("item:trait:unarmed"),
+    by: [...o].filter(x => x.startsWith("origin:trait:")).map(x => x.slice(13)),
   };
 }
 
