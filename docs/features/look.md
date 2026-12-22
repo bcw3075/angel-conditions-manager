@@ -18,7 +18,7 @@ How the module's chat lines and windows look, and where its windows open: Foundr
 
 ## How it works
 - `addStyles` puts one `<style>` on the page at `init` (`acm-form` for forms, `acm-timers` for the list), since browsers keep a module's stylesheet across releases.
-- `settle(app, { key, beside })`, called once as a window opens: the place kept in the client setting `windowPlaces` under `key`, or `besideSpot`, then `freeSpot` against every other framed window; with a key `keepPlace` then keeps each drag of its title bar or corner (and a resizable window's size). `uilogic.mjs` holds the sums.
+- `settle(app, { key, beside })`, called once as a window opens: the place kept in the client setting `windowPlaces` under `key`, or `besideSpot`, or the caller's `first` spot (Timers: just right of the toolbar; the form: beside Timers), else the middle; then `freeSpot` against every other framed window; with a key `keepPlace` then keeps each drag of its title bar or corner (and a resizable window's size). `uilogic.mjs` holds the sums.
 - User settings (they follow the person to any browser): `timersEveryone`, `timedMore`.
 
 ## Checks
@@ -31,5 +31,6 @@ How the module's chat lines and windows look, and where its windows open: Foundr
 ## Traps
 - A `disabled` field is left out of a DialogV2 form's answer: read what it stood for from the choice that greyed it (`openTool`).
 - A `<details>` opening makes a dialog taller without moving it: `setPosition()` again, or its button goes off the screen.
+- A window measured as it opens is still growing (Foundry's open animation): `getBoundingClientRect` gave 249 of 400 px and Set DC covered its card (test build 1). Use `offsetWidth`; and its left and top are null on an ApplicationV2's first render.
 
 ## Open items

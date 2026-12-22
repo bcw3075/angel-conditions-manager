@@ -4,19 +4,21 @@ import { ID } from "./effect.mjs";
 import { freeSpot, besideSpot } from "./uilogic.mjs";
 
 /** The module's part of a chat card: a hairline above it, the text at the card's own size. */
-export const CARD_LINE = "margin-top:4px;padding:4px 6px;border-top:1px solid var(--chat-message-border-color);";
+export const CARD_LINE = "margin-top:4px;padding:4px 0 0;border-top:1px solid var(--chat-message-border-color);";
 
 /* No styles/*.css: browsers keep a module's stylesheet across releases (foundry-traps, section 4) */
 const CSS = `
 .acm-form .window-content { overflow: hidden; }
 .acm-form .dialog-form { display: flex; flex-direction: column; min-height: 0; }
-.acm-form .dialog-content { flex: 1 1 auto; min-height: 0; max-height: calc(100vh - 150px); overflow-y: auto; }
+.acm-form .dialog-content { flex: 1 1 auto; min-height: 0; max-height: calc(100vh - 130px); overflow-y: auto; }
 .acm-form .form-footer { flex: 0 0 auto; }
 .acm-form .hint[hidden] { display: none; }
 .acm-form .acm-short { flex: 0 0 5rem; }
 .acm-form details { border-top: 1px solid var(--color-fieldset-border); padding-top: 8px; }
 .acm-form summary { cursor: pointer; font-weight: bold; }
 .acm-form details[open] > summary { margin-bottom: 8px; }
+.acm-form .dialog-content > p { margin: 0; }
+.acm-form .dialog-content, .acm-form details[open] { gap: 8px; }
 .acm-form details > .form-group + .form-group { margin-top: 8px; }
 .acm-timers .window-content { overflow: hidden; gap: 8px; }
 .acm-timers .acm-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
@@ -27,6 +29,7 @@ const CSS = `
 .acm-timers .acm-face { flex: 0 0 32px; width: 32px; height: 32px; border: none; object-fit: contain; }
 .acm-timers .acm-what { flex: 1 1 auto; min-width: 0; }
 .acm-timers .acm-row { display: flex; align-items: center; gap: 6px; min-height: 32px; }
+.acm-timers .acm-row + .acm-row { margin-top: 4px; }
 .acm-timers .acm-row > span, .acm-timers .acm-row > strong { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .acm-timers .acm-row > img { flex: 0 0 20px; width: 20px; height: 20px; border: none; }
 .acm-timers .acm-row > button { flex: 0 0 32px; }
@@ -65,22 +68,29 @@ function corners(app) {
 }
 
 /** Give a window its place as it opens: beside the card its button is on (`beside`: { card, button } rectangles), else where this person left
-    it (`key`), else Foundry's own; never exactly over another window. With a key, a move or a new size is kept from then on. */
-export function settle(app, { key = null, beside = null } = {}) {
-  const box = app.element.getBoundingClientRect(),
+    it (`key`), else at `first`, else in the middle as Foundry does; never exactly over another window. With a key, a move or a new size is kept from then on. */
+export function settle(app, { key = null, beside = null, first = null } = {}) {
+  /* its own size, not its rectangle: that is still small while the window grows open */
+  const box = { width: app.element.offsetWidth, height: app.element.offsetHeight },
     root = app.element.ownerDocument.documentElement,
     view = { width: root.clientWidth, height: root.clientHeight };
   const kept = key ? placeOf(key) : null,
     size = { width: kept?.width ?? box.width, height: Number.isFinite(kept?.height) ? kept.height : box.height };
   const spot = beside
     ? besideSpot(beside.card, beside.button, { size, view })
-    : { left: kept?.left ?? app.position.left, top: kept?.top ?? app.position.top };
+    : (kept ?? first ?? { left: (view.width - size.width) / 2, top: (view.height - size.height) / 2 });
   app.setPosition({
     ...freeSpot(spot, corners(app), { size, view }),
     ...(kept?.width ? { width: kept.width } : {}),
     ...(kept?.height ? { height: kept.height } : {}),
   });
   if (key) keepPlace(app, key);
+}
+
+/** Just right of the left toolbar, clear of the fight in the middle: where a list that stays open first opens. */
+export function besideTools() {
+  const tools = document.getElementById("scene-controls")?.getBoundingClientRect();
+  return { left: (tools?.right ?? 80) + 12, top: 70 };
 }
 
 /** Keep where the person drags or sizes a window to. Only their own drags: a window Foundry nudges back on the screen isn't kept, nor one

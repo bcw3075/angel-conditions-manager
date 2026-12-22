@@ -6,7 +6,7 @@ import { actorsAround, esc, isActiveGM, later } from "./shared.mjs";
 import { afflictionOf, afflictOn } from "./afflict.mjs";
 import { parseAffliction, isAfflictionItem } from "./afflictlogic.mjs";
 import { holdFromTool, holdLines, holdsSettingOn } from "./sources.mjs";
-import { settle } from "./ui.mjs";
+import { besideTools, settle } from "./ui.mjs";
 import { UNITS, EXPIRIES, NOT_TIMED, counted, cleanDuration, timedEffectData, isTimer, sortTimers, rowWords, roundsFromHere } from "./timerlogic.mjs";
 
 const TOOLBELT = "pf2e-toolbelt",
@@ -167,13 +167,13 @@ export async function openTool({ tokens = null, slug = null, value = 1 } = {}) {
     ${group("Whose turn", `<select name="origin">${originOpts.join("")}</select>`, TURN_HINT, { attrs: `data-acm="origin"` })}
     <details ${open ? "open" : ""}><summary>More</summary>
     ${group("Source", `<input type="text" name="source" placeholder="What caused it">`)}
-    ${group("DC", `<input type="number" class="acm-short" name="dc" min="1" max="60"><select name="stat"><option value="fortitude">Fortitude</option><option value="reflex">Reflex</option><option value="will">Will</option></select>`, "Sickened's Retch is always Fortitude.")}
+    ${group("DC", `<input type="number" class="acm-short" name="dc" min="1" max="60"><select name="stat"><option value="fortitude">Fortitude</option><option value="reflex">Reflex</option><option value="will">Will</option></select>`, "", { attrs: `data-tooltip="Sickened's Retch is always Fortitude."` })}
     ${group("Label", `<input type="text" name="label" placeholder="Effect: (condition)">`)}
     ${
       gm && holdsSettingOn()
         ? group("Can't go below", `<input type="number" name="floor" min="0" max="20" placeholder="no limit">`, "While this lasts, as Dirge of Doom does for frightened.") +
-          group("Can't be lowered", `<input type="checkbox" name="lock">`, "Nothing lowers or removes it while this lasts.") +
-          group("Doesn't drop by itself", `<input type="checkbox" name="steady">`, "Frightened stays as it is at the end of its turns.")
+          group("Can't be lowered", `<input type="checkbox" name="lock">`, "", { attrs: `data-tooltip="Nothing lowers or removes it while this lasts."` }) +
+          group("Doesn't drop by itself", `<input type="checkbox" name="steady">`, "", { attrs: `data-tooltip="Frightened stays as it is at the end of its turns."` })
         : ""
     }
     ${gm ? group("Hide from players", `<input type="checkbox" name="hidden">`, "Hides the effect's name and the DC card; the condition itself still shows.") : ""}
@@ -192,7 +192,9 @@ export async function openTool({ tokens = null, slug = null, value = 1 } = {}) {
       if (settled) return;
       settled = true;
       wireTool(dialog, conds);
-      settle(dialog, { key: "timed" });
+      /* beside the Timers list it was opened from */
+      const list = app?.rendered && !app.minimized ? app.element.getBoundingClientRect() : null;
+      settle(dialog, { key: "timed", first: list ? { left: list.right + 12, top: list.top } : null });
     },
   }).catch(() => null);
   if (!data?.slug) return null;
@@ -248,7 +250,17 @@ function wireTool(dialog, conds) {
     form.querySelector('[data-acm="value"] .hint').hidden = slug.value !== "stunned";
     const off = !counted(unit.value);
     grey(dvalue, off, "-");
-    expiry.disabled = off;
+    if (off !== expiry.disabled) {
+      if (off) {
+        kept.expiry = expiry.value;
+        expiry.add(new Option("Not counted in turns", ""));
+        expiry.value = "";
+      } else {
+        expiry.options[expiry.options.length - 1].remove();
+        expiry.value = kept.expiry;
+      }
+      expiry.disabled = off;
+    }
     /* the creature chosen is still kept with the condition: who caused it, and whose encounter it lasts for */
     form.querySelector('[data-acm="origin"] label').textContent = off ? "From" : "Whose turn";
     form.querySelector('[data-acm="origin"] .hint').textContent = off ? "The creature that caused it, if any." : TURN_HINT;
@@ -393,7 +405,7 @@ export function openTimers() {
       _onFirstRender(context, options) {
         super._onFirstRender(context, options);
         this.#fit();
-        settle(this, { key: "timers" });
+        settle(this, { key: "timers", first: besideTools() });
       }
       _onPosition(position) {
         super._onPosition(position);
@@ -435,9 +447,9 @@ function windowHTML() {
     ? `<p>No creatures here: no party members and no tokens on this scene.</p>`
     : `<p>No timers running.</p><p class="hint">Drop a condition, a poison or a disease here to put it on the selected tokens (a poison or disease as a failed save).</p>`;
   return `<div class="acm-list">${list.length ? list.map(creatureHTML).join("") : `<div class="acm-none">${none}</div>`}</div>
-    <div class="acm-foot" data-tooltip="Drop a condition, a poison or a disease on a creature's row, or elsewhere here for the selected tokens. A poison or disease counts as a failed save."><footer class="form-footer"><button type="button" data-acm="add-selected"><i class="fa-solid fa-plus"></i> Add a timed condition</button>
+    <div class="acm-foot"><footer class="form-footer"><button type="button" data-acm="add-selected"><i class="fa-solid fa-plus"></i> Add a timed condition</button>
       <label class="checkbox" data-tooltip="Also list the creatures with no timer"><input type="checkbox" data-acm="everyone" ${everyone() ? "checked" : ""}> Everyone</label></footer>
-      <p class="hint acm-status"><span class="acm-for"></span><span>${game.combat?.started ? `Round ${game.combat.round}` : "Out of combat: by the world clock"}</span></p></div>`;
+      <p class="hint acm-status" data-tooltip="Drop a condition, a poison or a disease on a creature's row, or elsewhere here for the selected tokens. A poison or disease counts as a failed save."><span class="acm-for"></span><span>${game.combat?.started ? `Round ${game.combat.round}` : "Out of combat: by the world clock"}</span></p></div>`;
 }
 
 const selected = () => (canvas?.tokens?.controlled ?? []).map(t => t.document).filter(t => t?.actor);
@@ -603,6 +615,8 @@ export function timersTool(controls) {
   const fights = controls.encounters?.tools ? controls.encounters : null,
     group = fights ?? controls.tokens ?? controls.token;
   if (!group?.tools) return;
+  /* Encounter Builder's select tool (up to 0.67.2) let no token be clicked in its group, and this list works on the selected tokens */
+  if (fights?.tools.select) for (const k of ["interaction", "control"]) fights.tools.select[k] ??= true;
   group.tools[`${ID}-timers`] = {
     name: `${ID}-timers`,
     title: "Timers",
