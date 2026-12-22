@@ -124,12 +124,18 @@ export async function handleAbility(message, kind = abilityCardKind(message)) {
   return rec;
 }
 
+/** 0.14.4: an Undo that finds the condition changed since says so (as Retch's does). */
+function changed(slug) {
+  ui.notifications?.warn(`${String(slug ?? "The condition").replace(/-/g, " ")}: changed since this card, so not put back: set it by hand.`);
+  return false;
+}
+
 /** The GM's Undo of a use: the value it had (and its fade record), or the condition it made taken off. */
 export async function undoAbility(message) {
   return undoOnce(message, "abilityCond", async rec => {
     const a = rec.actor ? await fromUuid(rec.actor).catch(() => null) : null;
     const it = a?.items.get(rec.item);
-    if (!a || !it || Number(it.value) !== Number(rec.to)) return false;
+    if (!a || !it || Number(it.value) !== Number(rec.to)) return changed(rec.slug);
     if (rec.made) await a.deleteEmbeddedDocuments("Item", [rec.made]);
     else
       await it.update({
@@ -227,11 +233,14 @@ const restart = f => (f ? { ...f, next: f.every ? game.time.worldTime + f.every 
 export async function undoFade(message) {
   return undoOnce(message, "faded", async rec => {
     const a = await fromUuid(rec.actor).catch(() => null);
-    if (!a) return false;
+    if (!a) return changed(rec.slug);
     const it = a.items.get(rec.item);
     if (it) {
-      if (Number(it.value) !== Number(rec.to)) return false;
-      await it.update({ "system.value.value": rec.from, [`flags.${ID}.fade`]: restart(rec.kept?.flags?.[ID]?.fade) ?? new foundry.data.operators.ForcedDeletion() });
+      if (Number(it.value) !== Number(rec.to)) return changed(rec.slug);
+      await it.update(
+        { "system.value.value": rec.from, [`flags.${ID}.fade`]: restart(rec.kept?.flags?.[ID]?.fade) ?? new foundry.data.operators.ForcedDeletion() },
+        { [ID]: { raw: true } } /* 0.14.4: as every Undo's write */
+      );
     } else {
       const kept = foundry.utils.deepClone(rec.kept);
       if (kept.flags?.[ID]?.fade) kept.flags[ID].fade = restart(kept.flags[ID].fade);
