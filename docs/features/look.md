@@ -26,7 +26,7 @@ How the module's chat lines and windows look, and where its windows open: Foundr
 ## Checks
 - (lk-1) {live} The Timers window, the timed-condition form and Set DC in the dark and the light theme, at 1600 by 1000 and 1000 by 760: everything readable, nothing cut off, the main button on screen.
 - (lk-2) {live} {player} The changed cards (a spell's damage card, the damage-taken card, a condition's DC card, a line with Undo) as the GM and as Test Player, dark and light.
-- (lk-3) {live} Timers moved, closed and opened again opens where it was left, also after a reload; a second timed-condition form opens beside the first, not over it.
+- (lk-3) {live} Timers moved, closed and opened again opens where it was left, also after a reload; a press on its corner with no drag keeps it as tall as its list; a second timed-condition form opens beside the first, not over it.
 - (lk-4) {live} Set DC opens beside its card, level with the button, whole on the screen for the lowest card too.
 - (lk-5) {unit} The sums of where a window opens.
 

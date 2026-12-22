@@ -451,7 +451,7 @@ function windowHTML() {
     list = everyone() ? all : busy;
   const none = everyone()
     ? `<p>No creatures here: no party members and no tokens on this scene.</p>`
-    : `<p>No timers running.</p><p class="hint">Drop a condition, a poison or a disease here to put it on the selected tokens (a poison or disease as a failed save).</p>`;
+    : `<p>No timers running.</p><p class="hint">Select a token, then drop a condition, a poison or a disease here (a poison or disease counts as a failed save).</p>`;
   return `<div class="acm-list">${list.length ? list.map(creatureHTML).join("") : `<div class="acm-none">${none}</div>`}</div>
     <div class="acm-foot"><footer class="form-footer"><button type="button" data-acm="add-selected"><i class="fa-solid fa-plus"></i> Add a timed condition</button>
       <label class="checkbox" data-tooltip="Also list the creatures with no timer"><input type="checkbox" data-acm="everyone" ${everyone() ? "checked" : ""}> Show everyone</label></footer>

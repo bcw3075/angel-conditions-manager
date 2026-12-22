@@ -117,13 +117,13 @@ function keepPlace(app, key) {
     ev => {
       if (!ev.target.closest(".window-header, .window-resize-handle")) return;
       const was = now(),
-        tall = el.offsetHeight;
+        from = ev.clientY;
       page.addEventListener(
         "pointerup",
-        () =>
+        up =>
           setTimeout(() => {
-            /* Foundry fixes the height as soon as the corner is pressed: only a real change of it stays */
-            if (was.height === "auto" && app.position.height === tall) app.setPosition({ height: "auto" });
+            /* Foundry fixes the height as soon as the corner is pressed, a pixel or two off: only a drag up or down changes it */
+            if (was.height === "auto" && Math.abs(up.clientY - from) < 4) app.setPosition({ height: "auto" });
             const is = now(),
               moved = ["left", "top", "width", "height"].filter(k => is[k] !== was[k]);
             if (!moved.length || !app.rendered || app.minimized || el.ownerDocument !== document) return;
