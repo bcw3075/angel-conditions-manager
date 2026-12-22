@@ -81,6 +81,42 @@ export function medicineDuration(m = {}) {
 /** Frightened from Demoralize: critical success 2, success 1, otherwise 0. */
 export const demoralizeFrightened = degree => (degree === 3 ? 2 : degree === 2 ? 1 : 0);
 
+/** How long a target is immune to a creature's Demoralize (0.14.4), read from the two creatures' own abilities: 10 minutes, unless one says
+    otherwise ("immune ... for only 1 round, instead of 10 minutes", "isn't temporarily immune ... unless you critically fail the check").
+    own: the demoralizer's abilities [{ name, text }]; theirs: the target's; elf: the demoralizer is one; bleeding: a creature with
+    persistent bleed damage is within 30 feet of the target. Answers { duration (null: none at all), why (the ability's name), gm: [lines:
+    an ability used only now and then, which the module can't see in use] }. */
+export function demoralizeImmunity({ degree = null, own = [], theirs = [], elf = false, bleeding = false } = {}) {
+  const out = { duration: { value: 10, unit: "minutes" }, why: null, gm: [] };
+  const time = t => {
+    const m = /\bfor (?:only )?(\d+) (round|minute|hour|day)s?\b/.exec(t);
+    return m ? { value: Number(m[1]), unit: `${m[2]}s` } : null;
+  };
+  const set = (duration, why) => Object.assign(out, { duration, why });
+  for (const { name, text } of theirs) {
+    const m = /when a non-elf attempts to demoralize you, you become temporarily immune for [^.]*/.exec(String(text ?? "").toLowerCase());
+    if (m && !elf) set(time(m[0]) ?? out.duration, name);
+  }
+  for (const { name, text } of own) {
+    const all = String(text ?? "").toLowerCase().replace(/\u2019/g, "'");
+    if (!/\bdemoraliz/.test(all)) continue;
+    for (const t of all.split(/(?<=[.!?])\s+/)) {
+      if (/\b(?:doesn't become|isn't) temporarily immune to [^.]*\bdemoralize\b[^.]*\bunless\b[^.]*\bcritically fails?\b/.test(t)) {
+        if (degree > 0 && (bleeding || !/\bpersistent bleed\b/.test(all))) set(null, name);
+      } else if (/\ba creature you successfully demoralize becomes temporarily immune\b/.test(t)) {
+        if (degree >= 2) set(time(t) ?? out.duration, name);
+      } else if (/\bbecome immune to [^.]*\battempts to demoralize them for [^.]* after each attempt\b/.test(t)) set(time(t) ?? out.duration, name);
+      else if (
+        (degree === 3 && /\bon a critical success, that target doesn't become temporarily immune\b/.test(t)) ||
+        /\bdemoralize attempts\b[^.]*\bdon't cause the target to become temporarily immune\b/.test(t) ||
+        /\bignore that creature's temporary immunity to your demoralize\b/.test(t)
+      )
+        out.gm.push(`If ${name} was in use, the Demoralize immunity may not count: the GM's call.`);
+    }
+  }
+  return out;
+}
+
 /** Treat Poison's and Treat Disease's bonus to the patient's next save: critical success +4, success +2, critical failure −2,
     failure nothing (null). */
 export const treatBonus = degree => (degree === 3 ? 4 : degree === 2 ? 2 : degree === 0 ? -2 : null);
@@ -147,7 +183,12 @@ export function afterWords(rows, { undone = false, gm = true } = {}) {
               : r.frightenedKept
                 ? `stays frightened ${r.frightenedKept}`
                 : null;
-          out.push(`${r.name} ${fr ? `${fr} and ` : ""}is immune to ${what} for ${dur}.`);
+          out.push(
+            r.free
+              ? `${r.name} ${fr ? `${fr} and ` : ""}isn't made immune to ${what}${gm ? ` (${r.free})` : ""}.`
+              : `${r.name} ${fr ? `${fr} and ` : ""}is immune to ${what} for ${dur}${r.because && gm ? ` (${r.because})` : ""}.`
+          );
+          if (gm) out.push(...(r.gm ?? []));
           break;
         }
         out.push(`${r.name} is now immune to ${what} for ${dur}.`);
@@ -167,6 +208,7 @@ export function afterWords(rows, { undone = false, gm = true } = {}) {
         out.push(
           `${r.name} was already immune to ${what}${r.what === "demoralize" ? ": this Demoralize has no effect" : r.what === "treat-wounds" || r.what === "battle-medicine" ? ": the GM decides whether this one counts" : ""}.`
         );
+        if (gm) out.push(...(r.gm ?? []));
         break;
       case "already":
         out.push(`${r.name} already had it from this ${r.what === "shield" ? "block" : "action"}.`);

@@ -252,10 +252,16 @@ async function stageTimed(actor, aff, undo) {
 /** Take back what a card's stage did to hit points (PF2e's own damage Undo) and the persistent damage it put on. */
 async function revertDamage(actor, undo) {
   await giveBack(actor, undo?.took); /* 0.14.4: what its drained took */
-  for (const id of undo?.cards ?? []) {
-    const m = game.messages.get(id),
-      applied = m?.flags?.pf2e?.appliedDamage;
-    if (!applied || applied.isReverted) continue;
+  for (const id of undo?.cards ?? []) await revertCard(id);
+  const items = (undo?.items ?? []).filter(id => actor.items.has(id));
+  if (items.length) await actor.deleteEmbeddedDocuments("Item", items);
+}
+/** PF2e's own Undo of a damage-taken card, once (0.14.4: maneuvers.mjs uses it too). Answers false when the card is gone. */
+export async function revertCard(id) {
+  const m = game.messages.get(id),
+    applied = m?.flags?.pf2e?.appliedDamage;
+  if (!applied) return false;
+  if (!applied.isReverted) {
     const target = docSync(applied.uuid);
     if (target?.undoDamage) {
       const was = hpOf(target)?.value,
@@ -266,8 +272,7 @@ async function revertDamage(actor, undo) {
       await m.update({ "flags.pf2e.appliedDamage.isReverted": true });
     }
   }
-  const items = (undo?.items ?? []).filter(id => actor.items.has(id));
-  if (items.length) await actor.deleteEmbeddedDocuments("Item", items);
+  return true;
 }
 
 /** Write the affliction on its effect whole (a merge would keep keys of an older stage). */
@@ -528,10 +533,11 @@ async function leaveBehind(actor, effect, aff) {
     const was = conditionWords([{ slug, value: c.value }]);
     if (duration) {
       const made = await putTimed(actor, { slug, value: Number(c.value) || 1, duration: { ...duration, expiry: "turn-start" }, hidden: aff.hidden, source: aff.source });
-      if (made) out.items.push(made.id);
-      else continue;
+      if (!made) continue;
+      await made.update({ [`flags.${ID}.leftBy`]: effect.id });
+      out.items.push(made.id);
     } else {
-      await c.update({ "flags.pf2e.grantedBy": null, [`flags.${ID}.afflicted`]: null });
+      await c.update({ "flags.pf2e.grantedBy": null, [`flags.${ID}.afflicted`]: null, [`flags.${ID}.leftBy`]: effect.id });
       out.ids.push(c.id);
     }
     out.words.push(`${was} ${duration ? `for ${durationWords(duration)}` : "stays"}`);
@@ -629,8 +635,8 @@ async function checkOne(actor, effect) {
     }
     if (!due) return;
     if (!aff.stage) {
-      const { aff: a2, hurt, gm, timed } = await enterStage(actor, live, aff, aff.onsetStage ?? 1, { at: aff.nextAt, damage: true });
-      await postCard(actor, live, "onset", { source: a2.source, to: a2.stage, aff: a2, hurt, timed }, { hurt, gm });
+      const { aff: a2, hurt, undo, gm, timed } = await enterStage(actor, live, aff, aff.onsetStage ?? 1, { at: aff.nextAt, damage: true });
+      await postCard(actor, live, "onset", { source: a2.source, to: a2.stage, aff: a2, hurt, timed }, { hurt, undo, gm });
       continue;
     }
     await saveDue(actor, live);
@@ -671,8 +677,8 @@ async function onTurn(combatant, when) {
     await writeAff(e, { ...aff, turns: { left: 0, armed: false }, nextAt: Math.min(aff.nextAt ?? now(), now()) });
     const live = actor.items.get(e.id);
     if (!aff.stage) {
-      const { aff: a2, hurt, gm, timed } = await enterStage(actor, live, afflictionOf(live), aff.onsetStage ?? 1, { at: now(), damage: true });
-      await postCard(actor, live, "onset", { source: a2.source, to: a2.stage, aff: a2, hurt, timed }, { hurt, gm });
+      const { aff: a2, hurt, undo, gm, timed } = await enterStage(actor, live, afflictionOf(live), aff.onsetStage ?? 1, { at: now(), damage: true });
+      await postCard(actor, live, "onset", { source: a2.source, to: a2.stage, aff: a2, hurt, timed }, { hurt, undo, gm });
     } else await saveDue(actor, live);
   }
 }
@@ -748,13 +754,22 @@ async function restore(actor, card, { bump = true } = {}) {
   const live = actor.items.get(c.effect ?? c.kept?._id);
   if (c.created && !c.kept) {
     if (live) await endAffliction(actor, live, { never: true });
+    const left = actor.items.filter(i => i.flags?.[ID]?.leftBy === c.effect).map(i => i.id); /* 0.14.4: ended already (its maximum): what it left */
+    if (left.length) await actor.deleteEmbeddedDocuments("Item", left);
     await revertDamage(actor, c.undo); /* 0.14.4: after the conditions, so drained no longer lowers the most it can have */
+    /* 0.14.4: with an onset, the first stage came with its own card, which has no Undo: what it did goes back here */
+    for (const m of game.messages.contents) {
+      const o = m.flags?.[ID]?.afflictCard;
+      if (o?.kind !== "onset" || o.undone || !o.undo || o.effect !== c.effect || o.actor !== c.actor) continue;
+      await revertDamage(actor, o.undo);
+      await m.update({ [`flags.${ID}.afflictCard.undone`]: true });
+    }
     return true;
   }
   if (!c.kept) return false;
   /* 0.14.4: what it left behind at its end is its own again */
   for (const id of c.undo?.left ?? [])
-    await actor.items.get(id)?.update({ "flags.pf2e.grantedBy": { id: c.kept._id }, [`flags.${ID}.afflicted`]: c.kept._id });
+    await actor.items.get(id)?.update({ "flags.pf2e.grantedBy": { id: c.kept._id }, [`flags.${ID}.afflicted`]: c.kept._id, [`flags.${ID}.leftBy`]: null });
   const back = foundry.utils.deepClone(c.kept.flags[ID].affliction);
   if (bump) {
     back.seq = Math.max(back.seq ?? 0, afflictionOf(live)?.seq ?? 0) + 1;
