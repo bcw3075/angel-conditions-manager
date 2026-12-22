@@ -1,6 +1,7 @@
 /* Basic actions' results and fascinated (0.10.0): Grapple, Trip, Shove, Disarm, Feint and Escape results by the rules for the
    party's and the GM's own checks, put on by the active GM's page the moment the card posts, with a line on the card and the GM's
-   Undo. A grip, a Feint's off-guard and Disarm's weakened grasp end on the right creature's turn (and a grip when its grappler moves);
+   Undo. A grip and a Feint's off-guard end on the right creature's turn (a grip also when its grappler moves or is out of it), Disarm's
+   weakened grasp when the weapon is let go or its grip changed (0.14.4);
    fascinated ends on a hostile action against the creature or its allies, for every creature. */
 import { ID, restoreCopies, handedOver, nameHidden } from "./effect.mjs";
 import {
