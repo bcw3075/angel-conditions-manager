@@ -272,8 +272,6 @@ function wireTool(dialog, conds) {
   };
   slug.addEventListener("change", fit);
   unit.addEventListener("change", fit);
-  /* a wrong number in the closed part would stop the button without a word */
-  form.addEventListener("invalid", () => (form.querySelector("details").open = true), true);
   form.querySelector("details").addEventListener("toggle", ev => {
     if (ev.target.open !== game.settings.get(ID, "timedMore")) game.settings.set(ID, "timedMore", ev.target.open);
     dialog.setPosition();

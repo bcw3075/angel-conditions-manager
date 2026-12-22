@@ -8,6 +8,7 @@ export const CARD_LINE = "margin-top:4px;padding:4px 0 0;border-top:1px solid va
 
 /* No styles/*.css: browsers keep a module's stylesheet across releases (foundry-traps, section 4) */
 const CSS = `
+.acm-buttons { display: flex; flex-wrap: wrap; }
 .acm-form .window-content { overflow: hidden; }
 .acm-form .dialog-form { display: flex; flex-direction: column; min-height: 0; }
 .acm-form .dialog-content { flex: 1 1 auto; min-height: 0; max-height: calc(100vh - 130px); overflow-y: auto; }
@@ -32,6 +33,7 @@ const CSS = `
 .acm-timers .acm-row + .acm-row { margin-top: 4px; }
 .acm-timers .acm-row > span, .acm-timers .acm-row > strong { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .acm-timers .acm-row > img { flex: 0 0 20px; width: 20px; height: 20px; border: none; }
+.acm-timers .acm-row > i { flex: 0 0 20px; text-align: center; }
 .acm-timers .acm-row > button { flex: 0 0 32px; }
 .acm-timers .acm-none { padding: 8px 4px; }
 .acm-timers .acm-none p { margin: 0; }
@@ -48,6 +50,17 @@ export function addStyles(doc = globalThis.document) {
   s.id = `${ID}-style`;
   s.textContent = CSS;
   doc.head.append(s);
+}
+
+/** The module's buttons that follow each other on a card share a row (Foundry gives each a line of its own). */
+export function buttonRows(html) {
+  for (const first of html?.querySelectorAll?.(".acm-button") ?? []) {
+    if (first.parentElement.classList.contains("acm-buttons") || !first.nextElementSibling?.classList.contains("acm-button")) continue;
+    const row = first.ownerDocument.createElement("div");
+    row.className = "acm-buttons";
+    first.before(row);
+    for (let b = first; b?.classList.contains("acm-button"); b = row.nextElementSibling) row.append(b);
+  }
 }
 
 /** This browser's settings for the windows, and this user's choices in them. */
@@ -70,15 +83,14 @@ function corners(app) {
 /** Give a window its place as it opens: beside the card its button is on (`beside`: { card, button } rectangles), else where this person left
     it (`key`), else at `first`, else in the middle as Foundry does; never exactly over another window. With a key, a move or a new size is kept from then on. */
 export function settle(app, { key = null, beside = null, first = null } = {}) {
+  app.setPosition(); /* on its first drawing it has neither its width nor a place yet */
   /* its own size, not its rectangle: that is still small while the window grows open */
   const box = { width: app.element.offsetWidth, height: app.element.offsetHeight },
     root = app.element.ownerDocument.documentElement,
     view = { width: root.clientWidth, height: root.clientHeight };
   const kept = key ? placeOf(key) : null,
     size = { width: kept?.width ?? box.width, height: Number.isFinite(kept?.height) ? kept.height : box.height };
-  const spot = beside
-    ? besideSpot(beside.card, beside.button, { size, view })
-    : (kept ?? first ?? { left: (view.width - size.width) / 2, top: (view.height - size.height) / 2 });
+  const spot = beside ? besideSpot(beside.card, beside.button, { size, view }) : (kept ?? first ?? app.position);
   app.setPosition({
     ...freeSpot(spot, corners(app), { size, view }),
     ...(kept?.width ? { width: kept.width } : {}),
@@ -103,11 +115,14 @@ function keepPlace(app, key) {
     "pointerdown",
     ev => {
       if (!ev.target.closest(".window-header, .window-resize-handle")) return;
-      const was = now();
+      const was = now(),
+        tall = el.offsetHeight;
       page.addEventListener(
         "pointerup",
         () =>
           setTimeout(() => {
+            /* Foundry fixes the height as soon as the corner is pressed: only a real change of it stays */
+            if (was.height === "auto" && app.position.height === tall) app.setPosition({ height: "auto" });
             const is = now(),
               moved = ["left", "top", "width", "height"].filter(k => is[k] !== was[k]);
             if (!moved.length || !app.rendered || app.minimized || el.ownerDocument !== document) return;

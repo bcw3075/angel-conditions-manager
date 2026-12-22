@@ -64,6 +64,7 @@ export const damageCardAfter = (before, actor) =>
 export function button(label, fn, { title = null, again = false, style = "margin:4px 4px 0 0;", what = "button", data = null } = {}) {
   const b = document.createElement("button");
   b.type = "button";
+  b.className = "acm-button";
   b.textContent = label;
   if (title) b.title = title;
   if (data) for (const [k, v] of Object.entries(data)) b.dataset[k] = v;

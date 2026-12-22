@@ -7,7 +7,7 @@ import { ID, applyEffect, effectsFrom } from "./effect.mjs";
 import { isCastCard, stampTargets, handleCast, renderLine, ownedElsewhere } from "./buffs.mjs";
 import { flatCardKind, handleFlat, voidFlat, renderFlat, flatToTarget } from "./flat.mjs";
 import { afterCardKind, wantsTargets, handleAfter, renderAfter } from "./after.mjs";
-import { addStyles, uiSettings } from "./ui.mjs";
+import { addStyles, buttonRows, uiSettings } from "./ui.mjs";
 import { timerHooks, openTimers, openTool, putTimed, timersOf, timerList, switchOffToolbelt, putBackToolbelt } from "./timers.mjs";
 import {
   afflictHooks,
@@ -486,6 +486,7 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
   renderLowering(message, html);
   renderAbility(message, html); /* 0.14.2 */
   renderSpellEnd(message, html);
+  buttonRows(html); /* last: 0.14.5 */
 });
 
 Hooks.once("ready", () => {
