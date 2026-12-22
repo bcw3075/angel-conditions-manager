@@ -28,7 +28,7 @@ import { readInteract } from "./helplogic.mjs";
 import { helpsOn } from "./helps.mjs";
 import { REROLL_WITHIN } from "./commonlogic.mjs";
 import { isSaveText } from "./spellsavelogic.mjs";
-import { readAbility } from "./triggerlogic.mjs";
+import { readAbilities } from "./triggerlogic.mjs";
 import { fadeRecord } from "./abilitycondlogic.mjs";
 import { immuneNow, immunityOf, putImmunity, tempImmunityOn } from "./immunity.mjs";
 import { postCard } from "./dcs.mjs";
@@ -102,8 +102,8 @@ export async function onSpellSave(saver, save, message, slot) {
     const html0 = localized(rawHtml);
     if (!isSaveText(html0)) return null;
     /* a damage ability that rolls its own saves (triggers.mjs). 0.14.4: one it leaves to the GM is still read here */
-    const own = readAbility({ html: html0, actionType: "passive", names: [spell.actor?.name ?? ""].filter(Boolean) });
-    if (own?.auto.some(p => p.kind === "splash")) return null;
+    const own = readAbilities({ html: html0, actionType: "passive", names: [spell.actor?.name ?? ""].filter(Boolean) });
+    if (own.some(r => r.auto.some(p => p.kind === "splash"))) return null;
   }
   const caster = spell.actor,
     casterToken = tokenOf(caster);
