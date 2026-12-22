@@ -1,13 +1,17 @@
 /* Hit boons (0.13.10): a feat whose own Strike, when it hits, gives its user or allies an effect (Rallying Charge, Revitalizing
    Finisher). On the active GM's page: the feat's card starts a wait on the user (actor flag `hitBoon`), the next Strike decides,
    and for "hits and damages" the damage-taken card on the Strike's target does. The effect goes on with the user as its origin (so
-   its numbers, like the Charisma modifier, are the user's), with a line on the card and the GM's Undo. */
+   its numbers, like the Charisma modifier, are the user's), with a line on the card and the GM's Undo.
+   0.14.4: gains (HIT_GAINS): a hit that always gives its user something, with no card first (Replenishment of War, Aldori Swordlord). */
 import { ID, applyEffect, restoreCopies, nameHidden } from "./effect.mjs";
-import { askUndo, button, undoFor, undoOnce, isActiveGM } from "./shared.mjs";
+import { askUndo, button, docSync, isActiveGM, later, lostToFlat, undoFor, undoOnce } from "./shared.mjs";
 import { feetBetween, spaceOf } from "./logic.mjs";
 import { strikeStep } from "./onestrikelogic.mjs";
 import { serverNow } from "./clock.mjs";
-import { HIT_BOONS, boonOfOrigin, boonStep, boonInTime, boonWords } from "./hitboonlogic.mjs";
+import { HIT_BOONS, HIT_GAINS, FOE_CONDITIONS, boonOfOrigin, boonStep, boonInTime, boonWords, gainsOf } from "./hitboonlogic.mjs";
+import { mirrorSettled } from "./mirror.mjs";
+import { ownedElsewhere } from "./buffs.mjs";
+import { REROLL_WITHIN } from "./commonlogic.mjs";
 
 const on = () => game.settings.get(ID, "afterEffects");
 const isDead = actor => !!actor?.isDead || (actor?.hitPoints?.value === 0 && actor?.hasCondition?.("dead"));
@@ -125,8 +129,9 @@ async function undoRows(rows) {
   }
 }
 
-/** Act on a hit boon's card (in the module's queue). lost: its flat check lost the Strike (a miss). */
-export async function handleHitBoon(message, kind, { lost = false } = {}) {
+/** Act on a hit boon's card (in the module's queue). lost: its flat check lost the Strike (a miss). again: the same card once more, its
+    lost flat check Voided by the GM (0.14.4): decided anew, as a reroll is. */
+export async function handleHitBoon(message, kind, { lost = false, again = false } = {}) {
   if (!isActiveGM() || !on()) return null;
   const now = serverNow();
   if (kind === "feat") {
@@ -152,7 +157,7 @@ export async function handleHitBoon(message, kind, { lost = false } = {}) {
     ev = {
       kind: "attack",
       outcome: (lost || notEnemy) && ["success", "criticalSuccess"].includes(ctx.outcome) ? "failure" : ctx.outcome,
-      reroll: !!ctx.isReroll,
+      reroll: again ? pendingOf(user)?.strike === message.id : !!ctx.isReroll,
       card: message.id,
       target: ctx.target?.token ?? null,
       userTok: message.token?.uuid ?? null,
@@ -211,23 +216,135 @@ export async function undoHitBoon(message) {
 }
 undoFor("hitBoon", undoHitBoon);
 
+/* ---------- gains (0.14.4) ---------- */
+
+const ownSlugs = actor => (actor?.items ?? []).filter(i => ["feat", "action"].includes(i.type) && HIT_GAINS[i.slug]).map(i => i.slug);
+
+/** Whose hit this card is and what it gives them: { user, token, gains }, or null. */
+async function gainFacts(message) {
+  const pf = message?.flags?.pf2e,
+    ctx = pf?.context,
+    options = ctx?.options ?? [];
+  if (ctx?.type === "damage-taken") {
+    if (!pf.appliedDamage || pf.appliedDamage.isHealing || pf.origin?.type === "condition" || !options.includes("action:strike")) return null;
+    const user = pf.origin?.actor ? await fromUuid(pf.origin.actor).catch(() => null) : null;
+    if (!user || user.uuid === pf.appliedDamage.uuid) return null;
+    const critical = options.includes("check:outcome:critical-success");
+    return { user, token: tokenFor(null, user), gains: gainsOf({ step: "damage", options, critical, feats: ownSlugs(user) }) };
+  }
+  const user = message?.actor;
+  if (!user || !/^(spell-)?attack-roll$/.test(ctx?.type ?? "") || !["success", "criticalSuccess"].includes(ctx.outcome) || lostToFlat(message)) return null;
+  const doc = ctx.target?.token ? await fromUuid(ctx.target.token).catch(() => null) : null,
+    target = doc?.actor ?? null;
+  /* a hit an image took hit nobody, and a critical it took is a hit */
+  const why = target ? ((await mirrorSettled(message, target, { wait: 0 }).catch(() => null))?.why ?? null) : null;
+  if (why === "image") return null;
+  const gains = gainsOf({
+    step: "hit",
+    options,
+    critical: ctx.outcome === "criticalSuccess" && why !== "crit",
+    feats: ownSlugs(user),
+    foe: FOE_CONDITIONS.filter(c => target?.hasCondition?.(c)),
+  });
+  return { user, token: tokenFor(message, user), gains };
+}
+
+/** Give a hit's user what it always gives (in the queue). */
+async function giveGains(message) {
+  if (!isActiveGM() || !on()) return;
+  const ctx = message.flags?.pf2e?.context;
+  /* a hero point's reroll: what the first roll's card gave comes off (PF2e deleted that card) */
+  if (ctx?.isReroll && message.actor)
+    for (const e of [...(message.actor.itemTypes?.effect ?? [])]) {
+      const f = e.flags?.[ID];
+      if (!f?.gain || !f.cast || game.messages.has(f.cast) || Date.now() - f.gain.at > REROLL_WITHIN) continue;
+      await message.actor.deleteEmbeddedDocuments("Item", [e.id]);
+      if (f.gain.old?.length) await restoreCopies(message.actor, f.gain.old).catch(err => console.warn(`${ID} | hit gain`, err));
+    }
+  const facts = await gainFacts(message);
+  if (!facts?.gains.length) return;
+  const { user, token } = facts,
+    gains = [];
+  for (const g of facts.gains) {
+    const r = await applyEffect(user, g.effect, {
+      caster: user,
+      token,
+      self: true,
+      cast: message.id,
+      rank: g.rank,
+      selections: g.selections,
+    }).catch(e => (console.error(`${ID} | hit gain`, e), { state: "error" }));
+    if (r.state === "already") continue; /* this card's own gain is on */
+    const old = r.old?.length ? r.old : null;
+    if (r.effect) await r.effect.update({ [`flags.${ID}.gain`]: { at: Date.now(), old } }).catch(() => null);
+    const row = { name: token?.name ?? user.name, token: token?.uuid ?? null, actor: user.uuid, hidden: !!token?.hidden || nameHidden(token) };
+    gains.push({
+      effect: r.effect?.name ?? (await fromUuid(g.effect).catch(() => null))?.name ?? g.slug,
+      why: ctx.type === "damage-taken" ? "damage" : "hit",
+      rows: [{ ...row, state: r.state, immune: r.immune ?? null, effect: r.effect?.id ?? null, old }],
+    });
+  }
+  if (gains.length) await message.update({ [`flags.${ID}.hitGain`]: { gains, undone: false, at: Date.now() } });
+}
+
+/** A card that may be such a hit: looked at once Mirror Image has had its say (awaited outside the queue, as the poisons are). */
+export function gainCard(message) {
+  const ctx = message?.flags?.pf2e?.context;
+  if (!isActiveGM() || !ctx || !on()) return;
+  const taken = ctx.type === "damage-taken";
+  if (!taken && ownedElsewhere(message)) return;
+  if (taken) {
+    if ((ctx.options ?? []).includes("action:strike")) later(() => giveGains(message), "hit gain").catch(() => null);
+    return;
+  }
+  if (!/^(spell-)?attack-roll$/.test(ctx.type ?? "")) return;
+  const actor = message.actor;
+  const mine = ownSlugs(actor).length || (ctx.options ?? []).some(o => HIT_GAINS[/^item:slug:(.+)$/.exec(o)?.[1]]?.kind === "spell");
+  if (!mine) return;
+  const tok = docSync(ctx.target?.token);
+  mirrorSettled(message, tok?.actor ?? null)
+    .catch(() => null)
+    .then(() => later(() => giveGains(message), "hit gain"))
+    .catch(() => null);
+}
+
+undoFor("hitGain", message =>
+  undoOnce(message, "hitGain", async hg => {
+    for (const g of hg.gains ?? []) await undoRows(g.rows);
+  })
+);
+
 export function renderHitBoon(message, html) {
-  const hb = message?.flags?.[ID]?.hitBoon;
-  if (!hb?.rows || !html?.querySelector) return;
-  html.querySelector(".acm-hitboon")?.remove();
+  boonBox(message, html, "hitBoon", "acm-hitboon", hb => (hb.rows ? [hb] : []));
+  boonBox(message, html, "hitGain", "acm-hitgain", hg => hg.gains ?? []);
+}
+
+/** One record's line and Undo. parts: the record's [{ effect, why, rows }]. */
+function boonBox(message, html, key, cls, parts) {
+  const hb = message?.flags?.[ID]?.[key];
+  if (!hb || !html?.querySelector) return;
+  html.querySelector(`.${cls}`)?.remove();
   if (!game.user.isGM && message.isContentVisible === false) return;
-  const words = boonWords(hb.effect, hb.rows, { why: hb.why, undone: hb.undone, gm: game.user.isGM });
+  const list = parts(hb),
+    words = list.flatMap(x => boonWords(x.effect, x.rows, { why: x.why, gm: game.user.isGM }));
+  if (words.length && hb.undone) words.push("(Undone by the GM.)");
   if (!words.length) return;
   const box = document.createElement("div");
-  box.className = "acm-hitboon";
+  box.className = cls;
   box.style.cssText =
     "margin-top:4px;padding:4px 6px;border-top:1px solid var(--color-border-light-2, #999);font-size:var(--font-size-12, 12px);";
   const p = document.createElement("p");
   p.style.margin = "0";
   p.textContent = words.join(" ");
   box.append(p);
-  if (game.user.isGM && !hb.undone && hb.rows.some(r => r.effect))
-    box.append(button("Undo", () => askUndo(message, "hitBoon"), { style: "margin-top:4px;", what: "undo", data: { acmUndoHitboon: "1" } }));
+  if (game.user.isGM && !hb.undone && list.some(x => x.rows.some(r => r.effect)))
+    box.append(
+      button("Undo", () => askUndo(message, key), {
+        style: "margin-top:4px;",
+        what: "undo",
+        data: key === "hitBoon" ? { acmUndoHitboon: "1" } : { acmUndoHitgain: "1" },
+      })
+    );
   const content = html.querySelector(".message-content");
   if (content) content.after(box);
   else html.append(box);

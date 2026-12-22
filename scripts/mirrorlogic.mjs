@@ -49,13 +49,33 @@ export function mirrorWords(name, r, { die = null, left = 0 } = {}) {
   }
 }
 
-/** Does a damage application belong to an attack whose blow an image took? mark: the creature's `lastMirror` record; hit: { item, at }
-    of the damage (its item's uuid, the time). within: how long after the attack its damage may come. Answers "block" (an image took
-    it: no damage), "halve" (a critical turned into a success: a critical damage roll counts as a hit's), or null. */
-export function mirrorDamage(mark, hit, { within = 120000, crit = false } = {}) {
-  if (!mark || mark.undone || mark.spent || !hit?.item || mark.item !== hit.item) return null;
-  if (Math.abs(Number(hit.at) - Number(mark.at)) > within) return null;
-  if (mark.why === "image" || mark.why === "miss") return "block";
-  if (mark.why === "crit" && crit) return "halve";
-  return null;
+/** How many attacks a creature's `lastMirror` remembers (0.14.4: a flurry's Strikes, or two attackers', roll before their damage). */
+export const MIRROR_KEEP = 8;
+
+/** The attacks a creature's `lastMirror` remembers, newest first: the newest record, with the ones before it in its `earlier`. */
+export const mirrorRecords = mark => (Array.isArray(mark) ? mark : mark ? [mark, ...(mark.earlier ?? [])] : []);
+
+const live = (r, hit, within) => !r.spent && r.item === hit.item && Math.abs(Number(hit.at) - Number(r.at)) <= within;
+/* a hit that reached the creature and whose damage hasn't come: past the images, a critical turned into a hit, or an image hit the GM undid */
+const owed = r => !r.paid && (r.undone ? ["image", "crit"].includes(r.why) : ["you", "crit"].includes(r.why));
+
+/** The hit this damage belongs to: of the ones still owed their damage with this item, a critical roll's critical first, else the newest;
+    null with none. crit: null when the damage doesn't say. */
+export function mirrorOwed(marks, hit, { within = 120000, crit = null } = {}) {
+  if (!hit?.item) return null;
+  const open = mirrorRecords(marks).filter(r => live(r, hit, within) && owed(r));
+  return (crit == null ? null : open.find(r => (r.why === "crit" || r.degree === 3) === crit)) ?? open[0] ?? null;
+}
+
+/** Does a damage application belong to an attack whose blow an image took? marks: the creature's `lastMirror` (or one record); hit:
+    { item, at } of the damage (its item's uuid, the time). within: how long after the attack its damage may come. Answers "block" (an
+    image took it: no damage), "halve" (a critical turned into a success: a critical damage roll counts as a hit's), or null. An attack
+    is known only by its weapon, so while a hit with that weapon still waits for its damage, nothing is blocked (0.14.4). */
+export function mirrorDamage(marks, hit, { within = 120000, crit = false } = {}) {
+  if (!hit?.item) return null;
+  const due = mirrorOwed(marks, hit, { within, crit });
+  if (due) return due.why === "crit" && !due.undone && crit ? "halve" : null;
+  const old = mirrorRecords(marks).filter(r => live(r, hit, within) && !r.undone);
+  if (old.some(r => r.why === "image" || r.why === "miss")) return "block";
+  return crit && old[0]?.why === "crit" ? "halve" : null;
 }

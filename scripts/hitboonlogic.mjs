@@ -22,6 +22,62 @@ export const HIT_BOONS = Object.freeze({
   }),
 });
 
+/** Hits that always give their own user something, with no card first to say so (0.14.4), by the feat's or the spell's slug. kind: "strike"
+    (the user has the feat) or "spell" (the spell attack's own card); needs: as above; all: roll options the hit must have; not: ones it
+    must not have; foe: how many of FOE_CONDITIONS the target must have; answers: the effect's ChoiceSet answer by the hit's degree (its
+    one ChoiceSet is its first rule); ranked: the effect takes the spell's rank. */
+export const HIT_GAINS = Object.freeze({
+  /* "When you damage a creature with a Strike using your deity's favored weapon": half your level, your level on a critical */
+  "replenishment-of-war": Object.freeze({
+    kind: "strike",
+    effect: "Compendium.pf2e.feat-effects.Item.BJc494USeyM011p3",
+    needs: "damage",
+    all: ["item:deity-favored"],
+    answers: { hit: 2, critical: 1 },
+  }),
+  /* "Whenever you successfully Strike a creature with an Aldori Dueling Sword": 5, or 10 on a critical */
+  "aldori-swordlord": Object.freeze({
+    kind: "strike",
+    effect: "Compendium.pf2e.feat-effects.Item.eJyyBqrXLOE4R9JI",
+    needs: "hit",
+    all: ["item:base:aldori-dueling-sword"],
+    answers: { hit: 5, critical: 10 },
+  }),
+  /* "a melee weapon Strike against a foe that has at least two of the following conditions ... If you hit such a foe" */
+  "flamboyant-cruelty": Object.freeze({
+    kind: "strike",
+    effect: "Compendium.pf2e.feat-effects.Item.v2HDcrxQF2Dncjbs",
+    needs: "hit",
+    all: ["item:melee"],
+    not: ["item:category:unarmed"],
+    foe: 2,
+  }),
+  /* "Make a spell attack roll. On a hit, ... you gain 1d4 temporary Hit Points" (1d4 a rank: PF2e's effect rolls them itself) */
+  "gluttons-jaws": Object.freeze({
+    kind: "spell",
+    effect: "Compendium.pf2e.spell-effects.Item.mrSulUdNbwzGSwfu",
+    needs: "hit",
+    ranked: true,
+  }),
+});
+export const FOE_CONDITIONS = Object.freeze(["clumsy", "drained", "enfeebled", "frightened", "sickened", "stupefied"]);
+
+/** What a hit gives its user: [{ slug, effect, selections, rank }]. ev: { step: "hit" (an attack card) or "damage" (a damage-taken card),
+    options (the card's roll options), critical, feats (the user's item slugs), foe (the target's condition slugs) }. */
+export function gainsOf({ step, options = [], critical = false, feats = [], foe = [] }) {
+  const o = new Set(options),
+    out = [];
+  for (const [slug, d] of Object.entries(HIT_GAINS)) {
+    if (d.needs !== step) continue;
+    if (d.kind === "strike" ? !(o.has("action:strike") && feats.includes(slug)) : !o.has(`item:slug:${slug}`)) continue;
+    if (!(d.all ?? []).every(x => o.has(x)) || (d.not ?? []).some(x => o.has(x))) continue;
+    if (d.foe && FOE_CONDITIONS.filter(c => foe.includes(c)).length < d.foe) continue;
+    const rank = d.ranked ? Number([...o].find(x => /^item:rank:\d+$/.test(x))?.slice(10)) || null : null;
+    out.push({ slug, effect: d.effect, rank, selections: d.answers ? { 0: d.answers[critical ? "critical" : "hit"] } : null });
+  }
+  return out;
+}
+
 /** How long a used feat waits for its Strike, and a hit for its damage (ms): the same 5 minutes as a reroll. */
 export const BOON_WINDOW = 300000;
 

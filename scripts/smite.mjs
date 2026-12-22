@@ -5,7 +5,16 @@ import { ID, restoreCopies, nameHidden as nameRuleHides } from "./effect.mjs";
 import { askUndo, button, docSync, esc, isActiveGM, later, undoFor, undoOnce } from "./shared.mjs";
 import { hostileAct } from "./maneuvers.mjs";
 import { endedRound } from "./spellendlogic.mjs";
-import { SMITE_EFFECT, ENDS_ON_HOSTILE, hostileEnds, onHostile, onEnemyTurnEnd, hostileToSmiter, smiteWords } from "./smitelogic.mjs";
+import {
+  SMITE_EFFECT,
+  ENDS_ON_HOSTILE,
+  ENDS_PART,
+  hostileEnds,
+  onHostile,
+  onEnemyTurnEnd,
+  hostileToSmiter,
+  smiteWords,
+} from "./smitelogic.mjs";
 
 const on = () => {
   try {
@@ -53,6 +62,19 @@ async function card(kind, s, data = {}) {
   });
 }
 
+/** What a hostile action takes away of this effect: the effect itself, or (ENDS_PART, 0.14.4) only the condition it gave; null when
+    nothing of it ends (the condition is gone already, or the rank is too high). */
+function endingOf(actor, e) {
+  const part = ENDS_PART[sourceOf(e)];
+  if (!part) return e;
+  if ((Number(e.system?.level?.value) || 0) >= part.below) return null;
+  return (
+    (actor.itemTypes?.condition ?? []).find(
+      c => c.slug === part.condition && (c.flags?.system ?? c.flags?.pf2e)?.grantedBy?.id === e.id && actor.items.has(c.id)
+    ) ?? null
+  );
+}
+
 /** A card posted: does its hostile action end an effect that lasts only while someone stays peaceful (in or out of an encounter)? */
 export async function hostileEndsEffects(message) {
   if (!isActiveGM() || !on() || message.flags?.[ID]?.smiteCard) return;
@@ -62,7 +84,7 @@ export async function hostileEndsEffects(message) {
   for (const t of scene.tokens)
     for (const e of t.actor?.itemTypes?.effect ?? []) {
       const mode = ENDS_ON_HOSTILE[sourceOf(e)];
-      if (mode && !found.some(f => f.effect === e)) found.push({ tok: t, effect: e, mode });
+      if (mode && endingOf(t.actor, e) && !found.some(f => f.effect === e)) found.push({ tok: t, effect: e, mode });
     }
   if (!found.length) return;
   const act = await hostileAct(message);
@@ -78,11 +100,13 @@ export async function hostileEndsEffects(message) {
       )
     )
       continue;
-    if (!f.tok.actor.items.get(f.effect.id)) continue;
-    const kept = f.effect.toObject(),
+    const gone = f.tok.actor.items.get(f.effect.id) ? endingOf(f.tok.actor, f.effect) : null;
+    if (!gone) continue;
+    const kept = gone.toObject(),
+      part = gone === f.effect ? null : gone.name.toLowerCase(),
       name = f.effect.name.replace(/^(Spell )?Effect:\s*/i, "");
-    await f.tok.actor.deleteEmbeddedDocuments("Item", [f.effect.id]);
-    const e = { kind: `hostile-${f.mode}`, champion: f.tok.name, effect: name };
+    await f.tok.actor.deleteEmbeddedDocuments("Item", [gone.id]);
+    const e = { kind: `hostile-${f.mode}`, champion: f.tok.name, effect: name, part };
     await ChatMessage.implementation.create({
       speaker: ChatMessage.implementation.getSpeaker({ actor: f.tok.actor, token: f.tok }),
       content: `<p>${esc(smiteWords(e))}</p>`,
@@ -154,6 +178,12 @@ export async function undoSmite(message) {
       actor = doc?.actor ?? doc;
     if (!actor) return false;
     if (d.kept) {
+      /* 0.14.4: a condition its effect gave goes back only while that effect is still on */
+      const from = d.part ? (d.kept.flags?.pf2e ?? d.kept.flags?.system)?.grantedBy?.id : null;
+      if (from && !actor.items.get(from)) {
+        ui.notifications?.warn(`${d.effect} has ended since, so nothing was put back.`);
+        return false;
+      }
       if (!actor.items.get(d.kept._id)) {
         restoring.add(d.kept._id);
         try {

@@ -6,10 +6,17 @@ export const RESIST_EFFECT = "Compendium.pf2e.feat-effects.Item.DawVHfoPKbPJsz4k
     and Flash of Grandeur isn't a damage trigger: those stay the GM's. */
 export const CHAMPION_REACTIONS = new Set(["retributive-strike", "liberating-step"]);
 
-/** Which blow the reaction answers. blows: newest first, { type: "damage-taken"|"damage-roll", actor, name, ally, enemy, runner, feet }.
+/** Which blow the reaction answers. blows: newest first, { type: "damage-taken"|"damage-roll", actor, name, ally, enemy, runner, feet,
+    origin, reverted, nothing }. 0.14.4: a blow the GM took back with PF2e's revert, or one that did nothing (and the roll it came from),
+    is no blow; a roll whose damage was taken back is one still to be applied.
     targeted: actor uuids the champion targeted. Answers { state: "on", blow } or { state: "runner"|"gm", why }. */
 export function championAlly(blows, { targeted = [], aura = 15 } = {}) {
-  const fits = (blows ?? []).filter(b => b.ally && b.enemy && (b.feet == null || b.feet <= aura));
+  const list = blows ?? [];
+  const spent = (b, i) =>
+    b.type === "damage-roll" && list.slice(0, i).some(x => x.nothing && !!x.origin && x.origin === b.origin && x.actor === b.actor);
+  const fits = list.filter(
+    (b, i) => b.ally && b.enemy && !b.reverted && !b.nothing && !spent(b, i) && (b.feet == null || b.feet <= aura)
+  );
   let pool = fits;
   if (targeted.length === 1) {
     pool = fits.filter(b => b.actor === targeted[0]);
