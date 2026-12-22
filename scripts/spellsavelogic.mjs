@@ -61,9 +61,10 @@ export function degreeTexts(html) {
     out[d] = plainText(m[2]);
   }
   if (Object.keys(out).length) return bracketed(out); /* review 3: the body's sentences only when there are no result paragraphs */
+  /* 0.14.4: two such sentences one after the other are both read (the first one's full stop is the second one's start) */
   const body = plainText(s.replace(/<p>\s*<strong>\s*Heightened[^<]*<\/strong>[\s\S]*?<\/p>/gi, " "));
   for (const m of body.matchAll(
-    /(?:^|[.!]\s+)(?:On a (critical failure|failure)|If the (?:target|creature) (critically )?fails(?: (?:the|its) save)?),\s*([^.]*\.)/gi
+    /(?<=^|[.!]\s+)(?:On a (critical failure|failure)|If the (?:target|creature) (critically )?fails(?: (?:the|its) save)?),\s*([^.]*\.)/gi
   )) {
     const d = m[1] ? DEGREES[m[1].toLowerCase()] : m[2] ? 0 : 1;
     out[d] = `${out[d] ? `${out[d]} ` : ""}${m[3].trim()}`;
@@ -465,19 +466,11 @@ export function stackOf(sentence) {
     };
   }
   const f =
-    /^Further (?:damage dealt (?:to the creature )?by [^.]*?|failed saves against [^.]*?) (?:(resets) the duration to (?:\d+|one|a|an) (?:round|minute|hour|day)s? and )?increases? the (?:([a-z-]+) )?(?:condition )?(?:value|condition|amount of drain) by (\d+|one)(?: on a failed save)?(?:,? to a maximum of ([a-z-]+) (\d+))?\.?$/i.exec(
+    /^Further (?:damage dealt (?:to the creature )?by [^.]*?|failed saves against [^.]*?) increases? the (?:([a-z-]+) )?(?:condition )?(?:value|condition|amount of drain) by (\d+|one)(?: on a failed save)?(?:,? to a maximum of ([a-z-]+) (\d+))?\.?$/i.exec(
       t.trim()
     );
-  if (f && /^(?:condition|value)$/i.test(f[2] ?? "")) f[2] = undefined; /* review L7: "the condition value" names no condition */
-  if (f)
-    return {
-      text: "",
-      slug: (f[4] ?? f[2] ?? "").toLowerCase() || null,
-      by: num(f[3].toLowerCase()),
-      max: f[5] ? Number(f[5]) : null,
-      any: false,
-      ...(f[1] ? { reset: true } : {}) /* 0.14.4: its time starts again too (Sagebane) */,
-    };
+  if (f && /^(?:condition|value)$/i.test(f[1] ?? "")) f[1] = undefined; /* review L7: "the condition value" names no condition */
+  if (f) return { text: "", slug: (f[3] ?? f[1] ?? "").toLowerCase() || null, by: num(f[2].toLowerCase()), max: f[4] ? Number(f[4]) : null, any: false };
   /* 0.14.2: "Each time a target fails an additional save against this ability, the condition value increases by 1 (to a maximum of
      Clumsy 4)." (a monster's Debilitating Bite) */
   const e =
@@ -642,7 +635,7 @@ export function readResult(words, { base = null, spellDur = null, crit = false }
     const st = stackOf(s);
     if (st && !st.text) {
       const c = out.conds.find(x => x.slug === (st.slug || out.conds.at(-1)?.slug));
-      if (c) c.stack = { by: st.by, max: st.max, any: false, ...(st.reset ? { reset: true } : {}) };
+      if (c) c.stack = { by: st.by, max: st.max, any: false };
       else out.gm = true;
       continue;
     }

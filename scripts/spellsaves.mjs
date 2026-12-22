@@ -299,8 +299,9 @@ export async function onSpellSave(saver, save, message, slot) {
         /* nothing more to say */
       } else if (r.rest && r.conds.length && (!holds.length || readResult(restText).rest))
         rows.push({ state: "rest", name, text: holds.length ? restText.replace(/\s+/g, " ").trim() : text, hidden: true });
-      /* 0.14.4: "As failure, but the weapon becomes broken": told to the GM with no condition in it too (once, when its damage line says it) */
-      else if (r.rest && !r.conds.length && (refOf(text) != null || texts.split) && !rows.some(x => x.state === "gm" && x.text.includes(text)))
+      /* 0.14.4: "As failure, but the weapon becomes broken", "On a critical failure, the duration increases to 2 rounds.": told to the GM
+         with no condition in it too (once, when its damage line says it) */
+      else if (r.rest && !r.conds.length && (refOf(text) != null || texts.split || (texts.fail && !save.degree)) && !rows.some(x => x.state === "gm" && x.text.includes(text)))
         rows.push({ state: "rest", name, text, hidden: true });
       else if (r.rest && !r.conds.length && /Spell Effect:/i.test(text))
         rows.push({ state: "gm", name, text, hidden: true }); /* a linked effect by degree */
@@ -415,6 +416,18 @@ async function putOn(actor, token, c, { caster, casterToken, spell, save, name, 
     ...(c.how && !c.walk ? { how: c.how } : {}),
   };
   if (c.duration) {
+    /* 0.14.4: a build-up with a time ("resets the duration to 1 minute and increases the stupefied value by 1"): a new timed copy at the
+       raised value (the higher one counts, and at the maximum its time starts again) */
+    if (c.stack) {
+      const from = Math.max(
+        0,
+        ...copiesOf(actor, c.slug)
+          .filter(x => c.stack.any || (spell.uuid && (x.giver?.flags?.[ID]?.timed?.item === spell.uuid || x.item.flags?.[ID]?.dc?.origin === spell.uuid)))
+          .map(x => Number(x.value) || 0)
+      );
+      if (from) c = { ...c, value: Math.max(c.value ?? 1, Math.min(from + c.stack.by, c.stack.max ?? Infinity)) };
+      row.value = c.value;
+    }
     const origin = c.duration.whose === "caster" && caster && caster.uuid !== actor.uuid ? { actor: caster, token: casterToken } : null;
     const eff = await putTimed(token ?? actor, {
       slug: c.slug,
@@ -456,17 +469,7 @@ async function putOn(actor, token, c, { caster, casterToken, spell, save, name, 
   /* 0.14.0 (B2): "increases its slowed condition by 1, to a maximum of slowed 4": what it has plus the number, up to the maximum */
   if (c.add) {
     const to = Math.min(before + (Number(c.value) || 1), c.max ?? Infinity);
-    /* 0.14.4: "resets the duration to 1 minute and increases the stupefied value by 1": its time starts again, at the maximum too */
-    const startAgain = async () => {
-      if (!c.stack?.reset || top?.kind !== "timed") return {};
-      const startWas = top.giver.system?.start ?? null;
-      await top.giver.update({ "system.start": { value: game.time.worldTime, initiative: startWas?.initiative ?? null } });
-      return { startWas };
-    };
-    if (to <= before) {
-      const again = c.own !== false ? await startAgain() : {};
-      return again.startWas ? { ...row, value: before, raised: top.id, from: before, giver: top.giver.id, ...again } : { ...row, value: before, state: "already" };
-    }
+    if (to <= before) return { ...row, value: before, state: "already" };
     c = { ...c, value: to };
     row.value = to;
     row.add = to - before;
@@ -478,7 +481,7 @@ async function putOn(actor, token, c, { caster, casterToken, spell, save, name, 
       const now = Number(actor.items.get(top.id)?.value ?? before) || before;
       if (now <= before) return { ...row, value: before, state: "already" };
       await top.giver.update({ [`flags.${ID}.timed.value`]: now });
-      return { ...row, value: now, add: now - before, raised: top.id, from: before, giver: top.giver.id, dcWas, dcCard: save.card ?? null, ...(await startAgain()) };
+      return { ...row, value: now, add: now - before, raised: top.id, from: before, giver: top.giver.id, dcWas, dcCard: save.card ?? null };
     }
   }
   const dcWas = copiesOf(actor, c.slug).find(x => x.kind === "base")?.item.flags?.[ID]?.dc ?? null; /* 0.14.4: a raise takes the new save's DC, its Undo gives this one back */
@@ -752,7 +755,7 @@ async function undoRows(rows) {
         await actor.items.get(r.raised).update({ "system.value.value": r.from }).catch(e => console.warn(`${ID} | undo`, e));
         await actor.items
           .get(r.giver)
-          ?.update({ [`flags.${ID}.timed.value`]: r.from, ...(r.startWas ? { "system.start": r.startWas } : {}) })
+          ?.update({ [`flags.${ID}.timed.value`]: r.from })
           .catch(e => console.warn(`${ID} | undo`, e));
       } else await game.pf2e.ConditionManager.updateConditionValue(r.raised, actor, r.from).catch(e => console.warn(`${ID} | undo`, e));
       /* 0.14.4: the DC it had before this save raised it (Retch), unless the GM set one since */
