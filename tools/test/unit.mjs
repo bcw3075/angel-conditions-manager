@@ -2208,7 +2208,7 @@ t("smite: whose hostile action counts, and the words", () => {
     "Ogre took no hostile action against Ann or an ally this turn: Ann's Smite ends."
   );
   assert.equal(smiteWords({ kind: "ended", champion: "Ann", undone: true }), "Undone: Ann's Smite is as it was.");
-  assert.deepEqual(Object.values(ENDS_ON_HOSTILE).sort(), ["against", "own"]);
+  assert.deepEqual([...new Set(Object.values(ENDS_ON_HOSTILE))].sort(), ["against", "own"]); /* 0.14.4: five effects now, still these two kinds */
   assert.equal(hostileEnds({ by: "B", against: [{ id: "X" }] }, { mode: "own", bearer: "B" }), true);
   assert.equal(hostileEnds({ by: "Z", against: [{ id: "B" }] }, { mode: "own", bearer: "B" }), false);
   const bound = { mode: "against", bearer: "U", origin: "C", originAlliance: "party" };
@@ -3254,5 +3254,19 @@ n += await (
 ).fakeTests(); /* code review CM-16 (0.13.6): the Undo order and the clock, with a thin Foundry fake */
 
 n += await (await import("./features.mjs")).featureTests(); /* 0.14.3: whole features in a stand-in world */
+/* 0.14.4: the bug sweep's checks, each file in its own process (each makes its own stand-in world) */
+{
+  const { execFile } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const runs = ["a", "b", "c", "d", "e"].map(
+    x =>
+      new Promise((ok, no) =>
+        execFile(process.execPath, [fileURLToPath(new URL(`./sweep-${x}.mjs`, import.meta.url))], (e, out, err) =>
+          e ? no(new Error(`sweep-${x}: ${err || out || e.message}`)) : ok(Number(/\d+/.exec(out.replace(/sweep-\w+/g, ""))?.[0] ?? 0))
+        )
+      )
+  );
+  for (const r of await Promise.all(runs)) n += r;
+}
 
 console.log(`unit: ${n} groups passed`);

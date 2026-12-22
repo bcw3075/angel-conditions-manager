@@ -4,9 +4,19 @@
    cards are read on the active GM's page; the Encounter Runner's are its own and it asks through api.mirrorImage before its damage.
    The card says what happened, with the GM's Undo; a hero point's reroll puts the images back first. */
 import { ID, nameHidden } from "./effect.mjs";
-import { askUndo, button, isActiveGM, later, tokenOf, undoFor, undoOnce } from "./shared.mjs";
+import { askUndo, button, isActiveGM, later, lostToFlat, undoFor, undoOnce } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
-import { MIRROR_SLUGS, MIRROR_SOURCE, mirrorDie, mirrorOutcome, mirrorWords, mirrorDamage } from "./mirrorlogic.mjs";
+import {
+  MIRROR_KEEP,
+  MIRROR_SLUGS,
+  MIRROR_SOURCE,
+  mirrorDie,
+  mirrorOutcome,
+  mirrorOwed,
+  mirrorRecords,
+  mirrorWords,
+  mirrorDamage,
+} from "./mirrorlogic.mjs";
 import { REROLL_WITHIN } from "./commonlogic.mjs";
 
 export const mirrorOn = () => {
@@ -27,6 +37,16 @@ export function mirrorOf(actor) {
     ) ?? null
   );
 }
+/* the attacks remembered on the creature, newest first (0.14.4: a short list, so one attack's record doesn't replace another's) */
+const recordsOf = actor => mirrorRecords(actor?.flags?.[ID]?.lastMirror);
+async function setRecords(actor, list) {
+  const op = foundry.data.operators,
+    [first, ...rest] = list.slice(0, MIRROR_KEEP).map(({ earlier, ...r }) => r);
+  await actor
+    .update({ [`flags.${ID}.lastMirror`]: first ? new op.ForcedReplacement({ ...first, earlier: rest }) : new op.ForcedDeletion() })
+    .catch(e => console.warn(`${ID} | lastMirror`, e));
+}
+const sameRecord = (a, b) => a.at === b.at && (a.card ?? null) === (b.card ?? null);
 const imagesOf = e => (e ? Math.max(0, Number(e.system?.badge?.value ?? 3) || 0) : 0);
 
 /** An attack card's facts: { degree, target token document, attacker actor, item uuid } or null. */
@@ -53,25 +73,36 @@ export async function resolveMirror({ target, degree, attacker = null, item = nu
   const tok = target?.document ?? target,
     actor = tok?.actor ?? target;
   if (!actor) return null;
-  /* a hero point's reroll: the first roll's images back first (PF2e deleted the first card; the record on the creature says what it did).
-     Any other new attack at this creature ends the last record's hold on damage (review 1: a later real hit with the same weapon, after
-     the last image went, was blocked) */
-  const last = actor.flags?.[ID]?.lastMirror;
-  if (last && !last.undone && !last.spent) {
-    const firstGone = !!last.card && !game.messages.has(last.card);
-    if (
-      reroll &&
-      firstGone &&
-      last.attacker === (attacker?.uuid ?? null) &&
-      last.item === item &&
-      Date.now() - (last.at ?? 0) < REROLL_WITHIN
-    )
-      await restore(actor, last, { whole: true });
-    else await actor.update({ [`flags.${ID}.lastMirror.spent`]: true }).catch(() => {});
+  /* a hero point's reroll: the first roll's images back first (PF2e deleted the first card; the record on the creature says what it did) */
+  if (reroll) {
+    const list = recordsOf(actor),
+      first = list.find(
+        r =>
+          !r.undone &&
+          !r.spent &&
+          !!r.card &&
+          !game.messages.has(r.card) &&
+          r.attacker === (attacker?.uuid ?? null) &&
+          r.item === item &&
+          Date.now() - (r.at ?? 0) < REROLL_WITHIN
+      );
+    if (first) {
+      await restore(actor, first, { whole: first === list[0] });
+      await setRecords(actor, recordsOf(actor).filter(r => !sameRecord(r, first)));
+    }
   }
-  let eff = mirrorOf(actor);
+  const eff = mirrorOf(actor);
   const images = imagesOf(eff);
-  if (!images) return null;
+  if (!images) {
+    /* the images are gone, but an earlier attack's record still holds this weapon's damage back: this hit's damage is due */
+    const list = recordsOf(actor);
+    if (degree >= 2 && list.some(r => r.item === item && !r.spent && !r.undone && Date.now() - (r.at ?? 0) < REROLL_WITHIN))
+      await setRecords(actor, [
+        { why: "you", degree, images: 0, left: 0, attacker: attacker?.uuid ?? null, item, at: Date.now(), card: card?.id ?? null, undone: false },
+        ...list,
+      ]);
+    return null;
+  }
   const die = degree >= 2 ? mirrorDie(images) : null;
   let rolled = null;
   if (die) {
@@ -86,6 +117,7 @@ export async function resolveMirror({ target, degree, attacker = null, item = nu
   const hidden = !!tok?.hidden || nameHidden(tok);
   const rec = {
     why: out.why,
+    degree,
     images,
     left,
     die: rolled,
@@ -98,9 +130,7 @@ export async function resolveMirror({ target, degree, attacker = null, item = nu
     undone: false,
   };
   /* the record before the images change (EB 0.64.0 review 4): while a card's answer is on its way, either the effect is there or the record names the card */
-  await actor
-    .update({ [`flags.${ID}.lastMirror`]: new foundry.data.operators.ForcedReplacement(rec) })
-    .catch(e => console.warn(`${ID} | lastMirror`, e));
+  await setRecords(actor, [rec, ...recordsOf(actor)]);
   if (out.destroy) {
     if (left > 0) await eff.update({ "system.badge.value": left });
     else await actor.deleteEmbeddedDocuments("Item", [eff.id]);
@@ -126,8 +156,12 @@ async function restore(actor, rec, { whole = false } = {}) {
     src.system.badge.value = whole ? rec.images : lost;
     await actor.createEmbeddedDocuments("Item", [src], { keepId: true });
   } else return false;
-  const last = actor.flags?.[ID]?.lastMirror;
-  if (last && last.at === rec.at) await actor.update({ [`flags.${ID}.lastMirror.undone`]: true }).catch(() => {});
+  const list = recordsOf(actor);
+  if (list.some(r => sameRecord(r, rec)))
+    await setRecords(
+      actor,
+      list.map(r => (sameRecord(r, rec) ? { ...r, undone: true } : r))
+    );
   return true;
 }
 
@@ -136,19 +170,41 @@ undoFor("mirror", message =>
   undoOnce(message, "mirror", async rec => {
     const actor = await fromUuid(rec.actor).catch(() => null);
     if (!actor) return false;
-    const last = actor.flags?.[ID]?.lastMirror;
-    return restore(actor, last && last.at === rec.at ? last : { ...rec, effect: rec.effect ?? last?.effect ?? null });
+    const list = recordsOf(actor);
+    return restore(actor, list.find(r => sameRecord(r, rec)) ?? { ...rec, effect: rec.effect ?? list[0]?.effect ?? null });
   })
 );
 
 /** applyDamage, on any page: is this damage an attack's that an image took? "block", "halve" or null (triggers.mjs's wrapper asks). */
 export function mirrorCheck(actor, params = {}) {
   if (!mirrorOn()) return null;
-  const mark = actor?.flags?.[ID]?.lastMirror;
-  if (!mark) return null;
+  /* damage the GM took back with PF2e's own revert is due again */
+  const marks = recordsOf(actor).map(r => ({
+    ...r,
+    paid: !!r.paid && !game.messages.get(r.paid)?.flags?.pf2e?.appliedDamage?.isReverted,
+  }));
+  if (!marks.length) return null;
   const roll = params.damage;
   const crit = params.outcome === "criticalSuccess" || roll?.options?.degreeOfSuccess === 3;
-  return mirrorDamage(mark, { item: params.item?.uuid ?? null, at: Date.now() }, { crit });
+  return mirrorDamage(marks, { item: params.item?.uuid ?? null, at: Date.now() }, { crit });
+}
+
+/** A damage-taken card on the active GM's page: the hit it belongs to has had its damage (0.14.4), so the next one with that weapon is
+    judged by its own attack. */
+export async function mirrorPaid(message) {
+  const pf = message?.flags?.pf2e,
+    item = pf?.origin?.uuid ?? null;
+  if (pf?.context?.type !== "damage-taken" || !item || pf.appliedDamage?.isHealing) return;
+  const actor = message.token?.actor ?? message.actor,
+    list = recordsOf(actor),
+    opts = pf.context.options ?? [],
+    crit = opts.includes("check:outcome:critical-success") ? true : opts.includes("check:outcome:success") ? false : null,
+    due = mirrorOwed(list, { item, at: Date.now() }, { crit });
+  if (due)
+    await setRecords(
+      actor,
+      list.map(r => (r === due ? { ...r, paid: message.id } : r))
+    );
 }
 
 export function renderMirror(message, html) {
@@ -164,7 +220,7 @@ export function renderMirror(message, html) {
   p.style.margin = "0";
   p.textContent = `${m.words}${m.undone ? " (Undone by the GM.)" : ""}`;
   box.append(p);
-  if (game.user.isGM && !m.undone)
+  if (game.user.isGM && !m.undone && m.why !== "you") /* 0.14.4: past the images, nothing changed */
     box.append(
       button("Undo", () => askUndo(message, "mirror"), { style: "margin:2px 0 4px;", what: "undo", data: { acmUndoMirror: "1" } })
     );
@@ -179,8 +235,7 @@ export async function mirrorSettled(message, actor, { wait = 6000 } = {}) {
   const seen = () => {
     const m = game.messages.get(message?.id)?.flags?.[ID]?.mirror;
     if (m) return m;
-    const last = actor?.flags?.[ID]?.lastMirror;
-    return last && last.card === message?.id && !last.undone ? last : null;
+    return recordsOf(actor).find(r => r.card === message?.id && !r.undone) ?? null;
   };
   if (seen()) return seen();
   if (!mirrorOn() || !mirrorOf(actor)) return null;
@@ -188,17 +243,28 @@ export async function mirrorSettled(message, actor, { wait = 6000 } = {}) {
   while (Date.now() < end) {
     await new Promise(r => setTimeout(r, 150));
     if (seen()) return seen();
+    if (lostToFlat(game.messages.get(message?.id))) return null; /* 0.14.4: no image is rolled for it */
   }
   return null;
 }
 
+/** Resolve an attack card against its target's images, in the queue (a new card, or one whose failed flat check the GM voided). */
+export function mirrorCard(message) {
+  if (!mirrorOn() || ownedElsewhere(message) || message.flags?.[ID]?.mirror) return;
+  const f = attackFacts(message),
+    actor = f?.target?.actor;
+  if (!f || !(mirrorOf(actor) || recordsOf(actor).some(r => !r.spent && !r.undone))) return;
+  /* 0.14.4: a flat check that lost the attack (rolled in the queue before this) left nothing to hit an image */
+  later(() => (lostToFlat(message) ? null : resolveMirror({ ...f, card: message })), "Mirror Image").catch(e =>
+    console.error(`${ID} | Mirror Image`, e)
+  );
+}
+
 export function mirrorHooks() {
   Hooks.on("createChatMessage", message => {
-    if (!isActiveGM() || !mirrorOn() || ownedElsewhere(message) || message.flags?.[ID]?.mirror) return;
-    const f = attackFacts(message);
-    const last = f?.target?.actor?.flags?.[ID]?.lastMirror;
-    if (!f || !(mirrorOf(f.target.actor) || (last && !last.spent && !last.undone))) return;
-    later(() => resolveMirror({ ...f, card: message }), "Mirror Image").catch(e => console.error(`${ID} | Mirror Image`, e));
+    if (!isActiveGM()) return;
+    mirrorCard(message);
+    if (mirrorOn() && message.flags?.pf2e?.context?.type === "damage-taken") later(() => mirrorPaid(message), "Mirror Image damage");
   });
 }
 

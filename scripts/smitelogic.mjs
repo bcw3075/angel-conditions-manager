@@ -36,6 +36,17 @@ export const hostileToSmiter = (act, smite) =>
 export const ENDS_ON_HOSTILE = {
   "Compendium.pf2e.spell-effects.Item.0bfqYkNaWsdTmtrc": "own",
   "Compendium.pf2e.spell-effects.Item.rVkUzqS4rpZp9LS3": "against",
+  /* 0.14.4: Fey Disappearance ("Any hostile action you use ends this invisibility": see ENDS_PART), Viper Rapier ("Concealed for 1 minute
+     or until you take a hostile action", its Reflex bonus only while concealed) and Unassuming Face Paint ("the effects ... end") */
+  "Compendium.pf2e.spell-effects.Item.8RNzAHZ8tBPbL9hF": "own",
+  "Compendium.pf2e.equipment-effects.Item.yykiQBIGqwxIDRZq": "own",
+  "Compendium.pf2e.equipment-effects.Item.aA2JwRWclQJbfVMT": "own",
+};
+
+/** Of those, the ones where only a condition the effect gives ends and the rest stays: condition: its slug; below: from this rank on
+    nothing ends (Fey Disappearance keeps ignoring difficult terrain; heightened to 5th the invisibility doesn't end). */
+export const ENDS_PART = {
+  "Compendium.pf2e.spell-effects.Item.8RNzAHZ8tBPbL9hF": { condition: "invisible", below: 5 },
 };
 
 /** Does a hostile act end such an effect? act: { by, byAlliance, against: [{ id }] }; fx: { mode, bearer (actor id), origin (actor id),
@@ -57,7 +68,7 @@ export function smiteWords(e) {
   const c = e.champion ?? "The champion",
     n = e.enemy ?? "its target";
   if (e.undone)
-    return String(e.kind ?? "").startsWith("hostile-") ? `Undone: ${c}'s ${e.effect} is back.` : `Undone: ${c}'s Smite is as it was.`;
+    return String(e.kind ?? "").startsWith("hostile-") ? `Undone: ${c}'s ${e.effect} is ${e.part ? "whole again" : "back"}.` : `Undone: ${c}'s Smite is as it was.`;
   switch (e.kind) {
     case "extended":
       return `${n} took a hostile action against ${c} or an ally: ${c}'s Smite now lasts to the end of ${n}'s next turn, and on while ${n} stays hostile each turn.`;
@@ -66,7 +77,9 @@ export function smiteWords(e) {
     case "gone":
       return `${c}'s Smite ends: ${n} is out of the fight.`;
     case "hostile-own":
-      return `${c} used a hostile action: ${e.effect} ends.`;
+      return e.part
+        ? `${c} used a hostile action: ${c} is no longer ${e.part} from ${e.effect}; the rest of it stays.`
+        : `${c} used a hostile action: ${e.effect} ends.`;
     case "hostile-against":
       return `A hostile action against ${c} by its caster or an ally: ${e.effect} ends.`;
     case "replaced":

@@ -18,6 +18,7 @@ import {
   esc,
   isActiveGM,
   later,
+  lostToFlat,
   askActiveGM,
   onAsk,
   tokenOf,
@@ -871,6 +872,7 @@ function hitAfflictions(attacker, weapon) {
 export async function onStrikeHit(message) {
   const ctx = message?.flags?.pf2e?.context;
   if (ctx?.type !== "attack-roll" || !["success", "criticalSuccess"].includes(ctx.outcome) || ctx.isReroll) return;
+  if (lostToFlat(message)) return; /* 0.14.4: a hit lost to its flat check (concealed, hidden) exposes nobody */
   const weapon = await fromUuid(message.flags?.pf2e?.origin?.uuid ?? "").catch(() => null),
     attacker = weapon?.actor ?? message.actor;
   const list = hitAfflictions(attacker, weapon);

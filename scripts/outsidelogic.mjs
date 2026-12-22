@@ -5,7 +5,10 @@
 import { FX } from "./afterlogic.mjs";
 import { SMITE_EFFECT, ENDS_ON_HOSTILE } from "./smitelogic.mjs";
 import { SUSTAIN_ID, DISMISS_ID } from "./spellendlogic.mjs";
-import { ONE_STRIKE } from "./onestrikelogic.mjs";
+import { ONE_STRIKE_EFFECTS } from "./onestrikelogic.mjs";
+import { CHAMPION_REACTIONS, RESIST_EFFECT } from "./championlogic.mjs";
+import { MIRROR_SOURCE } from "./mirrorlogic.mjs";
+import { HIT_BOONS, HIT_GAINS } from "./hitboonlogic.mjs";
 import { DISARM } from "./maneuverlogic.mjs";
 
 const AFTER = {
@@ -24,16 +27,40 @@ const AFTER = {
 export const OUTSIDE = Object.freeze([
   ...Object.entries(FX).map(([k, id]) => ({ kind: "uuid", id, feature: "after-effects", what: AFTER[k] ?? k })),
   { kind: "uuid", id: SMITE_EFFECT, feature: "smite", what: "Smite's effect" },
-  ...Object.keys(ENDS_ON_HOSTILE).map(id => ({ kind: "uuid", id, feature: "smite", what: "a spell effect that ends on a hostile act" })),
+  ...Object.keys(ENDS_ON_HOSTILE).map(id => ({ kind: "uuid", id, feature: "smite", what: "an effect that ends on a hostile act" })),
   { kind: "uuid", id: `Compendium.pf2e.actionspf2e.Item.${SUSTAIN_ID}`, feature: "spell-ending", what: "PF2e's Sustain action" },
   { kind: "uuid", id: `Compendium.pf2e.actionspf2e.Item.${DISMISS_ID}`, feature: "spell-ending", what: "PF2e's Dismiss action" },
   { kind: "uuid", id: DISARM, feature: "maneuvers", what: "Disarm's effect", choiceSet: true },
-  ...Object.keys(ONE_STRIKE).map(slug => ({
+  /* 0.14.4: these leaned on PF2e's ids too, unlisted */
+  { kind: "uuid", id: RESIST_EFFECT, feature: "champion", what: "Champion's Resistance's effect" },
+  ...[...CHAMPION_REACTIONS].map(id => ({
+    kind: "slug",
+    id,
+    pack: "pf2e.actionspf2e",
+    feature: "champion",
+    what: "a champion's reaction",
+  })),
+  ...Object.keys({ ...HIT_BOONS, ...HIT_GAINS }).map(id => ({
+    kind: "slug",
+    id,
+    pack: HIT_GAINS[id]?.kind === "spell" ? "pf2e.spells-srd" : "pf2e.feats-srd",
+    feature: "hit-boons",
+    what: "what gives an effect on a hit",
+  })),
+  { kind: "uuid", id: MIRROR_SOURCE, feature: "mirror-image", what: "Mirror Image's effect" },
+  ...Object.entries({ ...HIT_BOONS, ...HIT_GAINS }).map(([slug, d]) => ({
+    kind: "uuid",
+    id: d.effect,
+    feature: "hit-boons",
+    what: `the effect ${slug} gives on a hit`,
+    ...(d.answers ? { choiceSet: true } : {}),
+  })),
+  ...Object.entries(ONE_STRIKE_EFFECTS).map(([slug, d]) => ({
     kind: "slug",
     id: slug,
-    pack: "pf2e.spell-effects",
+    pack: d.pack,
     feature: "one-strike",
-    what: "Weapon Surge's effect",
+    what: "an effect that lasts for one Strike",
   })),
   { kind: "roll", id: "DamageRoll", feature: "afflictions, maneuvers, helps, damage-abilities", what: "PF2e's damage roll" },
   {

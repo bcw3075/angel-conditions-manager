@@ -14,6 +14,16 @@ export const championOn = () => {
   }
 };
 
+/** Whose damage card this is (0.14.4: PF2e's `appliedDamage` is null when nothing landed; the speaker's token still says who). */
+const hurtOf = m => m?.flags?.pf2e?.appliedDamage?.uuid ?? (m?.token?.actor ?? m?.actor)?.uuid ?? null;
+/** Healing, or persistent damage: PF2e's same kind of card, but no enemy's blow. */
+const notBlow = m => {
+  const pf = m?.flags?.pf2e;
+  return !!pf?.appliedDamage?.isHealing || (pf?.context?.domains ?? []).includes("healing-received") || pf?.origin?.type === "condition";
+};
+/** The champion's aura in feet, where PF2e keeps it (15; 30 with Expand Aura). */
+const auraOf = champ => Number((champ?.flags?.system ?? champ?.flags?.pf2e)?.champion?.aura) || 15;
+
 const slugOf = m =>
   (m?.flags?.pf2e?.origin?.rollOptions ?? []).find(o => o.startsWith("origin:item:slug:"))?.slice(17) ?? m?.item?.slug ?? null;
 
@@ -49,7 +59,7 @@ function recentBlows(message, champ, champTok) {
     const m = all[i];
     if (now - m.timestamp > 30000) break;
     const type = m.flags?.pf2e?.context?.type;
-    if (type !== "damage-taken" && type !== "damage-roll") continue;
+    if ((type !== "damage-taken" && type !== "damage-roll") || notBlow(m)) continue;
     let tok = null;
     if (type === "damage-taken")
       tok = m.speaker?.token ? (m.speaker.scene ? game.scenes.get(m.speaker.scene)?.tokens.get(m.speaker.token) : null) : null;
@@ -76,6 +86,7 @@ function recentBlows(message, champ, champTok) {
       enemy: !!by && !!champ.isEnemyOf?.(by),
       runner: !!m.flags?.[ID]?.handled,
       reverted: !!m.flags.pf2e.appliedDamage?.isReverted,
+      nothing: type === "damage-taken" && !m.flags.pf2e.appliedDamage,
       feet: tok && champTok ? feet(champTok.document ?? champTok, tok) : null,
     });
   }
@@ -102,7 +113,7 @@ export async function handleChampion(message, slug) {
     })
     .filter(t => t?.actor && t.actor.uuid !== champ.uuid && t.actor.isAllyOf?.(champ))
     .map(t => t.actor.uuid);
-  const pick = championAlly(recentBlows(message, champ, champTok), { targeted, aura: 15 });
+  const pick = championAlly(recentBlows(message, champ, champTok), { targeted, aura: auraOf(champ) });
   const rec = { ...rec0, state: pick.state, why: pick.why ?? null };
   if (pick.state !== "on") return message.update({ [`flags.${ID}.champion`]: rec });
   const blow = pick.blow,
@@ -114,8 +125,8 @@ export async function handleChampion(message, slug) {
   const resist = (Number(champ.level) || 0) + 2;
   if (blow.type === "damage-taken") {
     const taken = game.messages.get(blow.id);
-    const lost = Number(/takes\s+(\d+)\s+damage/i.exec((taken?.content ?? "").replace(/<[^>]+>/g, " "))?.[1]) || 0;
-    /* PF2e's updates hold what came off HP and temporary HP (for its own revert), not what was left (live test, 0.13.9) */
+    /* PF2e's updates hold what came off HP and temporary HP (for its own revert), not what was left (live test, 0.13.9).
+       0.14.4: they are the one source; the card's text says it another way after a Shield Block, or in another language */
     const ups = taken?.flags?.pf2e?.appliedDamage?.updates ?? [];
     const off = {
       hp: Number(ups.find(u => u.path === "system.attributes.hp.value")?.value) || 0,
@@ -126,16 +137,17 @@ export async function handleChampion(message, slug) {
     const all = game.messages.contents;
     const since = all.slice(all.indexOf(taken) + 1).some(m => {
       const t = m.flags?.pf2e?.context?.type;
-      return (t === "damage-taken" || t === "healing-received") && m.flags.pf2e.appliedDamage?.uuid === uuid;
+      const ad = m.flags?.pf2e?.appliedDamage;
+      return (t === "damage-taken" || t === "healing-received") && ad?.uuid === uuid && !ad.isReverted;
     });
     /* given back only while nothing else has hurt or healed the ally since, and not at 0 HP (dying's rules went with it: the GM's) */
-    if (!lost || !(off.hp + off.temp) || !hp || since || !(hp.value > 0)) {
+    if (!(off.hp + off.temp > 0) || !hp || since || !(hp.value > 0)) {
       rec.state = "on";
       rec.late = true;
       rec.resist = resist;
       return message.update({ [`flags.${ID}.champion`]: rec });
     }
-    const back = Math.min(resist, lost, off.hp + off.temp);
+    const back = Math.min(resist, off.hp + off.temp);
     const hpBack = Math.min(back, off.hp, Math.max(0, (hp.max ?? hp.value + back) - hp.value));
     const tempBack = Math.min(back - hpBack, off.temp);
     const upd = { "system.attributes.hp.value": hp.value + hpBack };
@@ -156,8 +168,8 @@ export async function handleChampion(message, slug) {
 /** A damage-taken card: the resistance put on for a blow not yet applied comes off once that ally's damage is applied. */
 export async function championAfterDamage(message) {
   if (message?.flags?.pf2e?.context?.type !== "damage-taken") return;
-  const uuid = message.flags.pf2e.appliedDamage?.uuid;
-  if (!uuid) return;
+  const uuid = hurtOf(message);
+  if (!uuid || notBlow(message)) return;
   const cards = game.messages.contents.slice(-40).filter(m => {
     const c = m.flags?.[ID]?.champion;
     return c?.pending && !c.undone && c.ally === uuid && Date.now() - c.pending.at < 120000;

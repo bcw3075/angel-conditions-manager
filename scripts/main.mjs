@@ -1,5 +1,5 @@
 /* Conditions Manager: settings, hooks and the API. All automatic work runs on the active GM's page only. */
-import { isActiveGM, later, askHooks, askUndo, askActiveGM } from "./shared.mjs";
+import { isActiveGM, later, askHooks, askUndo, askActiveGM, lostToFlat } from "./shared.mjs";
 import { guardSettings, guardHooks } from "./guard.mjs";
 import { clockHooks } from "./clock.mjs";
 import { outsideHooks, outsideCheck, snapshotSources } from "./outside.mjs";
@@ -30,9 +30,9 @@ import { maneuverHooks, maneuverCardKind, handleManeuver, renderManeuver, grip, 
 import { dcHooks, renderDcs, dcsOf, setDC, rollReduce, handleReduce, recordOf } from "./dcs.mjs";
 import { renderSpellSaves, renderAreaSave } from "./spellsaves.mjs";
 import { spellDamageHooks, stampDamageTargets, renderSpellDamage, handleSpellDamage, spellDamageKind } from "./spelldamage.mjs";
-import { mirrorHooks, renderMirror, resolveMirror, mirrorOf, wrapMirrorDamage } from "./mirror.mjs";
-import { oneStrikeKind, handleOneStrike, renderOneStrike } from "./onestrike.mjs";
-import { hitBoonKind, handleHitBoon, renderHitBoon, hitBoonTurnEnd } from "./hitboons.mjs";
+import { mirrorCard, mirrorHooks, renderMirror, resolveMirror, mirrorOf, wrapMirrorDamage } from "./mirror.mjs";
+import { oneStrikeKind, handleOneStrike, renderOneStrike, undoOneStrike } from "./onestrike.mjs";
+import { hitBoonKind, handleHitBoon, renderHitBoon, hitBoonTurnEnd, gainCard } from "./hitboons.mjs";
 import { bardCardKind, onBardCard, bardGapHooks, renderBardGap } from "./bardgaps.mjs";
 import { reliefCardKind, handleRelief, reliefHooks, renderRelief, pick as reliefPick } from "./relief.mjs";
 import { championCardKind, handleChampion, renderChampion, championAfterDamage, championOn } from "./champion.mjs";
@@ -409,21 +409,43 @@ Hooks.on("createChatMessage", message => {
       } catch (e) {
         console.error(`${ID} | restoration`, e);
       }
+    /* 0.14.4: a Strike is lost to its attacker's flat check, or to the one against its target (concealed, hidden) */
+    const lost = !!f?.lost || lostToFlat(message);
+    if (lost && isHit(message)) await message.update({ [`flags.${ID}.strikeLost`]: true });
     if (strike)
       try {
-        await handleOneStrike(message, strike, { lost: !!f?.lost || !!message.flags?.[ID]?.flat?.lost });
+        await handleOneStrike(message, strike, { lost });
       } catch (e) {
         console.error(`${ID} | one strike`, e);
       }
     if (boon)
       try {
-        await handleHitBoon(message, boon, { lost: !!f?.lost || !!message.flags?.[ID]?.flat?.lost });
+        await handleHitBoon(message, boon, { lost });
       } catch (e) {
         console.error(`${ID} | hit boon`, e);
       }
     if (move && !f?.lost && !message.flags?.[ID]?.flat?.lost)
       await handleManeuver(message, move, { at, blocked: message.flags?.[ID]?.flat?.blocked ?? f?.blocked ?? [] });
   });
+});
+Hooks.on("createChatMessage", message => gainCard(message)); /* 0.14.4: after the job above is queued, so its flat checks are known */
+/* 0.14.4: a hit a flat check had lost, and the GM Voided that check: it hits after all, so what the "miss" did is put right */
+const isHit = message => {
+  const ctx = message.flags?.pf2e?.context;
+  return /^(spell-)?attack-roll$/.test(ctx?.type ?? "") && ["success", "criticalSuccess"].includes(ctx.outcome);
+};
+Hooks.on("updateChatMessage", (message, changes) => {
+  if (!isActiveGM() || !changes?.flags?.[ID]?.flat || !message.flags?.[ID]?.strikeLost || lostToFlat(message)) return;
+  later(async () => {
+    if (!message.flags?.[ID]?.strikeLost || lostToFlat(message)) return;
+    await message.update({ [`flags.${ID}.strikeLost`]: false });
+    if (game.settings.get(ID, "afterEffects")) {
+      await undoOneStrike(message);
+      if (message.actor?.flags?.[ID]?.hitBoon?.strike === message.id) await handleHitBoon(message, "attack", { again: true });
+    }
+    mirrorCard(message); /* queued behind this */
+    gainCard(message);
+  }, "a Voided flat check").catch(e => console.error(`${ID} | a Voided flat check`, e));
 });
 Hooks.on("renderChatMessageHTML", (message, html) => {
   renderLine(message, html);

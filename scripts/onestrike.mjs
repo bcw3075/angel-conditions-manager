@@ -3,16 +3,16 @@
    the miss into a hit puts it back for the damage. */
 import { ID, restoreCopies } from "./effect.mjs";
 import { askUndo, button, undoFor, undoOnce } from "./shared.mjs";
-import { ONE_STRIKE, strikeStep, weaponOf, oneStrikeAction, oneStrikeWords } from "./onestrikelogic.mjs";
+import { ONE_STRIKE, ONE_STRIKE_EFFECTS, oneStrikeFits, strikeStep, weaponOf, oneStrikeAction, oneStrikeWords } from "./onestrikelogic.mjs";
 import { REROLL_WITHIN } from "./commonlogic.mjs";
 
-/** The one-Strike effects on a creature for this weapon (the ChoiceSet's answer is the weapon's id). */
-const oneStrikeOn = (actor, weapon) =>
+/** The one-Strike effects on a creature that this Strike ends (the ChoiceSet's answer is the weapon's id). missed: 0.14.4, one whose
+    text waits for a hit stays. */
+const oneStrikeOn = (actor, weapon, options, missed) =>
   (actor?.itemTypes?.effect ?? []).filter(e => {
-    const flag = ONE_STRIKE[e.slug];
-    if (!flag) return false;
-    const sel = e.flags?.system?.rulesSelections?.[flag];
-    return !sel || sel === weapon;
+    const def = ONE_STRIKE_EFFECTS[e.slug];
+    if (!def || (missed && def.hitOnly)) return false;
+    return oneStrikeFits(e.slug, { options, weapon, chosen: def.flag ? e.flags?.system?.rulesSelections?.[def.flag] : null });
   });
 
 /** Is this card a Strike step this module may act on? Only a cheap look here (the hook): a Strike card, not someone else's (cm-1), by a
@@ -47,7 +47,7 @@ export async function handleOneStrike(message, step, { lost = false } = {}) {
   const act = oneStrikeAction(step, { reroll, last: last ? { removed: !!last.removed?.length } : null });
   let removed = [];
   if (act === "end") {
-    const on = oneStrikeOn(actor, weapon);
+    const on = oneStrikeOn(actor, weapon, ctx.options ?? [], step === "miss");
     if (on.length) {
       removed = on.map(e => e.toObject());
       await actor.deleteEmbeddedDocuments(

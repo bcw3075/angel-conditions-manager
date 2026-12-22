@@ -27,6 +27,13 @@ export const docSync = uuid => {
   }
 };
 
+/** Did a flat check lose this card's attack? The attacker's own check (`lost`), or the one against its target (`blocked`: concealed,
+    hidden, 0.14.4). A Strike lost to one is a miss, and strikes no mirror image. */
+export const lostToFlat = message => {
+  const flat = message?.flags?.[ID]?.flat;
+  return !!flat && (!!flat.lost || (flat.blocked ?? []).includes(message.flags?.pf2e?.context?.target?.token));
+};
+
 /** PF2e's DamageRoll class (code review CM-6): warned once, in the console and to the GM, when PF2e no longer registers it. */
 let rollWarned = false;
 export function damageRollClass() {

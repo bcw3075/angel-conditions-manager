@@ -1,9 +1,33 @@
 /* One-Strike buffs (0.12.1), pure logic: no Foundry globals, so the unit tests run it in plain Node. */
 
-/** Spell effects that end once their Strike is done, by the effect's slug, with the ChoiceSet flag that names the weapon. PF2e ends its
-    other one-roll buffs itself (a rule's removeAfterRoll); Weapon Surge has none ("ends once you complete this Strike"), swept over every
-    PF2e spell effect on 2026-12-05. */
-export const ONE_STRIKE = { "spell-effect-weapon-surge": "spellEffectWeaponSurge" };
+/** Effects that end once their Strike is done, by the effect's slug (0.14.4: every PF2e effect of the kind, not Weapon Surge alone). PF2e
+    ends its other one-roll buffs itself (a rule's removeAfterRoll); these have none. flag: the ChoiceSet's flag that names the weapon;
+    any / all: roll options a Strike must have (one of them / every one) to be the Strike meant; hitOnly: a miss doesn't end it (the
+    text says the next successful attack, or "after you hit"); pack: where PF2e keeps it. */
+const SPELL = "pf2e.spell-effects",
+  FEAT = "pf2e.feat-effects",
+  GEAR = "pf2e.equipment-effects";
+export const ONE_STRIKE_EFFECTS = {
+  "spell-effect-weapon-surge": { pack: SPELL, flag: "spellEffectWeaponSurge" },
+  "spell-effect-precious-gleam": { pack: SPELL, flag: "weapon", hitOnly: true },
+  "spell-effect-thrall-charge": { pack: SPELL },
+  "effect-envenom-fangs": { pack: FEAT, any: ["item:slug:fangs", "item:base:fangs"], hitOnly: true },
+  "effect-tail-toxin": { pack: FEAT, flag: "effectTailToxin" },
+  "effect-fulminating-shot": { pack: FEAT, any: ["item:group:firearm", "item:group:crossbow"] },
+  "effect-light-harvest": { pack: GEAR, all: ["item:slug:void-sickle", "item:melee"] },
+  "effect-lightning-rod": { pack: GEAR, all: ["item:slug:fulmination-fang", "item:melee"] },
+  "effect-magnetic-bola-damage": { pack: GEAR, flag: "weapon" },
+};
+/** The same by slug alone: the weapon's flag, or true for one that names no weapon. */
+export const ONE_STRIKE = Object.fromEntries(Object.entries(ONE_STRIKE_EFFECTS).map(([k, d]) => [k, d.flag ?? true]));
+
+/** Is this Strike the one the effect waits for? options: the card's roll options; weapon: its weapon's id; chosen: the weapon the effect
+    names (none: any). */
+export function oneStrikeFits(slug, { options = [], weapon = null, chosen = null } = {}) {
+  const d = Object.hasOwn(ONE_STRIKE_EFFECTS, slug) ? ONE_STRIKE_EFFECTS[slug] : null;
+  if (!d || (chosen && chosen !== weapon)) return false;
+  return (!d.any || d.any.some(o => options.includes(o))) && (d.all ?? []).every(o => options.includes(o));
+}
 
 /** Which step of a Strike a card is, from its PF2e context: "hit" or "miss" (an attack roll), "damage" (a damage roll), or null. */
 export function strikeStep(ctx) {
@@ -34,7 +58,7 @@ export function oneStrikeWords(rows, { undone = false } = {}) {
   for (const r of rows ?? []) {
     const what =
       String(r.effect ?? "")
-        .replace(/^Spell Effect:\s*/i, "")
+        .replace(/^(Spell )?Effect:\s*/i, "")
         .replace(/\s*\(.*\)\s*$/, "")
         .trim() || "The effect";
     if (r.state === "ended") out.push(`${what} ends on ${r.name}: the Strike is done.`);
