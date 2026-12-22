@@ -19,7 +19,9 @@ import {
   tokenOf,
   undoFor,
   undoOnce,
+  isTurnOf,
   sameTroop,
+  turnId,
 } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { degreeOf } from "./afterlogic.mjs";
@@ -79,10 +81,10 @@ export function maneuverCardKind(message) {
 
 /** The turn a held-over effect ends on, for a creature's token, in the fight it is in now. */
 function endsFor(tokenDoc, when, { current = false } = {}) {
-  const combat = game.combats?.find(c => c.started && c.combatants.some(x => x.tokenId === tokenDoc?.id)) ?? null;
+  const combat = game.combats?.find(c => c.started && c.combatants.some(x => isTurnOf(x, tokenDoc))) ?? null;
   if (!combat) return null;
   return {
-    ...endsOn(tokenDoc.id, when, { now: nowAt !== undefined ? nowAt : (combat.combatant?.tokenId ?? null), current }),
+    ...endsOn(tokenDoc.id, when, { now: nowAt !== undefined ? nowAt : turnId(combat.combatant, tokenDoc), current }),
     combat: combat.id,
   };
 }
@@ -626,14 +628,16 @@ const endWhat = e => {
 
 /** At a turn's start or end: held-over effects that end on this creature's turn go; skipped ones count down. */
 export async function turnEdge(combatant, when) {
-  if (!isActiveGM() || !on() || !combatant?.tokenId) return [];
+  if (!isActiveGM() || !on() || !combatant?.token) return [];
   const combat = combatant.parent,
+    ids = new Set([combatant.token, ...(combatant.token.parent?.tokens ?? [])].filter(t => isTurnOf(combatant, t)).map(t => t.id)),
     rows = [];
   for (const { actor, tok } of creaturesAround()) {
     const gone = [],
       counted = [];
     for (const e of heldOver(actor)) {
-      const res = turnEdgeEnds(e.flags[ID].maneuver.ends, { tokenId: combatant.tokenId, when, combat: combat?.id });
+      const ends = e.flags[ID].maneuver.ends,
+        res = turnEdgeEnds(ends, { tokenId: ids.has(ends?.by) ? ends.by : null, when, combat: combat?.id });
       if (res === "end") gone.push(e);
       else if (res === "count") counted.push(e);
     }

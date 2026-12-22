@@ -414,6 +414,7 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
       [y, 2],
     ]);
     for (const a of [x, y]) a.token.flags = { pf2e: { troop: { id: "tr" } } };
+    Object.assign(c.turns[0], { tokenId: null, actorId: null }); /* as PF2e's Toggle Combat makes a troop's combatant */
     await y.increaseCondition("frightened", { value: 2 });
     await T.reduceFrightened(c.turns[0]);
     assert.equal(conds(y), "frightened 1");
@@ -734,6 +735,24 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     await card.update({ "flags.pf2e.appliedDamage.isReverted": true });
     await settled();
     assert.deepEqual([hp(g), conds(k)], [20, "grabbed"], String(blow));
+  });
+  await check("what lasts to a troop's turn ends then, whichever of its tokens it hangs on", async () => {
+    const [x, y, h] = [w.actor({ name: "Troop", type: "npc" }), w.actor({ name: "Troop", type: "npc" }), w.actor({ name: "Hero" })],
+      c = fight(x, h);
+    canvas.scene = put([
+      [x, 0],
+      [y, 2],
+      [h, 4],
+    ]);
+    for (const a of [x, y]) a.token.flags = { pf2e: { troop: { id: "tr2" } } };
+    Object.assign(turnOf(c, x), { tokenId: null, actorId: null });
+    await later(() => MV.grip(y.token, h.token, "grabbed", { card: null }));
+    assert.equal(conds(h), "grabbed");
+    await later(() => MV.turnEdge(turnOf(c, h), "end"));
+    assert.equal(conds(h), "grabbed");
+    await later(() => MV.turnEdge(turnOf(c, x), "end")); /* until the end of its next turn, or this one when it isn't its turn now */
+    await later(() => MV.turnEdge(turnOf(c, x), "end"));
+    assert.equal(conds(h), "");
   });
   await check("review: PF2e's Undo of an earlier blow brings no grip back", async () => {
     const g = w.actor({ name: "Ogre", type: "npc", hp: 20, max: 20 }),

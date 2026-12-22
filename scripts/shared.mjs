@@ -115,6 +115,11 @@ export const sameTroop = (a, b) => !!a && !!b && (a.id === b.id || (troopOf(a) !
 /** One token a creature: the first of each troop's. */
 export const oncePerTroop = tokens => tokens.filter((t, i) => troopOf(t) == null || tokens.findIndex(x => sameTroop(x, t)) === i);
 
+/** Is this token's turn that combatant's? A troop's combatant names no token (PF2e gives it the troop's id only), and any of its tokens counts. */
+export const isTurnOf = (combatant, token) => !!token && (combatant?.tokenId === token.id || sameTroop(combatant?.token, token));
+/** Whose turn it is, as the id a held-over effect keeps for this token: the token's own when it is its turn, else the combatant's. */
+export const turnId = (combatant, token) => (isTurnOf(combatant, token) ? token.id : (combatant?.token?.id ?? combatant?.tokenId ?? null));
+
 /* ---------- the one job queue ---------- */
 
 /* one job at a time, in the order they come. Code review CM-3 (0.13.4): the caller gets the job's own result, so a button around a

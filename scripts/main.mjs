@@ -1,5 +1,5 @@
 /* Conditions Manager: settings, hooks and the API. All automatic work runs on the active GM's page only. */
-import { isActiveGM, later, askHooks, askUndo, askActiveGM, lostToFlat } from "./shared.mjs";
+import { isActiveGM, isTurnOf, later, turnId, askHooks, askUndo, askActiveGM, lostToFlat } from "./shared.mjs";
 import { guardSettings, guardHooks } from "./guard.mjs";
 import { clockHooks } from "./clock.mjs";
 import { outsideHooks, outsideCheck, snapshotSources } from "./outside.mjs";
@@ -8,7 +8,17 @@ import { isCastCard, stampTargets, handleCast, renderLine, ownedElsewhere } from
 import { flatCardKind, handleFlat, voidFlat, renderFlat, flatToTarget } from "./flat.mjs";
 import { afterCardKind, wantsTargets, handleAfter, renderAfter } from "./after.mjs";
 import { timerHooks, openTimers, openTool, putTimed, timersOf, timerList, switchOffToolbelt, putBackToolbelt } from "./timers.mjs";
-import { afflictHooks, exposeTargets, renderAfflict, afflict, afflictionsOf, afflictionOf, rollStageSave, handleStageSave, sweep } from "./afflict.mjs";
+import {
+  afflictHooks,
+  exposeTargets,
+  renderAfflict,
+  afflict,
+  afflictionsOf,
+  afflictionOf,
+  rollStageSave,
+  handleStageSave,
+  sweep,
+} from "./afflict.mjs";
 import { saveFacts } from "./dclogic.mjs";
 import { turnHooks, reduceStunned, reduceFrightened, handleTurnCard, stunReductionOf } from "./turns.mjs";
 import { syncWorkbench } from "./takeover.mjs";
@@ -391,7 +401,7 @@ Hooks.on("createChatMessage", message => {
     later(() => championAfterDamage(message), "champion after damage");
   if (!flats && !buffs && !after && !move && !strike && !relief && !boon) return;
   const at = move
-    ? (game.combats?.find(c => c.started && c.combatants.some(x => x.tokenId === message.speaker?.token))?.combatant?.tokenId ?? null)
+    ? turnId(game.combats?.find(c => c.started && c.combatants.some(x => isTurnOf(x, message.token)))?.combatant, message.token)
     : null; /* the turn as the card posted (0.10.0 review 9) */
   /* the flat checks first: a lost spell or action, or a target whose check failed, gets no buff and leaves nothing behind */
   later(async () => {
@@ -668,7 +678,11 @@ Hooks.once("ready", () => {
     fireAbility: async (actor, itemId, dealt = {}) => {
       const a = actor?.actor ?? actor,
         it = a?.items?.get(itemId),
-        all = it ? abilitiesOf(a).filter(x => x.item.id === itemId).map(x => x.reading) : [],
+        all = it
+          ? abilitiesOf(a)
+              .filter(x => x.item.id === itemId)
+              .map(x => x.reading)
+          : [],
         r = all.find(x => setsOff(x.trigger, dealt) === true) ?? all[0];
       if (!r || !isActiveGM()) return null;
       return later(() => fireAbility(a, it, r, { dealt }));

@@ -19,7 +19,7 @@ import {
   tokenOf,
   undoFor,
   undoOnce,
-  sameTroop,
+  isTurnOf,
 } from "./shared.mjs";
 import { takingOver, workbenchDoes } from "./takeover.mjs";
 import { REROLL_WITHIN } from "./commonlogic.mjs";
@@ -110,7 +110,7 @@ const slugs = (actor, type) =>
 function combatantOf(actor, token = tokenOf(actor)) {
   for (const c of game.combats ?? []) {
     if (!c.started) continue;
-    const x = c.combatants.find(b => (token && (b.tokenId === token.id || sameTroop(b.token, token))) || (!token && b.actor === actor));
+    const x = c.combatants.find(b => (token && isTurnOf(b, token)) || (!token && b.actor === actor));
     if (x) return x;
   }
   return null;
@@ -291,7 +291,7 @@ function moverFor(combatant, originUuid) {
     origin = null;
   } /* review 16 */
   const oa = origin?.actor ?? origin;
-  const by = oa ? combat.combatants.find(c => c.actor === oa || (oa.token && c.tokenId === oa.token.id)) : null;
+  const by = oa ? combat.combatants.find(c => c.actor === oa || isTurnOf(c, oa.token)) : null;
   if (by && by.id !== combatant.id) return by;
   if (by && by.id === combatant.id) return null; /* its own effect (its persistent damage, its own critical failure) */
   return combat.combatant && combat.combatant.id !== combatant.id ? combat.combatant : null;

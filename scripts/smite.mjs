@@ -2,7 +2,7 @@
    keeps it going while the marked enemy stays hostile (see smitelogic.mjs), ends an earlier Smite when it is used again, and ends an
    extended one when the enemy leaves the fight or the encounter ends. Active GM's page, in an encounter. */
 import { ID, restoreCopies, nameHidden as nameRuleHides } from "./effect.mjs";
-import { askUndo, button, docSync, esc, isActiveGM, later, undoFor, undoOnce } from "./shared.mjs";
+import { askUndo, button, docSync, esc, isActiveGM, isTurnOf, later, undoFor, undoOnce } from "./shared.mjs";
 import { hostileAct } from "./maneuvers.mjs";
 import { endedRound } from "./spellendlogic.mjs";
 import {
@@ -44,7 +44,7 @@ function smites(combat) {
         championTok: c.token,
         enemyTok: tok,
         enemy: tok?.actor ?? null,
-        enemyCombatant: tok ? (combat.combatants.find(x => x.tokenId === tok.id) ?? null) : null,
+        enemyCombatant: tok ? (combat.combatants.find(x => isTurnOf(x, tok)) ?? null) : null,
       });
     }
   return out;
