@@ -6,6 +6,24 @@ export const WORKBENCH = "xdy-pf2e-workbench";
 /** Feats that lower frightened by 2 at the end of a turn (as PF2e Workbench reads them): Dwarven Doughtiness, Calm and Centered. */
 export const DOUBLE_FRIGHT = ["dwarven-doughtiness", "calm-and-centered"];
 
+/** An item's slug, or its name as one (0.14.4): a creature's own copy of a feat often has none (Dwarf Warrior's Dwarven Doughtiness). */
+export const slugOfItem = i =>
+  i?.slug ||
+  String(i?.name ?? "")
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "") ||
+  null;
+
+/** What in a blow switches a regeneration off (0.14.4; its "Deactivated by": types, materials, holy and the like), or null. dealt: what
+    the blow dealt (triggers' stamp, else the card's own roll options); by: the regeneration's list. Null too when the types aren't known. */
+export function regenStop(dealt, by = []) {
+  if (!dealt?.types?.length) return null;
+  const got = new Set([...dealt.types, ...(dealt.materials ?? []), ...(dealt.traits ?? [])]);
+  return by.find(x => got.has(x)) ?? null;
+}
+
 /** PF2e Workbench's settings each part of this module takes over (cm-6). world: world settings, set off by the active GM; client:
     per-browser settings, set off on every page. A part's settings are taken while `replaceWorkbench` and that part are both on. */
 export const WORKBENCH_PARTS = {

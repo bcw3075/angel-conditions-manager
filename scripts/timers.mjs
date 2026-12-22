@@ -2,7 +2,7 @@
    scene's creatures, and the tool that puts a condition on for a time (replacing PF2e Toolbelt's Condition Manager, which is
    switched off for every user). */
 import { ID, nameHidden } from "./effect.mjs";
-import { esc, isActiveGM } from "./shared.mjs";
+import { actorsAround, esc, isActiveGM, later } from "./shared.mjs";
 import { afflictionOf, afflictOn } from "./afflict.mjs";
 import { parseAffliction, isAfflictionItem } from "./afflictlogic.mjs";
 import { holdFromTool, holdLines, holdsSettingOn } from "./sources.mjs";
@@ -82,6 +82,11 @@ export async function putTimed(
     rules,
   });
   if (!data) return null;
+  /* 0.14.4: the fight "until the encounter ends" means: its bearer's, its origin's, else the one going on */
+  if (data.system.duration.unit === "encounter") {
+    const fight = [actor.combatant?.parent, (origin?.actor ?? origin)?.combatant?.parent, game.combat].find(c => c?.started);
+    if (fight) data.flags[ID].timed.combat = fight.id;
+  }
   /* 0.14.3: PF2e starts the clock at the initiative of whoever's turn it is now, so "until the end of its next turn" on another creature
      ran up to a round too long: it starts at the initiative of the creature whose turn ends it, and a turn still to come this round counts */
   const d = data.system.duration,
@@ -92,6 +97,27 @@ export async function putTimed(
   if (eff && from && (from.initiative !== eff.system?.start?.initiative || from.value !== eff.system?.start?.value))
     await eff.update({ "system.start": from });
   return eff ?? null;
+}
+
+/** A fight is over (0.14.4, active GM): PF2e ends "until the encounter ends" only on the fight's own combatants, so this module's effects
+    from that fight on anyone else (a creature never added to the tracker, or taken off it) end here. PF2e's setting that keeps expired
+    effects keeps these too. Answers how many ended. */
+export async function encounterOver(combat) {
+  if (!isActiveGM() || !combat?.id || game.pf2e?.settings?.automation?.removeEffects === false) return 0;
+  const own = new Set([...(combat.combatants ?? [])].map(c => c.actor?.uuid));
+  let n = 0;
+  for (const { actor } of actorsAround()) {
+    if (own.has(actor.uuid)) continue;
+    const ids = (actor.itemTypes?.effect ?? [])
+      .filter(e => e.system?.duration?.unit === "encounter" && e.flags?.[ID]?.timed?.combat === combat.id)
+      .map(e => e.id);
+    if (!ids.length) continue;
+    await actor
+      .deleteEmbeddedDocuments("Item", ids)
+      .then(() => (n += ids.length))
+      .catch(e => console.warn(`${ID} | timers`, e));
+  }
+  return n;
 }
 
 let toolCount = 0;
@@ -482,6 +508,9 @@ export function timerHooks() {
     Hooks.on(h, () => {
       refresh();
     });
+  Hooks.on("deleteCombat", combat => {
+    if (isActiveGM()) later(() => encounterOver(combat));
+  });
   Hooks.on("getSceneControlButtons", controls => {
     if (!game.user.isGM) return;
     const tokens = controls.tokens ?? controls.token;

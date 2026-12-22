@@ -576,7 +576,8 @@ export function auraAtTurnEnd(actor) {
     if (!rules.lower.length && !rules.floor.length) continue;
     const d = feetBetween(here, spaceOf(t, grid), sq);
     for (const f of rules.floor)
-      if (enemyOf(a, actor) && d <= f.feet) {
+      /* 0.14.4: "a creature in the aura" is anyone in it, "living creatures" every living one */
+      if ((f.who === "creatures" || (f.who === "living" ? actor.modeOfBeing === "living" : enemyOf(a, actor))) && d <= f.feet) {
         out.floor = Math.max(out.floor, f.min);
         out.names.push(f.name);
       }

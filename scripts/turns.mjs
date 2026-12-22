@@ -4,7 +4,7 @@
    turn, not to a card, so cm-1's card rule doesn't apply). All of it runs on the active GM's page only, where PF2e fires its turn
    events. */
 import { ID, nameHidden } from "./effect.mjs";
-import { askUndo, button, docSync, esc, isActiveGM, later, undoFor, undoOnce } from "./shared.mjs";
+import { askUndo, button, docSync, esc, gmIds, isActiveGM, later, undoFor, undoOnce } from "./shared.mjs";
 import {
   WORKBENCH,
   DOUBLE_FRIGHT,
@@ -14,25 +14,31 @@ import {
   stunWords,
   isPersistentDamage,
   isPersistentHealing,
+  slugOfItem,
+  regenStop,
 } from "./turnlogic.mjs";
+import { atZeroAbility, damageWords } from "./dyinglogic.mjs";
+import { dealtFromOptions } from "./triggerlogic.mjs";
 import { takingOver, workbenchDoes } from "./takeover.mjs";
 import { copiesOf, lowerCondition, restoreLowered, turnEndTime } from "./sources.mjs";
 import { auraAtTurnEnd } from "./lowering.mjs";
 
 /** The creature and the minions that act on its turn (they have no combatant of their own: PF2e makes none for the minion trait): a
-    character's familiar, and minion-trait creatures on its scene owned by the same players. */
-function actorsOfTurn(combatant) {
+    character's familiar, and minion-trait creatures and eidolons (0.14.4) on its scene owned by the same players. One that has a
+    combatant of its own in this fight has its own turn. */
+export function actorsOfTurn(combatant) {
   const actor = combatant?.actor;
   if (!actor) return [];
   const out = [actor];
   if (actor.isOfType?.("character")) {
+    const own = a => !!(combatant.parent ?? combatant.combat)?.combatants?.some?.(c => c.actor === a);
     if (actor.familiar) out.push(actor.familiar);
     /* review 12: a minion goes with its own master: PF2e's link when it has one (a familiar's master), otherwise the character a
        player who owns it has as their own */
     const scene = combatant.token?.parent ?? game.scenes.current;
     for (const t of scene?.tokens ?? []) {
       const a = t.actor;
-      if (!a || out.includes(a) || !a.traits?.has?.("minion")) continue;
+      if (!a || out.includes(a) || !(a.traits?.has?.("minion") || a.traits?.has?.("eidolon")) || own(a)) continue;
       const master = a.master ?? null;
       if (master ? master === actor : game.users.players.some(u => u.character === actor && a.testUserPermission?.(u, "OWNER")))
         out.push(a);
@@ -43,7 +49,7 @@ function actorsOfTurn(combatant) {
 
 /** The roll options' "has this feat" test, by slug. */
 /* code review CM-15 (0.13.6): a feat, or an action or ability (an NPC's own copy of the feat), never any other item with that slug */
-const hasFeat = (actor, slug) => [...(actor.itemTypes?.feat ?? []), ...(actor.itemTypes?.action ?? [])].some(f => f.slug === slug);
+const hasFeat = (actor, slug) => [...(actor.itemTypes?.feat ?? []), ...(actor.itemTypes?.action ?? [])].some(f => slugOfItem(f) === slug);
 
 /** Frightened down at the end of the turn. Answers [{ name, from, to }]. */
 export async function reduceFrightened(combatant, end = {}) {
@@ -141,10 +147,13 @@ export async function undoStun(message) {
     /* 0.14.3: exactly what the turn lowered (its timed effect with it); a card from before has no changes.
        increaseCondition adds its value to a stunned still there (traps, PF2e 8.7.0): left + lose is the value before; with none left
      it makes stunned at lose, which was the value before too */
-    if (s.changes) await restoreLowered(actor, s.changes);
+    let back = null;
+    if (s.changes) back = await restoreLowered(actor, s.changes);
     else await actor.increaseCondition("stunned", { value: s.lose });
     await actor.unsetFlag(ID, "stunReduction");
     if (game.modules.get(WORKBENCH)?.active && actor.flags?.[WORKBENCH]?.stunReduction) await actor.unsetFlag(WORKBENCH, "stunReduction");
+    /* 0.14.4: what really came back, for the card's words */
+    if (back != null && back < Math.max(1, s.changes.length)) return { [`flags.${ID}.stunCard.back`]: s.changes.length ? "moved" : "none" };
   });
 }
 undoFor("stunCard", undoStun);
@@ -160,7 +169,12 @@ export function renderStun(message, html) {
   if (s.undone) {
     const p = document.createElement("p");
     p.style.margin = "2px 0";
-    p.textContent = "Undone by the GM: the stunned value is back.";
+    p.textContent =
+      s.back === "moved"
+        ? "Undone by the GM: the lost actions are back. The stunned value has changed since, so it stays as it is now."
+        : s.back === "none"
+          ? "Undone by the GM: the lost actions are back."
+          : "Undone by the GM: the stunned value is back.";
     box.append(p);
   } else if (game.user.isGM) {
     box.append(
@@ -224,9 +238,105 @@ async function applyTurnCard(message, kind) {
     return { kind, recovery: !!item?.isOfType?.("condition") };
   }
   const amount = rolls.reduce((s, r) => s + (Number(r.total) || 0), 0);
+  /* 0.14.4: the dead don't heal, and a vampire at 0 HP only does once its coffin has given it back 1 */
+  if (isGone(actor)) return { kind, amount: 0, dead: true };
+  if (!(Number(actor.system?.attributes?.hp?.value) > 0) && atZeroAbility(abilitiesAtZero(actor))?.noHealing)
+    return { kind, amount: 0, rests: true };
+  if (isRegenCard(message)) {
+    const off = await regenAtTurn(actor, amount);
+    if (off) {
+      const name = token?.name ?? actor.name;
+      await ChatMessage.implementation.create({
+        speaker: ChatMessage.implementation.getSpeaker({ actor, token }),
+        whisper: gmIds(),
+        content: `<p>${esc(`${name}'s regeneration doesn't work this turn: it took ${off.replace(/-/g, " ")} damage since its last turn. Nothing was healed.`)}</p>`,
+        flags: { [ID]: { handled: true, regenOff: { actor: actor.uuid, by: off } } },
+      });
+      return { kind, amount: 0, off };
+    }
+  }
   if (amount > 0)
     await actor.applyDamage({ damage: -amount, token, skipIWR: true, rollOptions: new Set(actor.getSelfRollOptions?.() ?? []) });
   return { kind, amount };
+}
+
+/* ---------- regeneration switched off by damage (0.14.4, E1) ---------- */
+/* Player Core: damage of a listed type switches a regeneration off until the end of the creature's next turn. Each such blow is kept on
+   the creature (`regenHit`: { at (world time), cards: [{ id, by }], off (the turn it stays off) }); its turn's card then heals nothing. */
+
+/** A creature's items as atZeroAbility reads them. */
+export const abilitiesAtZero = actor =>
+  [...(actor?.itemTypes?.action ?? []), ...(actor?.itemTypes?.feat ?? [])].map(i => ({
+    name: i.name,
+    slug: slugOfItem(i),
+    actionType: i.system?.actionType?.value ?? null,
+    text: i.system?.description?.value ?? "",
+  }));
+/** Dead: PF2e's own word (0 HP, neither dying nor unconscious, or the dead mark), defeated, or dying at its limit. */
+function isGone(actor) {
+  if (actor.isDead || actor.statuses?.has?.("dead")) return true;
+  const max = Number(actor.system?.attributes?.dying?.max),
+    dying = Number(actor.getCondition?.("dying")?.value) || 0;
+  if (dying && dying >= (Number.isFinite(max) ? max : 4)) return true;
+  return (game.combats ?? []).some(c => c.started && c.combatants.some(x => x.actor === actor && (x.isDefeated || x.defeated)));
+}
+/** The regenerations a creature has now: [{ by: [...], value }]. */
+function regensOf(actor) {
+  const rules = actor?.rules ?? [...(actor?.items ?? [])].flatMap(i => i.system?.rules ?? []);
+  return rules
+    .filter(r => r?.key === "FastHealing" && r.type === "regeneration" && !r.ignored && (r.test?.() ?? true))
+    .map(r => ({ by: r.deactivatedBy ?? [], value: r.value }));
+}
+const isRegenCard = message => {
+  const key = "PF2E.Encounter.Broadcast.FastHealing.regeneration.ReceivedMessage",
+    l = game.i18n.localize(key);
+  return !!l && l !== key && String(message.flavor ?? "").includes(l);
+};
+/** What a damage-taken card's blow dealt, or null when nothing got through. */
+function dealtOn(message) {
+  const flat = foundry.utils.flattenObject(game.i18n.translations?.PF2E?.Actor?.ApplyDamage ?? {}),
+    ctx = message?.flags?.pf2e?.context ?? {};
+  if (ctx.type !== "damage-taken" || message.flags.pf2e.appliedDamage?.isHealing || (ctx.domains ?? []).includes("healing-received"))
+    return null;
+  if (damageWords(message.content, { none: [flat.TakesNoDamage, flat.ShieldAbsorbsAll, flat.StartsTakingDamage] }) === "none") return null;
+  return message.flags?.[ID]?.dealt ?? dealtFromOptions(ctx.options);
+}
+const turnKey = c => (c?.combatant ? `${c.id}:${c.round}:${c.combatant.id}` : null);
+/** The blows that have it switched off now: within a round, and not one PF2e's undo took back. */
+const hitsNow = actor => {
+  const h = actor.flags?.[ID]?.regenHit;
+  if (!h || (game.time?.worldTime ?? 0) - h.at > (CONFIG.time?.roundTime || 6)) return [];
+  return (h.cards ?? []).filter(c => !game.messages.get(c.id)?.flags?.pf2e?.appliedDamage?.isReverted);
+};
+/** Keep a blow that switches the creature's regeneration off (active GM, queued). */
+export async function noteRegenHit(message) {
+  const actor = message?.actor,
+    list = regensOf(actor).flatMap(r => r.by);
+  if (!list.length) return null;
+  const by = regenStop(dealtOn(message), list);
+  if (!by) return null;
+  const cards = [...hitsNow(actor).filter(c => c.id !== message.id), { id: message.id, by }].slice(-6);
+  await actor.update({ [`flags.${ID}.regenHit`]: { at: game.time?.worldTime ?? 0, cards, off: actor.flags?.[ID]?.regenHit?.off ?? null } });
+  return by;
+}
+/** At its turn's start: what switched off the regeneration that heals this much, or null. It stays off to the end of this turn. */
+async function regenAtTurn(actor, amount) {
+  const hits = hitsNow(actor),
+    all = regensOf(actor),
+    same = all.filter(r => Number(r.value) === amount),
+    these = same.length ? same : all;
+  const by = hits.find(h => these.length && these.every(r => r.by.includes(h.by)))?.by ?? null;
+  if (actor.flags?.[ID]?.regenHit)
+    await actor.update({ [`flags.${ID}.regenHit`]: { at: game.time?.worldTime ?? 0, cards: [], off: by ? turnKey(game.combat) : null } });
+  return by;
+}
+/** Does a regeneration keep this creature from dying now? message: the card of the blow that brings it down, which may switch it off. */
+export function regenWorks(actor, message = null) {
+  const off = actor?.flags?.[ID]?.regenHit?.off;
+  if (off && off === turnKey(game.combat)) return false;
+  const hits = hitsNow(actor ?? {}).map(h => h.by),
+    dealt = message ? dealtOn(message) : null;
+  return regensOf(actor).some(r => !regenStop(dealt, r.by) && !hits.some(b => r.by.includes(b)));
 }
 
 /** The actions stun took from a creature this turn (for the Encounter Runner): 0 unless this combat and round. */
@@ -249,6 +359,10 @@ export function turnHooks() {
   }); /* 0.13.3: the time read before the queue */
   Hooks.on("createChatMessage", message => {
     if (!isActiveGM()) return;
+    if (message.flags?.pf2e?.context?.type === "damage-taken") {
+      if (regensOf(message.actor).some(r => r.by.length)) later(() => noteRegenHit(message));
+      return;
+    }
     const kind = turnCardKind(message);
     if (!kind) return;
     later(() => handleTurnCard(message, kind));
