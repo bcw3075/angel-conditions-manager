@@ -16,6 +16,14 @@ export const gmIds = () => game.users.filter(u => u.isGM).map(u => u.id);
 /** A creature's token: its own (an unlinked token's actor), else its first active one. */
 export const tokenOf = actor => actor?.token ?? actor?.getActiveTokens?.(false, true)?.[0] ?? null;
 
+/** Whether a token (document) or an actor is still in the world: a window or a row may outlive its creature (0.14.6). */
+export function stillHere(t) {
+  if (!t) return false;
+  const token = t.documentName === "Token" ? t : t.isToken ? t.token : null;
+  if (token) return !!token.actor && !!token.parent?.tokens?.get(token.id);
+  return !!game.actors?.get(t.id);
+}
+
 /** A document by uuid without a throw (code review CM-14): `fromUuidSync` throws for some uuids (a compendium not loaded, a malformed
     one); this answers null instead. */
 export const docSync = uuid => {

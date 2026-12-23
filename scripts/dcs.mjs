@@ -2,7 +2,7 @@
    (a Fortitude save against it, success −1, critical success −2) and a condition whose source lets the creature try a new save at the
    end of its turns gets a Save button there; the GM can set a DC when none is known. All automatic work on the active GM's page. */
 import { handedOver, ID } from "./effect.mjs";
-import { button as cardButton, askUndo, docSync, esc, isActiveGM, later, tokenOf, undoFor, undoOnce } from "./shared.mjs";
+import { button as cardButton, askUndo, docSync, esc, isActiveGM, later, stillHere, tokenOf, undoFor, undoOnce } from "./shared.mjs";
 import { lowerCondition, restoreLowered } from "./sources.mjs";
 import { asRaw } from "./lowering.mjs";
 import { onSpellSave, spellSavesOn, otherSavesOn } from "./spellsaves.mjs";
@@ -623,6 +623,7 @@ async function askDC(item, beside = null) {
     )
     .join("");
   const data = await foundry.applications.api.DialogV2.input({
+    classes: ["acm-form"],
     window: { title: `DC for ${conditionName(item.slug)}: ${item.actor?.name ?? ""}` },
     position: { width: 400 },
     content:
@@ -633,10 +634,14 @@ async function askDC(item, beside = null) {
       (rec.escape
         ? `<div class="form-group"><label>Escape DC</label><div class="form-fields"><input type="number" name="escape" min="1" max="60" value="${rec.escape.dc ?? ""}"></div></div>`
         : ""),
-    ok: { label: "Set DC" },
+    ok: { label: "Set DC", class: "acm-main" },
     render: (_event, dialog) => settle(dialog, { beside }),
   }).catch(() => null);
-  if (data?.dc) await setDC(item, data.dc, data.stat, data.escape);
+  if (!data) return;
+  if (!data.dc) return ui.notifications?.warn("No DC was given, so nothing changed.");
+  /* 0.14.6: the condition may have gone while the window was open */
+  if (!stillHere(item.actor) || !item.actor.items.get(item.id)) return ui.notifications?.warn(`${item.name} is gone, so its DC wasn't set.`);
+  await setDC(item, data.dc, data.stat, data.escape);
 }
 
 /** Turn start (active GM): a creature with a sickened whose DC is known gets its Retch reminder. Turn end: a new save card for

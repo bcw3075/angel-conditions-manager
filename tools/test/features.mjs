@@ -507,6 +507,36 @@ export async function featureTests(root = new URL("../../", import.meta.url).hre
     assert.deepEqual([a.length, a[0].order, a[0].title, Object.keys(both.tokens.tools).length], [1, 3, "Timers", 0]);
     assert.deepEqual([b.length, b[0].order, b[0].title], [1, 90, "Timers"]);
   });
+  await check("a creature deleted while the timed-condition form is open, or one that fails, is said by name and the others get it", async () => {
+    const [here, gone] = [w.actor({ name: "Here" }), w.actor({ name: "Gone" })],
+      said = [],
+      was = [globalThis.foundry, ui.notifications.warn];
+    ui.notifications.warn = m => said.push(m);
+    globalThis.foundry = {
+      ...foundry,
+      applications: {
+        api: {
+          DialogV2: {
+            input: async () => {
+              w.forget(gone);
+              return { slug: "frightened", value: 1, dvalue: 1, unit: "rounds", expiry: "turn-start" };
+            },
+          },
+        },
+      },
+    };
+    const stuck = w.actor({ name: "Stuck" });
+    stuck.createEmbeddedDocuments = async () => {
+      throw new Error("refused");
+    };
+    const log = console.error;
+    console.error = () => {};
+    const made = await T.openTool({ tokens: [stuck.token, gone.token, here.token] });
+    console.error = log;
+    [globalThis.foundry, ui.notifications.warn] = was;
+    assert.deepEqual([made.length, here.itemTypes.effect.length, gone.itemTypes.effect.length], [1, 1, 0]);
+    assert.deepEqual(said, ["Nothing was put on Stuck: Foundry refused it (the reason is in the console).", "Gone is gone, so nothing was put on it."]);
+  });
   /* three creatures in order 0, 1, 2; the condition is put on in `now`'s turn and ends at the start (or the end) of `owner`'s next turn */
   await check("a round ends on the right creature's next turn, whoever's turn it was put on in", async () => {
     const wrong = [];

@@ -405,7 +405,10 @@ export function world({ time = 1000 } = {}) {
   globalThis.game = {
     user: gm,
     users,
-    actors: { [Symbol.iterator]: () => [...actors.values()].filter(a => a instanceof Actor)[Symbol.iterator]() },
+    actors: {
+      [Symbol.iterator]: () => [...actors.values()].filter(a => a instanceof Actor)[Symbol.iterator](),
+      get: id => actors.get(`Actor.${id}`) ?? null,
+    },
     scenes: Object.assign([], { get: () => null }),
     combats: Object.assign([], { get: () => null }),
     combat: null,
@@ -434,6 +437,11 @@ export function world({ time = 1000 } = {}) {
     know: doc => {
       actors.set(doc.uuid, doc);
       return doc;
+    },
+    /** An actor is deleted from the world. */
+    forget: a => {
+      actors.delete(a.uuid);
+      actors.delete(a.token.uuid);
     },
     messages,
     settings,

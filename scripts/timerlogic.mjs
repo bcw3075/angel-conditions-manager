@@ -178,3 +178,9 @@ export function rowWords(r) {
   if (r.hidden) s += ". Hidden from players";
   return s;
 }
+
+/** Which creatures the Timers window shows, in order: those with a timer or a hold; with "Show everyone" the others after them (0.14.6). */
+export function listed(all, everyone) {
+  const busy = all.filter(c => c.timers.length || c.holds?.length);
+  return everyone ? [...busy, ...all.filter(c => !busy.includes(c))] : busy;
+}

@@ -1,13 +1,18 @@
-/* How this module's cards and windows look and where they open (0.14.5). Foundry's own look only: its sizes, its variables, in whichever
-   theme the person picked. */
+/* How this module's cards and windows look and where they open (0.14.5, 0.14.6). Foundry's own look only: its sizes, its variables, in
+   whichever theme the person picked. */
 import { ID } from "./effect.mjs";
-import { freeSpot, besideSpot } from "./uilogic.mjs";
+import { freeSpot, besideSpot, covers } from "./uilogic.mjs";
 
 /** The module's part of a chat card: a hairline above it, the text at the card's own size. */
 export const CARD_LINE = "margin-top:4px;padding:4px 0 0;border-top:1px solid var(--chat-message-border-color);";
 
 /* No styles/*.css: browsers keep a module's stylesheet across releases (foundry-traps, section 4) */
 const CSS = `
+.acm-main { flex: 0 1 auto; width: auto; text-transform: none; }
+.acm-main:not(:disabled) { --button-background-color: var(--color-warm-1); --button-border-color: var(--color-cool-5); --button-text-color: var(--color-cool-5); --button-hover-background-color: var(--color-warm-2); --button-hover-border-color: var(--color-warm-3); --button-hover-text-color: var(--color-light-1); }
+.acm-form .form-footer, .acm-timers .form-footer { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.acm-form .form-footer > button { flex: 0 1 auto; width: auto; }
+.acm-form :is(input, select):disabled { opacity: 0.5; }
 .acm-buttons { display: flex; flex-wrap: wrap; }
 .acm-form .window-content { overflow: hidden; }
 .acm-form .dialog-form { display: flex; flex-direction: column; min-height: 0; }
@@ -15,8 +20,7 @@ const CSS = `
 .acm-form .form-footer { flex: 0 0 auto; }
 .acm-form .hint[hidden] { display: none; }
 .acm-form .acm-short { flex: 0 0 5rem; }
-.acm-form details { border-top: 1px solid var(--color-fieldset-border); padding-top: 8px; }
-.acm-form summary { cursor: pointer; font-weight: bold; }
+.acm-form summary { cursor: pointer; font-weight: bold; padding-bottom: 2px; border-bottom: 1px solid var(--color-fieldset-border); }
 .acm-form details[open] > summary { margin-bottom: 8px; }
 .acm-form .dialog-content > p { margin: 0; }
 .acm-form .dialog-content, .acm-form details[open] { gap: 8px; }
@@ -38,9 +42,13 @@ const CSS = `
 .acm-timers .acm-none { padding: 8px 4px; }
 .acm-timers .acm-none p { margin: 0; }
 .acm-timers .acm-foot { flex: 0 0 auto; border-top: 1px solid var(--color-fieldset-border); padding-top: 8px; }
-.acm-timers .acm-foot .form-footer > button { flex: 1 1 auto; }
-.acm-timers .acm-foot .form-footer > label { flex: 0 0 auto; font-size: inherit; gap: 4px; cursor: pointer; }
-.acm-timers .acm-status { display: flex; justify-content: space-between; gap: 12px; margin: 4px 0 0; }
+.acm-timers .acm-foot .acm-main { overflow: hidden; }
+.acm-timers .acm-foot .acm-main > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acm-timers .acm-foot .acm-for { flex: 1 1 auto; margin: 0; }
+.acm-timers .acm-foot .acm-for[hidden] { display: none; }
+.acm-timers .acm-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; }
+.acm-timers .acm-status > label { flex: 0 0 auto; display: flex; align-items: center; font-size: inherit; gap: 4px; cursor: pointer; }
+.acm-timers .acm-status > .hint { margin: 0; }
 `;
 
 /** Put the windows' styles on the page (once). */
@@ -81,7 +89,8 @@ function corners(app) {
 }
 
 /** Give a window its place as it opens: beside the card its button is on (`beside`: { card, button } rectangles), else where this person left
-    it (`key`), else at `first` (a place, or { card, button, right } as in `beside`), else in the middle as Foundry does; never exactly over another window. With a key, a move or a new size is kept from then on. */
+    it (`key`), else at `first` (a place, or { card, button, right, level } as in `beside`; with `clear` it also wins over a kept place that would
+    cover its card), else in the middle as Foundry does; never exactly over another window. With a key, a move or a new size is kept from then on. */
 export function settle(app, { key = null, beside = null, first = null } = {}) {
   app.setPosition(); /* on its first drawing it has neither its width nor a place yet */
   /* its own size, not its rectangle: that is still small while the window grows open */
@@ -90,10 +99,15 @@ export function settle(app, { key = null, beside = null, first = null } = {}) {
     view = { width: root.clientWidth, height: root.clientHeight };
   const kept = key ? placeOf(key) : null,
     size = { width: kept?.width ?? box.width, height: Number.isFinite(kept?.height) ? kept.height : box.height };
-  const by = beside ?? (!kept && first?.card ? first : null),
-    spot = by ? besideSpot(by.card, by.button, { size, view, right: by.right }) : (kept ?? first ?? app.position);
+  const others = corners(app),
+    on = (at, avoid = null) => freeSpot(at, others, { size, view, avoid }),
+    left = kept ? on(kept) : null; /* where it was left, as far as this screen and the other windows allow */
+  const by = beside ?? (first?.card && (!left || (first.clear && covers(left, size, first.card))) ? first : null);
+  const spot = by
+    ? on(besideSpot(by.card, by.button, { size, view, right: by.right, level: by.level }), by.clear ? by.card : null)
+    : (left ?? on(first ?? app.position));
   app.setPosition({
-    ...freeSpot(spot, corners(app), { size, view }),
+    ...spot,
     ...(kept?.width ? { width: kept.width } : {}),
     ...(kept?.height ? { height: kept.height } : {}),
   });
@@ -111,7 +125,22 @@ export function besideTools() {
 function keepPlace(app, key) {
   const el = app.element,
     page = el.ownerDocument,
-    now = () => ({ ...app.position });
+    now = () => ({ ...app.position }),
+    save = place => game.settings.set(ID, "windowPlaces", { ...game.settings.get(ID, "windowPlaces"), [key]: place });
+  /* a window that fits what is in it can go back to that once it has been sized by hand (0.14.6) */
+  const corner = app.options.window.resizable && app.options.position.height === "auto" ? el.querySelector(".window-resize-handle") : null;
+  if (corner) {
+    corner.dataset.tooltip = "Drag to size it, double-click to fit the list again";
+    corner.addEventListener("dblclick", () =>
+      /* after the second press's own pointerup, below */
+      setTimeout(() => {
+        if (!app.rendered || app.minimized) return;
+        app.setPosition({ height: "auto" });
+        const { height: _sized, ...place } = placeOf(key) ?? {};
+        if (_sized !== undefined && el.ownerDocument === document) save(place);
+      })
+    );
+  }
   el.addEventListener(
     "pointerdown",
     ev => {
@@ -123,13 +152,13 @@ function keepPlace(app, key) {
         up =>
           setTimeout(() => {
             /* Foundry fixes the height as soon as the corner is pressed, a pixel or two off: only a drag up or down changes it */
-            if (was.height === "auto" && Math.abs(up.clientY - from) < 4) app.setPosition({ height: "auto" });
+            if (was.height === "auto" && !app.minimized && Math.abs(up.clientY - from) < 4) app.setPosition({ height: "auto" });
             const is = now(),
               moved = ["left", "top", "width", "height"].filter(k => is[k] !== was[k]);
             if (!moved.length || !app.rendered || app.minimized || el.ownerDocument !== document) return;
             const place = { ...placeOf(key), left: is.left, top: is.top };
             if (app.options.window.resizable) for (const k of ["width", "height"]) if (moved.includes(k)) place[k] = is[k];
-            game.settings.set(ID, "windowPlaces", { ...game.settings.get(ID, "windowPlaces"), [key]: place });
+            save(place);
           }),
         { once: true, capture: true }
       );

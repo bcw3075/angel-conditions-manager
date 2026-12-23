@@ -14,7 +14,7 @@ import {
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { OUTSIDE, outsideWords } from "../../scripts/outsidelogic.mjs";
-import { freeSpot, besideSpot } from "../../scripts/uilogic.mjs";
+import { freeSpot, besideSpot, covers } from "../../scripts/uilogic.mjs";
 import * as SD from "../../scripts/spelldamagelogic.mjs";
 import * as COMMON from "../../scripts/commonlogic.mjs";
 import { degreeTexts, durationOf, spellDuration, readResult, readResults, spellSaveWords } from "../../scripts/spellsavelogic.mjs";
@@ -81,6 +81,7 @@ import {
   conditionName,
 } from "../../scripts/dclogic.mjs";
 import {
+  listed,
   UNITS,
   NOT_TIMED,
   counted,
@@ -3301,6 +3302,31 @@ t("0.14.5: where a window opens: not over another, beside its card, always on th
   /* a token: its right side first, its left where there is no room there */
   assert.equal(besideSpot({ left: 400, right: 500 }, button, { size, view, right: true }).left, 512);
   assert.equal(besideSpot({ left: 700, right: 800 }, button, { size, view, right: true }).left, 268);
+});
+
+t("0.14.6: a kept place that would cover the token gives way; a creature with something running is listed first", () => {
+  const size = { width: 440, height: 400 },
+    token = { left: 500, right: 600, top: 300, bottom: 400 };
+  assert.equal(covers({ left: 300, top: 200 }, size, token), true);
+  assert.equal(covers({ left: 610, top: 200 }, size, token), false);
+  assert.equal(covers({ left: 300, top: 410 }, size, token), false);
+  assert.equal(covers({ left: 60, top: 200 }, size, token), false); /* edge to edge */
+  /* the bug check's three: a second form steps away from the token, never over it; a place kept on a bigger screen is judged where it lands */
+  const view = { width: 1366, height: 760 },
+    late = { left: 1100, right: 1200, top: 300, bottom: 400 },
+    first = besideSpot(late, { top: 350 }, { size, view, right: true });
+  assert.equal(first.left, 648);
+  const second = freeSpot(first, [first], { size, view, avoid: late });
+  assert.equal(second.left, 612);
+  assert.equal(covers(second, size, late), false);
+  assert.equal(covers(freeSpot({ left: 1900, top: 200 }, [], { size, view }), size, late), true);
+  assert.deepEqual(freeSpot({ left: 0, top: 0 }, [], { size, view: { width: 440, height: 400 }, avoid: late }), { left: 0, top: 0 });
+  assert.equal(freeSpot({ left: 0, top: 0 }, [], { size, view: { width: 460, height: 420 }, avoid: { left: 0, right: 460, top: 0, bottom: 420 } }).left, 0); /* no room at all: it still opens */
+  assert.deepEqual(besideSpot({ left: 900, right: 1320, top: 70 }, {}, { size, view, right: true, level: true }), { left: 448, top: 70 });
+  const c = (name, timers = [], holds) => ({ name, timers, holds });
+  const all = [c("idle 1"), c("timer", [1]), c("idle 2"), c("hold", [], ["x"])];
+  assert.deepEqual(listed(all, false).map(x => x.name), ["timer", "hold"]);
+  assert.deepEqual(listed(all, true).map(x => x.name), ["timer", "hold", "idle 1", "idle 2"]);
 });
 
 n += await (

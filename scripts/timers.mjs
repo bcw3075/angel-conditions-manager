@@ -2,12 +2,12 @@
    scene's creatures, and the tool that puts a condition on for a time (replacing PF2e Toolbelt's Condition Manager, which is
    switched off for every user). */
 import { ID, nameHidden } from "./effect.mjs";
-import { actorsAround, esc, isActiveGM, later } from "./shared.mjs";
+import { actorsAround, esc, isActiveGM, later, stillHere } from "./shared.mjs";
 import { afflictionOf, afflictOn } from "./afflict.mjs";
 import { parseAffliction, isAfflictionItem } from "./afflictlogic.mjs";
 import { holdFromTool, holdLines, holdsSettingOn } from "./sources.mjs";
 import { besideTools, settle } from "./ui.mjs";
-import { UNITS, EXPIRIES, NOT_TIMED, counted, cleanDuration, timedEffectData, isTimer, sortTimers, rowWords, roundsFromHere } from "./timerlogic.mjs";
+import { UNITS, EXPIRIES, NOT_TIMED, counted, cleanDuration, timedEffectData, isTimer, sortTimers, listed, rowWords, roundsFromHere } from "./timerlogic.mjs";
 
 const TOOLBELT = "pf2e-toolbelt",
   TB_KEY = "pf2e-toolbelt.conditionManager.enabled";
@@ -121,11 +121,31 @@ export async function encounterOver(combat) {
   return n;
 }
 
-/** Just right of the Timers list, when it is open. */
+/** Beside the Timers list, when it is open: right of it, left where there is no room. */
 const besideList = () => {
-  const list = app?.rendered && !app.minimized ? app.element.getBoundingClientRect() : null;
-  return list ? { left: list.right + 12, top: list.top } : null;
+  /* not one in a browser window of its own: its places are that window's */
+  const list = app?.rendered && !app.minimized && app.element.ownerDocument === document ? app.element.getBoundingClientRect() : null;
+  return list ? { card: list, button: list, right: true, level: true } : null;
 };
+
+const GONE = "That creature is gone.";
+/** Do something to each creature in turn: one that is gone, or that fails, is said by name and doesn't stop the others (0.14.6). */
+async function forEach(list, act) {
+  for (const { actor, name } of list) {
+    if (!stillHere(actor)) {
+      ui.notifications?.warn(`${name} is gone, so nothing was put on it.`);
+      continue;
+    }
+    try {
+      await act(actor);
+    } catch (e) {
+      console.error(`${ID} | timers`, e);
+      ui.notifications?.warn(`Nothing was put on ${name}: Foundry refused it (the reason is in the console).`);
+    }
+  }
+}
+/** A creature's name as its token shows it. */
+const shownName = a => a.token?.name ?? a.getActiveTokens?.()?.[0]?.name ?? a.name;
 
 let toolCount = 0;
 /** The timed-condition window. tokens: the token documents (or actors) it is for; slug: the condition picked already (a drop);
@@ -139,6 +159,7 @@ export async function openTool({ tokens = null, slug = null, value = 1, beside =
     ui.notifications?.warn("Select a token first.");
     return null;
   }
+  const who = actors.map(actor => ({ actor, name: shownName(actor) }));
   const conds = conditionList();
   const combat = game.combat,
     current = combat?.combatant ?? null;
@@ -166,7 +187,7 @@ export async function openTool({ tokens = null, slug = null, value = 1, beside =
     `<div class="form-group" ${attrs}><label>${label}</label><div class="form-fields">${fields}</div>${hint ? `<p class="hint" ${hide ? "hidden" : ""}>${hint}</p>` : ""}</div>`;
   const gm = game.user.isGM,
     open = !!game.settings.get(ID, "timedMore");
-  const content = `<p>For <strong>${esc(actors.map(a => a.token?.name ?? a.getActiveTokens?.()?.[0]?.name ?? a.name).join(", "))}</strong></p>
+  const content = `<p>For <strong>${esc(who.map(x => x.name).join(", "))}</strong></p>
     ${group("Condition", `<select name="slug">${conds.map(c => `<option value="${c.slug}" ${c.slug === slug ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>`)}
     ${group("Value", `<input type="number" name="value" min="1" max="20" value="${Math.max(1, Number(value) || 1)}">`, `Leave it empty for "stunned for 1 round": it loses every action until the time is up.`, { attrs: `data-acm="value"`, hide: true })}
     ${group("Lasts", `<input type="number" class="acm-short" name="dvalue" min="1" value="1"><select name="unit">${opt(UNITS, "rounds", unitWords)}</select>`, "", { attrs: `data-acm="lasts"` })}
@@ -193,7 +214,7 @@ export async function openTool({ tokens = null, slug = null, value = 1, beside =
     window: { title: "Timed condition", icon: "fa-solid fa-hourglass-half" },
     position: { width: 440 },
     content,
-    ok: { label: "Put it on", icon: "fa-solid fa-check" },
+    ok: { label: "Put it on", icon: "fa-solid fa-check", class: "acm-main" },
     rejectClose: false,
     render: (_event, dialog) => {
       if (settled) return;
@@ -205,10 +226,12 @@ export async function openTool({ tokens = null, slug = null, value = 1, beside =
   if (!data?.slug) return null;
   /* a greyed Value isn't in the form's answer: only a condition with a value can have it left empty */
   const valued = !!conds.find(c => c.slug === data.slug)?.system?.value?.isValued;
-  const originCombatant = data.origin ? combat?.combatants?.get(data.origin) : null;
+  const picked = data.origin ? combat?.combatants?.get(data.origin) : null,
+    originCombatant = picked?.actor ? picked : null;
+  if (data.origin && !originCombatant) ui.notifications?.warn("The creature chosen for its turn has left the encounter: the time is counted on the bearer's own turn.");
   const duration = cleanDuration({ value: data.dvalue, unit: data.unit, expiry: data.expiry });
   const made = [];
-  for (const a of actors) {
+  await forEach(who, async a => {
     const e = await putTimed(a, {
       slug: data.slug,
       value: data.value,
@@ -227,11 +250,11 @@ export async function openTool({ tokens = null, slug = null, value = 1, beside =
       await holdFromTool(a, e, { slug: data.slug, floor: data.floor, lock: !!data.lock, steady: !!data.steady, source: data.source }).catch(
         err => console.error(`${ID} | holds`, err)
       );
-  }
+  });
   return made;
 }
 
-const TURN_HINT = "Its rounds end on this creature's turn.";
+const TURN_HINT = "It ends on this creature's turn.";
 /** The timed-condition form as it is filled (0.14.5): what doesn't apply to the choice made is greyed and says why; "More" is kept open or
     closed for this user. */
 function wireTool(dialog, conds) {
@@ -267,9 +290,10 @@ function wireTool(dialog, conds) {
       expiry.disabled = off;
     }
     /* the creature chosen is still kept with the condition: who caused it, and whose encounter it lasts for */
-    form.querySelector('[data-acm="origin"] label').textContent = off ? "From" : "Whose turn";
-    form.querySelector('[data-acm="origin"] .hint').textContent = off ? "The creature that caused it, if any." : TURN_HINT;
-    form.querySelector('[name="origin"] option').textContent = off ? "Nobody" : "Nobody else (its own turn)";
+    const from = off || expiry.value === "round-end"; /* nobody's turn ends it */
+    form.querySelector('[data-acm="origin"] label').textContent = from ? "From" : "Whose turn";
+    form.querySelector('[data-acm="origin"] .hint').textContent = from ? "The creature that caused it, if any." : TURN_HINT;
+    form.querySelector('[name="origin"] option').textContent = from ? "Nobody" : "Nobody else (its own turn)";
     for (const g of form.querySelectorAll('[data-acm="ends"], [data-acm="lasts"]'))
       if (off) g.dataset.tooltip = `"${unit.selectedOptions[0].text}" isn't counted in turns`;
       else delete g.dataset.tooltip;
@@ -277,6 +301,7 @@ function wireTool(dialog, conds) {
   };
   slug.addEventListener("change", fit);
   unit.addEventListener("change", fit);
+  expiry.addEventListener("change", fit);
   form.querySelector("details").addEventListener("toggle", ev => {
     if (ev.target.open !== game.settings.get(ID, "timedMore")) game.settings.set(ID, "timedMore", ev.target.open);
     dialog.setPosition();
@@ -447,15 +472,14 @@ function creatureHTML(c) {
 /** The window: the creatures with something running (or everyone), and a footer that stays. */
 function windowHTML() {
   const all = timerList(),
-    busy = all.filter(c => c.timers.length || c.holds?.length),
-    list = everyone() ? all : busy;
+    list = listed(all, everyone());
   const none = everyone()
     ? `<p>No creatures here: no party members and no tokens on this scene.</p>`
     : `<p>No timers running.</p><p class="hint">Select a token, then drop a condition, a poison or a disease here (a poison or disease counts as a failed save).</p>`;
   return `<div class="acm-list">${list.length ? list.map(creatureHTML).join("") : `<div class="acm-none">${none}</div>`}</div>
-    <div class="acm-foot"><footer class="form-footer"><button type="button" data-acm="add-selected"><i class="fa-solid fa-plus"></i> Add a timed condition</button>
-      <label class="checkbox" data-tooltip="Also list the creatures with no timer"><input type="checkbox" data-acm="everyone" ${everyone() ? "checked" : ""}> Show everyone</label></footer>
-      <p class="hint acm-status" data-tooltip="Drop a condition, a poison or a disease on a creature's row, or elsewhere here for the selected tokens. A poison or disease counts as a failed save."><span class="acm-for"></span><span>${game.combat?.started ? `Round ${game.combat.round}` : "Out of combat: by the world clock"}</span></p></div>`;
+    <div class="acm-foot"><div class="acm-status"><label class="checkbox" data-tooltip="Also list the creatures with no timer"><input type="checkbox" data-acm="everyone" ${everyone() ? "checked" : ""}> Show everyone</label>
+      <span class="hint">${game.combat?.started ? `Round ${game.combat.round}` : "Out of combat: by the world clock"}</span></div>
+      <footer class="form-footer"><p class="hint acm-for">Select a token first</p><button type="button" class="acm-main" data-acm="add-selected"><i class="fa-solid fa-plus"></i> <span></span></button></footer></div>`;
 }
 
 const selected = () => (canvas?.tokens?.controlled ?? []).map(t => t.document).filter(t => t?.actor);
@@ -465,7 +489,11 @@ function footer(root = app?.element) {
   if (!b) return;
   const list = selected();
   b.disabled = !list.length;
-  root.querySelector(".acm-for").textContent = !list.length ? "Select a token first" : list.length === 1 ? `For ${list[0].name}` : `For ${list.length} tokens`;
+  root.querySelector(".acm-for").hidden = !!list.length;
+  const words = `Add a timed condition${!list.length ? "" : ` to ${list.length === 1 ? list[0].name : `${list.length} tokens`}`}`;
+  b.querySelector("span").textContent = words;
+  /* the whole name when it is cut short, and what else the list takes */
+  b.dataset.tooltip = esc(`${words}. You can also drop a condition, a poison or a disease ${list.length ? "here or " : ""}on a creature's row; a poison or disease counts as a failed save.`);
 }
 
 const wired = new WeakSet();
@@ -477,20 +505,35 @@ function wire(root) {
     const b = ev.target.closest("button[data-acm]");
     if (!b) return;
     ev.preventDefault();
+    if (ev.detail > 1) return; /* a double-click is one press: the second would open a second form, or end the timer that moved up under it */
     const what = b.dataset.acm;
     if (what === "add-selected") return openTool();
-    const actor = b.dataset.actor ? await fromUuid(b.dataset.actor) : null;
+    const actor = await creatureOf(b.dataset.actor);
+    if (!actor) return gone();
     if (what === "add") return openTool({ tokens: [actor] });
     const item = actor?.items?.get(b.dataset.id);
-    if (!item) return;
+    if (!item) return refresh();
     if (what === "open") return item.sheet?.render(true);
-    if (what === "remove") return item.delete();
+    if (what === "remove") {
+      b.disabled = true;
+      await item.delete().catch(e => console.warn(`${ID} | timers`, e));
+      refresh();
+    }
   });
   root.addEventListener("change", async ev => {
     if (ev.target.dataset.acm !== "everyone") return;
     await game.settings.set(ID, "timersEveryone", ev.target.checked);
     app.render();
   });
+  /* the creature of a row, or null: it may have been deleted since the row was drawn (0.14.6) */
+  const creatureOf = async uuid => {
+    const a = uuid ? await fromUuid(uuid).catch(() => null) : null;
+    return stillHere(a) ? a : null;
+  };
+  const gone = () => {
+    ui.notifications?.warn(GONE);
+    refresh();
+  };
   /* a drop goes to the creature under it, else to the selected tokens */
   const over = at => {
     for (const el of root.querySelectorAll(".acm-over")) if (el !== at) el.classList.remove("acm-over");
@@ -510,15 +553,18 @@ function wire(root) {
       tokens = row ? null : selected(),
       got = await dropped(ev);
     if (!got) return ui.notifications?.warn("Drop a condition, or a poison or disease (from the compendium or a sheet).");
-    const targets = row ? [await fromUuid(row.dataset.actor)] : tokens;
+    const targets = row ? [await creatureOf(row.dataset.actor)] : tokens;
+    if (row && !targets[0]) return gone();
     if (!targets.length) return ui.notifications?.warn("Select a token first, or drop it on a creature's row.");
     if (got.poison) {
       /* 0.6.0: as a failed save, through the API (the module's queue and the setting) */
       if (!isActiveGM()) return ui.notifications?.warn("Only the active GM's page puts an affliction on.");
       if (!afflictOn()) return ui.notifications?.warn("Afflictions are switched off in the module's settings.");
       /* dropped beside the rows it goes to whatever is selected, at once: asked first */
-      if (!row && !(await sureOf(got.poison, targets))) return;
-      for (const t of new Set(targets.map(t => t.actor ?? t))) await game.modules.get(ID).api.afflict(t, got.poison, { degree: 1 });
+      const who = new Map(targets.map(t => [(t.actor ?? t).uuid, { actor: t.actor ?? t, name: t.name }]));
+      if (!row && !(await sureOf(got.poison, [...who.values()]))) return;
+      if (!isActiveGM() || !afflictOn()) return ui.notifications?.warn("Only the active GM's page puts an affliction on, and only with afflictions switched on.");
+      await forEach(who.values(), a => game.modules.get(ID).api.afflict(a, got.poison, { degree: 1 }));
       return;
     }
     openTool({ tokens: targets, slug: got.condition.slug, value: got.condition.value });
@@ -526,15 +572,19 @@ function wire(root) {
 }
 
 /** Whether the GM means the selected tokens for a poison or disease that was dropped on no creature's row. */
-const sureOf = (item, targets) =>
-  foundry.applications.api.DialogV2.confirm({
+const sureOf = async (item, targets) =>
+  (await foundry.applications.api.DialogV2.wait({
+    classes: ["acm-form"],
     window: { title: item.name },
     content: `<p>Afflict <strong>${esc(targets.map(t => t.name).join(", "))}</strong> with ${esc(item.name)}, as a failed save?</p>`,
-    yes: { label: "Afflict", icon: "fa-solid fa-check" },
-    no: { label: "Cancel" },
+    /* Enter presses Cancel: an Enter meant for the chat poisons nobody */
+    buttons: [
+      { action: "no", label: "Cancel", default: true },
+      { action: "yes", label: "Afflict", icon: "fa-solid fa-check", class: "acm-main" },
+    ],
     rejectClose: false,
     render: (_event, dialog) => settle(dialog, { first: besideList() }),
-  });
+  })) === "yes";
 
 /** What was dropped: { poison } (a poison, disease or ability with stages), { condition: { slug, value } } (its value when it comes from a
     sheet), or null. The drop's data is read before anything is waited for: the browser empties it afterwards. */
@@ -622,8 +672,6 @@ export function timersTool(controls) {
   const fights = controls.encounters?.tools ? controls.encounters : null,
     group = fights ?? controls.tokens ?? controls.token;
   if (!group?.tools) return;
-  /* Encounter Builder's select tool (up to 0.67.2) let no token be clicked in its group, and this list works on the selected tokens */
-  if (fights?.tools.select) for (const k of ["interaction", "control"]) fights.tools.select[k] ??= true;
   group.tools[`${ID}-timers`] = {
     name: `${ID}-timers`,
     title: "Timers",
@@ -651,9 +699,16 @@ export function timerHooks() {
     "canvasReady",
     "createToken",
     "deleteToken",
+    "deleteActor",
   ])
     Hooks.on(h, () => {
       refresh();
+    });
+  /* a hold (kept on the creature after its effect is made), a new name or picture, the party's members (0.14.6); not every move or Hit Point */
+  const shows = ch => !!ch?.flags?.[ID] || ["name", "img", "texture", "actorId"].some(k => k in (ch ?? {})) || !!ch?.system?.details?.members;
+  for (const h of ["updateActor", "updateToken"])
+    Hooks.on(h, (_doc, ch) => {
+      if (shows(ch)) refresh();
     });
   Hooks.on("controlToken", foundry.utils.debounce(() => footer(), 50));
   Hooks.on("deleteCombat", combat => {
@@ -683,8 +738,13 @@ export function timerHooks() {
       const sel = canvas.tokens.controlled.map(t => t.document);
       /* clear of the token and the buttons round it */
       const parts = [root, ...root.querySelectorAll(".col")].map(e => e.getBoundingClientRect()).filter(r => r.width),
-        card = { left: Math.min(...parts.map(r => r.left)), right: Math.max(...parts.map(r => r.right)) };
-      openTool({ tokens: sel.some(t => t.id === token.id) ? sel : [token], beside: { card, button: b.getBoundingClientRect(), right: true } });
+        card = {
+          left: Math.min(...parts.map(r => r.left)),
+          right: Math.max(...parts.map(r => r.right)),
+          top: Math.min(...parts.map(r => r.top)),
+          bottom: Math.max(...parts.map(r => r.bottom)),
+        };
+      openTool({ tokens: sel.some(t => t.id === token.id) ? sel : [token], beside: { card, button: b.getBoundingClientRect(), right: true, clear: true } });
     });
     col.appendChild(b);
   });
