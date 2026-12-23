@@ -44,7 +44,7 @@ const CSS = `
 .acm-timers .acm-foot { flex: 0 0 auto; border-top: 1px solid var(--color-fieldset-border); padding-top: 8px; }
 .acm-timers .acm-foot .acm-main { overflow: hidden; }
 .acm-timers .acm-foot .acm-main > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.acm-timers .acm-foot .acm-for { flex: 1 1 auto; margin: 0; }
+.acm-timers .acm-foot .acm-for { flex: 1 1 auto; margin: 0; text-align: right; }
 .acm-timers .acm-foot .acm-for[hidden] { display: none; }
 .acm-timers .acm-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; }
 .acm-timers .acm-status > label { flex: 0 0 auto; display: flex; align-items: center; font-size: inherit; gap: 4px; cursor: pointer; }
@@ -106,12 +106,16 @@ export function settle(app, { key = null, beside = null, first = null } = {}) {
   const spot = by
     ? on(besideSpot(by.card, by.button, { size, view, right: by.right, level: by.level }), by.clear ? by.card : null)
     : (left ?? on(first ?? app.position));
-  app.setPosition({
-    ...spot,
-    ...(kept?.width ? { width: kept.width } : {}),
-    ...(kept?.height ? { height: kept.height } : {}),
-  });
+  app.setPosition({ ...spot, ...(kept?.width ? { width: kept.width } : {}) });
+  if (kept?.height) setHeight(app, kept.height);
   if (key) keepPlace(app, key);
+}
+
+/** A window's height, or "auto" to fit what is in it. Foundry reads the options, not the position, at each later drawing: with "auto" there it
+    drops a kept height, and its own corner press writes a number there (0.14.6). */
+function setHeight(app, height) {
+  app.options.position.height = height;
+  app.setPosition({ height });
 }
 
 /** Just right of the left toolbar, clear of the fight in the middle: where a list that stays open first opens. */
@@ -128,14 +132,14 @@ function keepPlace(app, key) {
     now = () => ({ ...app.position }),
     save = place => game.settings.set(ID, "windowPlaces", { ...game.settings.get(ID, "windowPlaces"), [key]: place });
   /* a window that fits what is in it can go back to that once it has been sized by hand (0.14.6) */
-  const corner = app.options.window.resizable && app.options.position.height === "auto" ? el.querySelector(".window-resize-handle") : null;
+  const corner = app.options.window.resizable && app.constructor.DEFAULT_OPTIONS?.position?.height === "auto" ? el.querySelector(".window-resize-handle") : null;
   if (corner) {
     corner.dataset.tooltip = "Drag to size it, double-click to fit the list again";
     corner.addEventListener("dblclick", () =>
       /* after the second press's own pointerup, below */
       setTimeout(() => {
         if (!app.rendered || app.minimized) return;
-        app.setPosition({ height: "auto" });
+        setHeight(app, "auto");
         const { height: _sized, ...place } = placeOf(key) ?? {};
         if (_sized !== undefined && el.ownerDocument === document) save(place);
       })
@@ -151,8 +155,9 @@ function keepPlace(app, key) {
         "pointerup",
         up =>
           setTimeout(() => {
-            /* Foundry fixes the height as soon as the corner is pressed, a pixel or two off: only a drag up or down changes it */
-            if (was.height === "auto" && !app.minimized && Math.abs(up.clientY - from) < 4) app.setPosition({ height: "auto" });
+            /* Foundry fixes the height as soon as the corner is pressed, a pixel or two off: only a drag up or down that
+               really sized the window changes it (0.14.6: a drag Foundry missed was kept as a height) */
+            if (was.height === "auto" && !app.minimized && (Math.abs(up.clientY - from) < 4 || !el.style.height)) setHeight(app, "auto");
             const is = now(),
               moved = ["left", "top", "width", "height"].filter(k => is[k] !== was[k]);
             if (!moved.length || !app.rendered || app.minimized || el.ownerDocument !== document) return;

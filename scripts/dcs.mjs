@@ -624,7 +624,7 @@ async function askDC(item, beside = null) {
     .join("");
   const data = await foundry.applications.api.DialogV2.input({
     classes: ["acm-form"],
-    window: { title: `DC for ${conditionName(item.slug)}: ${item.actor?.name ?? ""}` },
+    window: { title: `DC for ${conditionName(item.slug)}: ${tokenOf(item.actor)?.name ?? item.actor?.name ?? ""}`, icon: "fa-solid fa-dice-d20" },
     position: { width: 400 },
     content:
       `<div class="form-group"><label>DC</label><div class="form-fields"><input type="number" name="dc" min="1" max="60" value="${rec.dc ?? ""}" autofocus></div>${retch ? `<p class="hint">Retch is a Fortitude save.</p>` : ""}</div>` +

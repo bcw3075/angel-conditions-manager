@@ -194,7 +194,7 @@ export async function openTool({ tokens = null, slug = null, value = 1, beside =
     ${group("Ends", `<select name="expiry">${opt(EXPIRIES, "turn-start", expWords)}</select>`, "", { attrs: `data-acm="ends"` })}
     ${group("Whose turn", `<select name="origin">${originOpts.join("")}</select>`, TURN_HINT, { attrs: `data-acm="origin"` })}
     <details ${open ? "open" : ""}><summary>More</summary>
-    ${group("Source", `<input type="text" name="source" placeholder="What caused it">`)}
+    ${group("Source", `<input type="text" name="source" placeholder="The spell, item or ability">`)}
     ${group("DC", `<input type="number" class="acm-short" name="dc" min="1" max="60" placeholder="none"><select name="stat"><option value="fortitude">Fortitude</option><option value="reflex">Reflex</option><option value="will">Will</option></select>`, "", { attrs: `data-tooltip="Sickened's Retch is always Fortitude."` })}
     ${group("Label", `<input type="text" name="label" placeholder="Effect: (condition)">`)}
     ${
@@ -493,7 +493,7 @@ function footer(root = app?.element) {
   const words = `Add a timed condition${!list.length ? "" : ` to ${list.length === 1 ? list[0].name : `${list.length} tokens`}`}`;
   b.querySelector("span").textContent = words;
   /* the whole name when it is cut short, and what else the list takes */
-  b.dataset.tooltip = esc(`${words}. You can also drop a condition, a poison or a disease ${list.length ? "here or " : ""}on a creature's row; a poison or disease counts as a failed save.`);
+  b.dataset.tooltip = esc(`${list.length ? words : "Select a token first"}. You can also drop a condition, a poison or a disease ${list.length ? "here or " : ""}on a creature's row; a poison or disease counts as a failed save.`);
 }
 
 const wired = new WeakSet();
@@ -575,7 +575,7 @@ function wire(root) {
 const sureOf = async (item, targets) =>
   (await foundry.applications.api.DialogV2.wait({
     classes: ["acm-form"],
-    window: { title: item.name },
+    window: { title: item.name, icon: "fa-solid fa-skull-crossbones" },
     content: `<p>Afflict <strong>${esc(targets.map(t => t.name).join(", "))}</strong> with ${esc(item.name)}, as a failed save?</p>`,
     /* Enter presses Cancel: an Enter meant for the chat poisons nobody */
     buttons: [

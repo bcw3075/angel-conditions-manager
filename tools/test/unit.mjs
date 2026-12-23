@@ -3329,6 +3329,73 @@ t("0.14.6: a kept place that would cover the token gives way; a creature with so
   assert.deepEqual(listed(all, true).map(x => x.name), ["timer", "hold", "idle 1", "idle 2"]);
 });
 
+/* 0.14.6 live find: Foundry writes the height into the window's own options at a corner press, and reads it there at every later drawing */
+{
+  const store = {};
+  const corner = Object.assign(new EventTarget(), { dataset: {} });
+  corner.closest = q => (q.includes("resize") ? corner : null);
+  const page = Object.assign(new EventTarget(), { documentElement: { clientWidth: 1600, clientHeight: 1000 } });
+  const had = Object.fromEntries(["foundry", "ui", "game", "document"].map(k => [k, globalThis[k]]));
+  Object.assign(globalThis, {
+    foundry: { applications: { instances: new Map() } },
+    ui: { windows: {} },
+    game: { settings: { get: () => store.places ?? {}, set: async (_id, _key, v) => (store.places = v) } },
+    document: page,
+  });
+  const { settle } = await import("../../scripts/ui.mjs");
+  class App {
+    static DEFAULT_OPTIONS = { position: { width: 420, height: "auto" } };
+    options = { window: { resizable: true }, position: { width: 420, height: "auto" } };
+    position = { left: 0, top: 0, width: 420, height: "auto" };
+    rendered = true;
+    open() {
+      this.element = Object.assign(new EventTarget(), { ownerDocument: page, offsetWidth: 420, offsetHeight: 580, style: { height: "" }, querySelector: () => corner });
+      settle(this, { key: "timers", first: { left: 100, top: 70 } });
+    }
+    setPosition(p = {}) {
+      Object.assign(this.position, p);
+      if (this.element) this.element.style.height = this.position.height === "auto" ? "" : `${this.position.height}px`;
+    }
+    redraw() {
+      if (this.options.position.height === "auto") this.setPosition({ height: "auto" }); /* as Foundry's _configureRenderOptions */
+    }
+    press() {
+      if (this.position.height === "auto") this.position.height = this.options.position.height = 578; /* as its #onWindowResizeStart */
+    }
+  }
+  const event = (type, clientY) => Object.assign(new Event(type), { clientY });
+  const wait = () => new Promise(r => setTimeout(r, 5));
+  const drag = async (app, to) => {
+    const down = event("pointerdown", 640);
+    Object.defineProperty(down, "target", { value: corner });
+    app.element.dispatchEvent(down);
+    app.press();
+    if (to) app.setPosition({ height: to });
+    page.dispatchEvent(event("pointerup", 640 + (to ? to - 578 : 100)));
+    await wait();
+  };
+  const app = new App();
+  app.open();
+  await drag(app, null); /* a drag Foundry missed: nothing was sized */
+  assert.equal(app.position.height, "auto");
+  assert.equal(store.places?.timers?.height, undefined);
+  await drag(app, 386);
+  assert.equal(store.places.timers.height, 386);
+  const again = new App(); /* after a reload: kept, and still so once the list is drawn again */
+  again.open();
+  again.redraw();
+  assert.equal(again.position.height, 386);
+  again.open(); /* closed and opened again: the corner still resets it */
+  corner.dispatchEvent(new Event("dblclick"));
+  await wait();
+  assert.equal(again.position.height, "auto");
+  assert.equal(again.options.position.height, "auto");
+  assert.equal(store.places.timers.height, undefined);
+  assert.match(corner.dataset.tooltip, /double-click/);
+  for (const [k, v] of Object.entries(had)) v === undefined ? delete globalThis[k] : (globalThis[k] = v);
+  n++;
+}
+
 n += await (
   await import("./fakes.mjs")
 ).fakeTests(); /* code review CM-16 (0.13.6): the Undo order and the clock, with a thin Foundry fake */

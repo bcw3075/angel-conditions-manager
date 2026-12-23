@@ -23,7 +23,7 @@ How the module's chat lines and windows look, and where its windows open: Foundr
 ## How it works
 - `buttonRows(html)` runs last on every chat card: this module's buttons that follow each other (`acm-button`, from `shared.mjs`) share a row.
 - `addStyles` puts one `<style>` on the page at `init` (`acm-form` for forms, `acm-timers` for the list), since browsers keep a module's stylesheet across releases.
-- `settle(app, { key, beside })`, called once as a window opens: the place kept in the client setting `windowPlaces` under `key`, or `besideSpot`, or the caller's `first` spot (Timers: just right of the toolbar; the form: right of the token's own buttons it was opened from, else beside Timers, and so the poison question), else the middle; then `freeSpot` against every other framed window; with a key `keepPlace` then keeps each drag of its title bar or corner (and a resizable window's size). `uilogic.mjs` holds the sums.
+- `settle(app, { key, beside })`, called once as a window opens: the place kept in the client setting `windowPlaces` under `key`, or `besideSpot`, or the caller's `first` spot (Timers: just right of the toolbar; the form: right of the token's own buttons it was opened from, else beside Timers, and so the poison question), else the middle; then `freeSpot` against every other framed window; with a key `keepPlace` then keeps each drag of its title bar or corner (and a resizable window's size). `setHeight` writes the height into the window's options too: Foundry reads it there at every later drawing, and writes a number there itself when the corner is pressed, so a kept height was lost at the first redraw after a reload and the corner's double-click was gone when a sized list was opened again (0.14.6, found live). `uilogic.mjs` holds the sums.
 - User settings (they follow the person to any browser): `timersEveryone`, `timedMore`.
 
 ## Checks
@@ -33,7 +33,7 @@ How the module's chat lines and windows look, and where its windows open: Foundr
 - (lk-4) {live} Set DC opens beside its card, level with the button, whole on the screen for the lowest card too.
 - (lk-5) {unit} The sums of where a window opens.
 - (lk-6) {live} 0.14.6: the main button of Timers, the form, Set DC and the poison question: filled amber at the right end, sentence case, dark and light; greyed when it can't be pressed; Enter in each: the form puts on, Set DC sets, the poison question cancels.
-- (lk-7) {live} 0.14.6: Timers sized by hand, then a double-click on its corner: as tall as its list again, also when opened again; a kept form place over a token: opened from that token, the form is clear of it.
+- (lk-7) {live} 0.14.6: Timers sized by hand, then a double-click on its corner: as tall as its list again, also when opened again; one sized by hand stays so when the list is drawn again after a reload; a kept form place over a token: opened from that token, the form is clear of it.
 - (lk-8) {live} 0.14.6: a greyed box in the form looks greyed in both themes, its reason still readable.
 
 ## Traps
