@@ -50,17 +50,26 @@ export const refOf = text => {
   return m ? DEGREES[m[1].toLowerCase()] : null;
 };
 
+/** The result paragraphs of a text, in order: [[degree, its html]]. 0.14.8: PF2e's own data heads one's critical failure "Critical Success"
+    again (Watery Void): after the other three, a second one is the critical failure. */
+function resultParagraphs(s) {
+  const all = [...s.matchAll(/<p>\s*<strong>\s*(Critical Success|Success|Failure|Critical Failure)\s*<\/strong>([\s\S]*?)<\/p>/gi)].map(m => [
+    DEGREES[m[1].toLowerCase().replace(/\s+/g, " ")],
+    m[2],
+  ]);
+  if (all.map(x => x[0]).join() === "3,2,1,3") all[3][0] = 0;
+  return all;
+}
+/** What a text says of a degree: its own words, or, for a critical failure it says nothing of, the failure's (`fail`, by the rule). */
+export const toldAt = (texts, degree) => texts[degree] ?? (degree === 0 && texts.fail ? texts[1] : null) ?? "";
+
 /** The text of each degree's result in a spell's description, as plain words: { 3: "...", 2: ..., 1: ..., 0: ... } (a degree the
     text doesn't give is missing). PF2e writes them as paragraphs led by <strong>Critical Success</strong> and the like. Sentences
     in the body that start "On a failure," (Tempest Surge) are added to that degree. */
 export function degreeTexts(html) {
   const s = String(html ?? "").replace(/&#39;|&rsquo;|\u2019/g, "'"),
     out = {};
-  for (const m of s.matchAll(/<p>\s*<strong>\s*(Critical Success|Success|Failure|Critical Failure)\s*<\/strong>([\s\S]*?)<\/p>/gi)) {
-    const d = DEGREES[m[1].toLowerCase()];
-    if (d == null) continue;
-    out[d] = plainText(m[2]);
-  }
+  for (const [d, words] of resultParagraphs(s)) out[d] = plainText(words);
   /* review 3: the body's sentences only when there are no result paragraphs */
   if (Object.keys(out).length) {
     const all = bracketed(out);
@@ -384,14 +393,7 @@ export function critBracket(text) {
 /** Each degree's own HTML (0.13.7): the paragraph after <strong>Critical Success</strong> and the like, unconverted, so the Foundry side can
     enrich it with the spell's roll data and read its inline damage rolls. Only result paragraphs (a body sentence's damage stays the GM's). */
 export function degreeHtml(html) {
-  const out = {};
-  for (const m of String(html ?? "").matchAll(
-    /<p>\s*<strong>\s*(Critical Success|Success|Failure|Critical Failure)\s*<\/strong>([\s\S]*?)<\/p>/gi
-  )) {
-    const d = DEGREES[m[1].toLowerCase()];
-    if (d != null) out[d] = m[2];
-  }
-  return out;
+  return Object.fromEntries(resultParagraphs(String(html ?? "")));
 }
 
 /** The damage a degree deals by itself, from its inline rolls (0.13.7): what the Runner hands over for a save spell that isn't a basic
@@ -444,7 +446,7 @@ const damageTypes = html =>
 export function damagePlan(html, degree, from = []) {
   const para = degreeHtml(html)[degree],
     words = degreeTexts(html)[degree] ?? "";
-  if (para == null) return null;
+  if (para == null) return !degree && degreeHtml(html)[1] != null && degreeTexts(html).fail ? damagePlan(html, 1) : null;
   const formulas = inlineDamage(para),
     ref = refOf(words);
   if (ref == null) return !formulas.length ? null : degreeDamageOf(words, formulas) ? { html: [para] } : { gm: true };
@@ -475,7 +477,7 @@ export function extraPlan(html, degree) {
   const out = { html: [], left: "" },
     left = [];
   const texts = degreeTexts(s),
-    told = texts[degree] ?? (degree === 0 && texts.fail ? texts[1] : null);
+    told = toldAt(texts, degree) || null;
   /* sentences of the markup itself: a full stop inside a link's brackets ends none */
   const flat = s.replace(/<p>\s*<strong>\s*Heightened[^<]*<\/strong>[\s\S]*?<\/p>/gi, " ").replace(/<\/?(?:p|li|ul|ol|hr|br)\b[^>]*>/gi, "\n");
   for (const raw of flat.split(/\n+|(?<=[.!])\s+(?=[A-Z<@])/)) {
@@ -484,7 +486,8 @@ export function extraPlan(html, degree) {
     if (!m) continue;
     const crit = !!(m.groups.crit ?? m.groups.crit2);
     if (crit && degree !== 0) continue;
-    let words = m.groups.what,
+    const whole = m.groups.what;
+    let words = whole,
       rolls = raw.slice(raw.search(/\bfail/i));
     if (m.groups.who != null && !PLAIN_WHO.test(m.groups.who.trim())) {
       if (inlineDamage(rolls).length) left.push(x);
@@ -509,6 +512,7 @@ export function extraPlan(html, degree) {
       else out.html.push(`<p>${rolls.replace(/^fail\w*/i, "")}</p>`);
     }
     if (names && told != null) continue; /* its other words are the degree's own */
+    if (gm && !formulas.length) words = whole; /* "pushed 5 feet (or 10 feet on a critical failure)": all of it, no number picked */
     const rest = formulas.length && !out.gm ? words.replace(EXTRA_DAMAGE, "").replace(/^\s*(?:,|and\b)+\s*/i, "") : words;
     if (/[a-z]{3}/i.test(rest.replace(/^(?:it|they|the (?:creature|target)s?)\b/i, ""))) left.push(rest.trim().replace(/\.$/, ""));
   }
@@ -1408,7 +1412,7 @@ export function readSaves(html, { basic = false, immunity = false, ...how } = {}
     degrees = {};
   for (const d of [0, 1, 2, 3]) {
     const r = results[d] ?? null,
-      text = texts[d] ?? (d === 0 && texts.fail ? (texts[1] ?? "") : ""),
+      text = toldAt(texts, d),
       extra = basic ? extraPlan(html, d) : null;
     if (!r && !extra) {
       degrees[d] = baseShare(html, d) === 0 ? { conds: [], damage: "none", base: 0, left: "" } : null;

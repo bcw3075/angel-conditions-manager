@@ -266,5 +266,20 @@
   ],
   "feet": 15,
   "html": "<p>15 feet.</p>\n<p>A gobmob snake's heads constantly bicker and snipe at one another, annoying and distracting anyone nearby. Each non-goblin creature that begins its turn in the aura must attempt a @Check[will|dc:21|options:area-effect] save. On a failure, it takes a –1 status penalty to Perception checks and Will saves for 1 round. On a success, it is temporarily immune for 1 minute.</p>\n<p>@UUID[Compendium.pf2e.bestiary-effects.Item.Effect: Incessant Yammering]</p>"
+ },
+ "Death Flood": {
+  "type": "passive",
+  "traits": [
+   "primal",
+   "water"
+  ],
+  "feet": null,
+  "html": "<p>When a grodair dies, its body explodes in a blast of pressurized water that deals @Damage[4d6[bludgeoning]|options:area-damage] damage to creatures within a @Template[emanation|distance:15] (@Check[reflex|dc:22|basic|options:area-effect] save). A creature that fails its save is pushed 5 feet (or 10 feet on a critical failure).</p>"
+ },
+ "Abeyance Rift": {
+  "type": "passive",
+  "traits": [],
+  "feet": null,
+  "html": "<p>If an arboreal archive dies unexpectedly before passing on their knowledge in a succession ritual, the amassed lore within their roots and boughs explodes out in a shock wave that deals @Damage[8d10[mental]|options:area-damage,inflicts:prone] damage to creatures within @Template[emanation|distance:30]{30 feet} (@Check[will|dc:32|basic|options:area-effect] save) before dissipating; those who fail also fall @UUID[Compendium.pf2e.conditionitems.Item.Prone].</p>"
  }
 }

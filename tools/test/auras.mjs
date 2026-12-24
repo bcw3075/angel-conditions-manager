@@ -1,4 +1,4 @@
-/* A creature's aura with a save and what it does as it dies (0.14.8: au-1 to au-16, au-20 to au-29), on PF2e 8.7.2's own texts (fixtures/auras.json), in
+/* A creature's aura with a save and what it does as it dies (0.14.8: au-1 to au-16, au-20 to au-32), on PF2e 8.7.2's own texts (fixtures/auras.json), in
    the stand-in world with a square grid. `node tools/test/auras.mjs <repo>` runs them against another copy of the module. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -528,6 +528,84 @@ export async function auraTests(root = new URL("../../", import.meta.url).href) 
       seen.push(deaths(x).length);
     }
     assert.deepEqual(seen, [1, 1, 2]);
+  });
+  await check("au-30 the lasting condition ends with the setting off, its creature out of the fight, its aura deleted, or its fight long gone", async () => {
+    for (const how of ["setting", "combatant", "item", "fight"]) {
+      const s = stage(),
+        x = being(s, 0, 0, { powers: ["Aura of Sobs"], hp: 5 }),
+        h = being(s, 1, 0, { side: "party", saves: [1] }),
+        c = w.fight(h, x);
+      await starts(c);
+      assert.equal(conds(h), "stupefied 1");
+      if (how === "setting") {
+        w.settings.set("auraSaves", false);
+        await move(h, [30, 0]);
+        w.settings.set("auraSaves", true);
+      } else if (how === "combatant") {
+        const gone = [...c.combatants].find(q => q.actor === x);
+        c.combatants = [...c.combatants].filter(q => q !== gone);
+        w.call("deleteCombatant", { parent: c, actor: x });
+      } else if (how === "item") {
+        const it = [...x.items.values()].find(i => i.name === "Aura of Sobs");
+        x.auras.clear();
+        w.call("deleteItem", { type: "action", actor: x, system: it.system });
+      } else await AU.sweepInside({ id: "another", started: false });
+      await idle();
+      assert.equal(conds(h), how === "fight" ? "stupefied 1" : "", how);
+      if (how === "fight") {
+        const e = h.itemTypes.effect.find(q => q.flags?.[ID]?.inAura);
+        await e.update({ [`flags.${ID}.inAura.combat`]: "deleted" });
+        await AU.sweepInside({ id: null, started: false });
+        assert.equal(conds(h), "", "a fight that is no more");
+      }
+    }
+  });
+  await check("au-31 a record Foundry refuses doesn't stop the asking", async () => {
+    const s = stage(),
+      x = being(s, 0, 0, { powers: ["Stench"] }),
+      a = being(s, 1, 0, { side: "party", saves: [1] }),
+      b = being(s, 2, 0, { side: "party", saves: [1] }),
+      c = w.fight(x, a, b),
+      warn = console.warn;
+    x.token.x = 5000;
+    c.update = async () => {
+      throw new Error("refused");
+    };
+    console.warn = () => {};
+    await move(x, [0, 0]);
+    console.warn = warn;
+    assert.deepEqual([conds(a), conds(b)], ["sickened 1", "sickened 1"]);
+  });
+  await check("au-32 the words a critical failure takes from the failure are said; both numbers of a push; what else befalls those who fail", async () => {
+    const SL = await from("spellsavelogic.mjs"),
+      IM = await from("immunitylogic.mjs");
+    const s = stage(),
+      x = being(s, 0, 0, { powers: ["Mesmerizing Tale"] }),
+      h = being(s, 1, 0, { side: "party", saves: [0] }),
+      c = w.fight(h, x);
+    await starts(c);
+    const rows = Object.values(game.messages.get(asks(h)[0].flags[ID].riderCard.used).flags[ID].spellSaves).flatMap(e => e.rows);
+    assert.ok(rows.length && rows.every(r => r.state !== "gm" || /Fascinated/.test(r.text)), JSON.stringify(rows));
+    assert.match(SL.extraPlan(TEXTS["Death Flood"].html, 0).left, /5 feet \(or 10 feet on a critical failure\)/);
+    assert.match(SL.extraPlan(TEXTS["Death Flood"].html, 1).left, /pushed 5 feet$/);
+    const p = (d, t) => `<p><strong>${d}</strong> The creature ${t}.</p>`,
+      twice = p("Critical Success", "is unaffected") + p("Success", "takes half damage") + p("Failure", "takes full damage") + p("Critical Success", "takes double damage");
+    assert.deepEqual([0, 1, 2, 3].map(d => SL.baseShare(twice, d)), [2, 1, 0.5, 0], "Watery Void's own slip");
+    const own = p("Success", "is unaffected") + p("Failure", "takes @Damage[2d6[fire]] damage");
+    assert.deepEqual(SL.damagePlan(own, 0), SL.damagePlan(own, 1));
+    const [k] = IM.readImmunity("<p>If the creature succeeds, it's temporarily immune for 24 hours.</p>");
+    assert.deepEqual([k.gm, k.degrees], [false, [2, 3]]);
+    const s2 = stage(),
+      y = being(s2, 0, 0, { name: "Arboreal Archive", powers: ["Abeyance Rift"], hp: 5 }),
+      g = being(s2, 1, 0, { side: "party", saves: [1], hp: 200, max: 200 });
+    w.fight(g, y);
+    foundry.applications = { ux: { TextEditor: { implementation: { enrichHTML: async () => "10" } } } };
+    globalThis.document = { createElement: () => ({ querySelectorAll: () => [{ dataset: { formula: "10[mental]" } }] }) };
+    await dies(y);
+    await (await from("shared.mjs")).askActiveGM(deaths(y)[0], "deathSaves");
+    await idle();
+    const all = game.messages.contents.flatMap(m => Object.values(m.flags?.[ID]?.spellSaves ?? {})).flatMap(e => e.rows);
+    assert.ok(all.some(r => r.state === "gm" && /those who fail also fall Prone/.test(r.text)));
   });
   await check("au-16 the reader: moments, who, distance", async () => {
     const m = k => L.auraMoments(TEXTS[k].html),

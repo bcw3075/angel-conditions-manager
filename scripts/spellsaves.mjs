@@ -13,6 +13,7 @@ import {
   conditionsIn,
   readResult,
   degreeTexts,
+  toldAt,
   damagePlan,
   extraPlan,
   readSaves,
@@ -209,7 +210,7 @@ export async function onSpellSave(saver, save, message, slot) {
     }
   }
   if (r) {
-    const text = texts[save.degree] ?? "";
+    const text = toldAt(texts, save.degree);
     if (r.gm) {
       /* 0.14.4 (seen live, Synesthesia): the effect that went on gives every condition the words name: nothing is left to the GM */
       const named = conditionsIn(text);
@@ -403,6 +404,9 @@ export async function onSpellSave(saver, save, message, slot) {
   /* 0.14.8: a failed save whose results can't be read at all is said, never passed over */
   if (asked && !r && !still && !hurt && save.degree <= 1 && !rows.some(x => ["gm", "rest"].includes(x.state)))
     rows.push({ state: "gm", name, text: `what a ${save.degree ? "" : "critical "}failure does: ${plainText(own)}`, hidden: true });
+  /* and beside a basic save's damage, what else its text says of those who fail ("those who fail also fall Prone") */
+  const beside = asked && !r && !still && hurt && !extra && save.degree <= 1 ? /(?:^|[.;]\s+)([^.;]*\bfails?\b[^.;]*)/i.exec(plainText(html))?.[1] : null;
+  if (beside && !/\bcritical/i.test(beside)) rows.push({ state: "gm", name, text: beside.trim(), hidden: true });
   /* 0.14.0 (C4): the immunity this save gives ("temporarily immune to this monster's Frightful Presence for 1 minute"), at any degree
      its text names, even when nothing else went on */
   if (!still && tempImmunityOn()) {
@@ -859,7 +863,7 @@ function useCard(message, origin) {
 async function degreeDamage(actor, token, base, html, save, { caster, casterToken, name, hidden, message, plan: extra = null, use: known = null, times = 1 }) {
   /* 0.14.4: "As failure, but ..." deals the failure's damage as well (damagePlan) */
   const plan = extra ?? damagePlan(html, save.degree),
-    words = degreeTexts(html)[save.degree] ?? "";
+    words = toldAt(degreeTexts(html), save.degree);
   if (!plan || !times) return null;
   if (plan.gm) return { state: "gm", name, text: `its damage (${words})`, hidden: true };
   /* 0.13.8 review 3: the cast rank's version of the spell (a PF2e save card's origin is the base spell) */

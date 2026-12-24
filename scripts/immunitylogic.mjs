@@ -52,7 +52,9 @@ export function readImmunity(html) {
   const add = (words, { degrees, gm: unsure = false }) => {
     const t = words.trim();
     const duration = immunityDuration(t);
-    const gm = unsure || !duration || /\b(if|unless|until|while|as long as)\b/i.test(t.replace(/\bonce\b[^,]*,/i, ""));
+    /* 0.14.8: "If the creature succeeds, it's temporarily immune" (Patience of Stone) is this save; in a result's own words, a later one */
+    const said = degrees.join() === "2,3" ? t.replace(/^if (?:the (?:creature|target)|it) succeeds(?: at (?:the|its) sav(?:e|ing throw))?,/i, "") : t;
+    const gm = unsure || !duration || /\b(if|unless|until|while|as long as)\b/i.test(said.replace(/\bonce\b[^,]*,/i, ""));
     out.push({ degrees, duration, all: /\bimmune to (?:(?:all|any|every)\b|[^.,;]*\bauras\b)/i.test(t) /* 0.14.8: 'to pugwampi unluck auras' */, words: t, gm });
   };
   /* in a degree's paragraph: that degree only */

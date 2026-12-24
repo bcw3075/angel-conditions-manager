@@ -40,7 +40,7 @@ import { maneuverKind } from "./maneuverlogic.mjs";
 import { maneuverHooks, maneuverCardKind, handleManeuver, renderManeuver, grip, turnEdge, holdersOf } from "./maneuvers.mjs";
 import { dcHooks, renderDcs, dcsOf, setDC, rollReduce, handleReduce, recordOf } from "./dcs.mjs";
 import { renderRider, strikeHit } from "./riders.mjs";
-import { asksOpen, asksSettled, auraHooks, auraSavesOn, deathPowersOf, renderDeath } from "./aurasaves.mjs";
+import { asksOpen, asksSettled, auraHooks, auraSavesOn, deathPowersOf, renderDeath, sweepOld } from "./aurasaves.mjs";
 import { renderSpellSaves, renderAreaSave, saveReads, saveSettled, tiedHooks } from "./spellsaves.mjs";
 import { spellDamageHooks, stampDamageTargets, renderSpellDamage, handleSpellDamage, spellDamageKind } from "./spelldamage.mjs";
 import { mirrorCard, mirrorHooks, renderMirror, resolveMirror, mirrorOf, mirrorWrap } from "./mirror.mjs";
@@ -512,6 +512,7 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
 });
 
 Hooks.once("ready", () => {
+  sweepOld(); /* 0.14.8 */
   snapshotSources(); /* before any wrap: the outside check reads PF2e's own code */
   wrapApplyDamage(mirrorWrap); /* 0.12.0: every page, since damage is applied where it is clicked; 0.13.7: with Mirror Image's */
   if (isActiveGM() && game.settings.get(ID, "replaceToolbelt")) switchOffToolbelt().catch(e => console.error(`${ID} | Toolbelt`, e));

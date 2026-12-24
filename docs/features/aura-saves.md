@@ -15,7 +15,7 @@ In a started fight, a creature's aura asks its save by itself (Stench, Frightful
 - **A failed save it can't read** is a GM-only line with the text, never silence.
 - **What it can't ask** is one GM-only line a fight: "each round", a teleport or a spell cast inside, a passive aura PF2e draws nothing for. A reaction or action with the aura trait and no aura on the map (Petrifying Glance) is nobody's: its use is a choice.
 - **An aura switched off on its sheet** asks nothing: PF2e's own aura on the creature is what counts, its size too.
-- **As long as it stays in the aura** (Aura of Sobs, Heat of the Forge): the condition has no other end, and comes off once it is out, or the aura is gone (its creature dead, hidden or removed, the fight deleted; an aura switched off on the sheet, at the next move or turn). A save rolled once it is out puts nothing on. Kept on the effect itself (`inAura`), so clearing the chat loses nothing.
+- **As long as it stays in the aura** (Aura of Sobs, Heat of the Forge): the condition has no other end, and comes off once it is out, or the aura is gone (its creature dead, hidden or removed, taken out of the fight, the aura deleted or switched off, the fight deleted), with the setting off too. A save rolled once it is out puts nothing on. Kept on the effect itself (`inAura`), so clearing the chat loses nothing.
 - **A basic save's damage** is rolled here, since no card carries it: anew for each ask, once for everyone a death power catches.
 - **A stench got over**: "or recovers from being sickened" gives the same immunity as a success, when the sickened that aura gave ends. The GM's Undo and a reroll take the condition away without it.
 - **At death** nothing runs until the GM presses: about half have no save (Verdant Burst heals plants), and some catch only part of an area. Regeneration that still works, Ferocity or a reaction that keeps it up (1.5 seconds) say nothing.
@@ -54,6 +54,9 @@ In a started fight, a creature's aura asks its save by itself (Stench, Frightful
 - (au-27) {unit} A kind by name.
 - (au-28) {unit} Immune to every such aura; a critical result the text leaves out; a result it can't read.
 - (au-29) {unit} Up again, down again: said again.
+- (au-30) {unit} The setting off, its creature out of the fight, the aura deleted, a fight long gone.
+- (au-31) {unit} A record Foundry refuses.
+- (au-32) {unit} A critical failure's words, a push's two numbers, "those who fail also ...".
 - (au-17) {live} {player} A xulgath warrior walks up to Test Hero: the Save button (Test Player's click), sickened on a failure; Test Hero's turn starts inside: asked again; a success: the immunity, and no more asks.
 - (au-18) {live} A wall between them: nothing asked. The aura switched off on the sheet: nothing asked.
 - (au-19) {live} A living wildfire dies among creatures: the card names who PF2e's own template would catch, the button asks each once, the damage is one roll.
