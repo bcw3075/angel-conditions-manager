@@ -515,16 +515,19 @@ export async function auraTests(root = new URL("../../", import.meta.url).href) 
   });
   await check("au-29 a creature that is up again and dies again is said again", async () => {
     const s = stage(),
-      x = being(s, 0, 0, { powers: ["Final Dance"], hp: 5 }),
+      x = being(s, 0, 0, { name: "Caligni Dancer", powers: ["Final Dance"], hp: 5 }),
       h = being(s, 1, 0, { side: "party" });
     w.fight(h, x);
-    const cards = () => game.messages.contents.filter(m => m.flags?.[ID]?.deathCard?.ability === [...x.items.values()].find(i => i.name === "Final Dance").uuid).length;
-    for (const [hp, want] of [[0, 1], [0, 1], [5, 1], [0, 2]]) {
-      await x.update({ "system.attributes.hp.value": hp });
-      await new Promise(r => setTimeout(r, 5));
-      await idle();
-      assert.equal(cards(), want);
+    const seen = [];
+    for (const up of [false, false, true]) {
+      if (up) {
+        await x.update({ "system.attributes.hp.value": 5 });
+        await idle();
+      }
+      await dies(x);
+      seen.push(deaths(x).length);
     }
+    assert.deepEqual(seen, [1, 1, 2]);
   });
   await check("au-16 the reader: moments, who, distance", async () => {
     const m = k => L.auraMoments(TEXTS[k].html),
