@@ -13,6 +13,7 @@ What a Strike's hit gives beyond its damage: the save an attack effect's ability
 - **What it doesn't ask, and names instead**: an ability with no save (Tongue Grab, Web Trap), several saves (Calcification), "already" or "the first time each round", a basic save against damage of its own, results it can't read. A reaction or free action is named too (its use is a choice). An ability that takes an action (Wicked Bite, Grab, Knockdown) isn't given by the hit at all: neither asked nor named.
 - **Asked, with a rest for the GM**: a condition the hit gives whatever the save says (Camel Spit's dazzled), hit points the attacker gains (Siphon Life), a result shifted by a degree (Tickle).
 - **The hand-over** (`handOver: "strikeHit"`): the attack card is left alone until `api.strikeHit({ card, degree, dealt })`. The older hand-over, "poison", asked at the roll: it poisoned a creature when a reaction had turned the hit into a miss, or a block had taken the whole blow. An older Encounter Runner that still says "poison" gets its poisons as before and no riders.
+- **A blow that dealt nothing** leaves its poison in `left` with `nothing: true`: said as a fact, never as something for the GM to do.
 - **Once a card**: the first call marks the attack card (`strikeHit`), so a reload or a second page asks nothing twice.
 
 ## How it works

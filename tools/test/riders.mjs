@@ -122,7 +122,7 @@ export async function riderTests(root = new URL("../../", import.meta.url).href)
     assert.equal(a.rolled.length, 0);
     const none = await RD.strikeHit({ card: hit.id, degree: 2, dealt: false });
     await idle();
-    assert.deepEqual([a.rolled.length, none.took, none.left.map(l => l.name)], [0, [], ["Viper Venom"]]);
+    assert.deepEqual([a.rolled.length, none.took, none.left.map(l => [l.name, l.nothing])], [0, [], [["Viper Venom", true]]]);
     assert.deepEqual(await RD.strikeHit({ card: hit, degree: 2, dealt: true }), { took: ["Viper Venom", "Grotesque Gift"], left: [] });
     await idle();
     assert.deepEqual([a.rolled.length, exposed(a).length, asks(a).length], [2, 1, 1]);

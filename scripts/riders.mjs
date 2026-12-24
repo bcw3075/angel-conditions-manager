@@ -26,7 +26,7 @@ async function strikeOf(message) {
   return { weapon, attacker: weapon?.actor ?? message?.actor ?? null };
 }
 
-/** What a hit gives, worked out and nothing written: { ask: [{ item, read }], took: [names], left: [{ name, why }] }. The poisons in `took`
+/** What a hit gives, worked out and nothing written: { ask: [{ item, read }], took: [names], left: [{ name, why }] }; nothing: true on one that needs nobody. The poisons in `took`
     are asked by afflict.mjs. */
 export function planHit(attacker, weapon, target, { degree = 2, dealt = null } = {}) {
   const out = { ask: [], took: [], left: [] },
@@ -34,7 +34,7 @@ export function planHit(attacker, weapon, target, { degree = 2, dealt = null } =
   for (const { item, save } of poisons) {
     if (!afflictOn()) out.left.push({ name: item.name, why: "afflictions are switched off" });
     else if (!save) out.left.push({ name: item.name, why: "its save can't be read" });
-    else if (dealt === false) out.left.push({ name: item.name, why: "the blow dealt no damage, so no save was asked" });
+    else if (dealt === false) out.left.push({ name: item.name, why: "the blow dealt no damage, so no save was asked", nothing: true });
     else out.took.push(item.name);
   }
   for (const slug of new Set(weapon?.system?.attackEffects?.value ?? [])) {
