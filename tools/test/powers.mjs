@@ -313,17 +313,20 @@ export async function powerTests(root = new URL("../../", import.meta.url).href)
     const it = power("Terrifying Croak"),
       m = await card(it),
       a = goblin(),
+      b = goblin(),
       gone = m.update.bind(m);
     m.update = async (...x) => {
       if (Object.keys(x[0] ?? {}).some(k => k.includes("spellSaves"))) throw new Error("the card is gone");
       return gone(...x);
     };
     await row(m, it, a, 1);
+    await row(m, it, b, 0);
     const i = game.messages.contents.indexOf(m);
     if (typeof m.delete === "function") await m.delete();
     else game.messages.contents.splice(i, 1);
     const got = await SS.saveSettled(m.id, a.token.id, { wait: 30 });
     assert.deepEqual([got?.degree, got?.on.length], [1, 1]);
+    assert.equal((await SS.saveSettled(m.id, b.token.id, { wait: 30 }))?.degree, 0);
   });
 
   await check("pw-15 hit points and conditions together: a reroll gives back the first result's and deals the new one's; Undo gives back all, once", async () => {

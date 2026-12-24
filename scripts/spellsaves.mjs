@@ -486,7 +486,7 @@ export function saveReads(item) {
 export async function saveSettled(messageId, tokenId, { stat = null, wait = 4000, base = false } = {}) {
   const until = Date.now() + wait;
   for (;;) {
-    const card = game.messages.get(messageId) ?? game.messages.contents.findLast(m => m.flags?.[ID]?.keptFor === messageId), /* deleted meanwhile: keepRows's own card */
+    const card = game.messages.get(messageId) ?? game.messages.contents.findLast(m => m.flags?.[ID]?.keptFor === messageId && Object.keys(m.flags[ID].spellSaves ?? {}).some(k => k === tokenId || k.startsWith(`${tokenId}-`))), /* deleted meanwhile: keepRows's own card */
       all = card?.flags?.[ID]?.spellSaves ?? {},
       e = (stat ? all[`${tokenId}-${stat}`] : null) ?? all[tokenId] ?? Object.entries(all).find(([k]) => k.startsWith(`${tokenId}-`))?.[1];
     if (e) {
