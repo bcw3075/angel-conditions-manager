@@ -57,6 +57,7 @@ In a started fight, a creature's aura asks its save by itself (Stench, Frightful
 - (au-30) {unit} The setting off, its creature out of the fight, the aura deleted, a fight long gone.
 - (au-31) {unit} A record Foundry refuses.
 - (au-32) {unit} A critical failure's words, a push's two numbers, "those who fail also ...".
+- (au-33) {unit} An area and a save in a text the GM reads are words.
 - (au-17) {live} {player} A xulgath warrior walks up to Test Hero: the Save button (Test Player's click), sickened on a failure; Test Hero's turn starts inside: asked again; a success: the immunity, and no more asks.
 - (au-18) {live} A wall between them: nothing asked. The aura switched off on the sheet: nothing asked.
 - (au-19) {live} A living wildfire dies among creatures: the card names who PF2e's own template would catch, the button asks each once, the damage is one roll.

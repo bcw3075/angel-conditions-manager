@@ -114,8 +114,10 @@ export function plainText(html) {
       type = parts[0].replace(/^type:/, ""),
       dc = parts.map(p => /^dc:(\d+)/.exec(p)?.[1]).find(Boolean);
     return `${dc ? `DC ${dc} ` : ""}${type.charAt(0).toUpperCase()}${type.slice(1)} save`;
-  });
+  }).replace(/( save)\s+save\b/g, "$1");
   s = inlineDamageWords(s); /* 0.13.7: @Damage[(max(8,@item.rank*2))d6[mental]] has brackets inside: "8d6 mental" */
+  /* 0.14.8: an area with no words of its own: "a 10-foot emanation" */
+  s = s.replace(/(\ban?\s+)?@Template\[(?:type:)?(\w+)\|distance:(\d+)[^\]]*\](?!\{)/gi, (m, a, kind, n) => `${a ? (/^(?:8|11|18|8\d)$/.test(n) ? "an " : "a ") : ""}${n}-foot ${kind.toLowerCase()}`);
   s = s.replace(/@\w+\[[^\]]*\]\{([^}]*)\}/g, "$1").replace(/@\w+\[([^\]]*)\]/g, (m, inner) => inner.split(".").pop());
   return s
     .replace(/<[^>]+>/g, " ")

@@ -626,6 +626,11 @@ export async function auraTests(root = new URL("../../", import.meta.url).href) 
     assert.deepEqual([L.feetApart(at(0, 0), at(3, 1)), L.feetApart(at(0, 0), at(2, 2)), L.feetApart(at(0, 0), at(0, 0, 5)), L.feetApart(at(0, 0), at(0, 0, 20))], [15, 15, 5, 20]);
   });
 
+  await check("au-33 an area and a save in a text the GM reads are words, not Foundry's code", async () => {
+    const { plainText } = await from("dclogic.mjs");
+    assert.equal(plainText("each creature in a @Template[emanation|distance:10|traits:fire] (@Check[reflex|dc:19|basic] save), in a @Template[type:burst|distance:80], a @Template[cone|distance:30]{30-foot cone}"), "each creature in a 10-foot emanation (DC 19 Reflex save), in an 80-foot burst, a 30-foot cone");
+  });
+
   if (failed.length) throw new Error(`${failed.length} failed\n${failed.join("\n")}`);
   return n;
 }
