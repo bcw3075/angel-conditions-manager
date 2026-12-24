@@ -338,6 +338,12 @@ t("spell save results (0.12.1, Stupefy)", () => {
   assert.deepEqual(durationOf("for 10 minutes"), { value: 10, unit: "minutes", expiry: "turn-start", whose: "caster" });
   assert.deepEqual(durationOf("for an unlimited duration"), { unit: "unlimited" });
   assert.equal(durationOf("for the spell's duration").spell, true);
+  /* 0.14.7: fatigued ends by a night's rest: put on with no timer; stupefied with no time, and doomed (it can kill), stay the GM's */
+  const plain = t => [readResult(t).gm, readResult(t).conds.map(c => [c.slug, c.value, c.duration?.value ?? null])];
+  assert.deepEqual(plain("The target is Enfeebled 1 for 24 hours and Fatigued."), [false, [["enfeebled", 1, 24], ["fatigued", null, null]]]);
+  assert.equal(plain("It becomes Drained 1 and Doomed 1.")[0], true);
+  assert.equal(plain("It becomes Stupefied 1.")[0], true);
+  assert.deepEqual(durationOf("for 1d4 rounds"), { value: null, dice: "1d4", unit: "rounds", expiry: "turn-start", whose: "caster" });
   assert.equal(spellDuration("1 minute").unit, "minutes");
   assert.equal(spellDuration("varies"), null);
   assert.equal(spellDuration("1 minute", true), null);
@@ -348,6 +354,8 @@ t("spell save results (0.12.1, Stupefy)", () => {
     ),
     ["Ogre: Stupefied 1 for 1 round."]
   );
+  /* only persistent damage: nothing is lost yet, so it isn't "takes 0" */
+  assert.deepEqual(spellSaveWords([{ state: "damage", name: "Ogre", total: 0, types: ["fire"], formula: "1d4 persistent fire" }]), ["Ogre starts taking 1d4 persistent fire damage."]);
   assert.deepEqual(spellSaveWords([{ state: "gm", name: "Ogre", text: "x" }], { gm: false }), []);
   assert.equal(spellSaveWords([{ state: "gm", name: "Ogre", text: "x" }])[0], "Ogre: left to you (x).");
 });

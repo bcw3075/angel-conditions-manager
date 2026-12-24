@@ -810,14 +810,32 @@ export function stackOf(sentence) {
 export function durationOf(words) {
   const t = String(words ?? "").toLowerCase();
   const m =
-    /until the (start|end) of (your|its|their|the target's|the creature's) next turn|(for an unlimited duration|permanently)|(for the (?:spell's )?duration|for as long as the spell lasts)|for (\d+|one|two|three|four|five|six|ten|a|an) (round|minute|hour|day)s?\b/.exec(
+    /until the (start|end) of (your|its|their|the target's|the creature's) next turn|(for an unlimited duration|permanently)|(for the (?:spell's )?duration|for as long as the spell lasts)|for (\d+d\d+(?: ?\+ ?\d+)?|\d+|one|two|three|four|five|six|ten|a|an) (round|minute|hour|day)s?\b/.exec(
       t
     ); /* 0.14.3: the first phrase in the words, whichever kind it is ("enfeebled 3 for 1 minute and enfeebled 2 permanently") */
   if (!m) return null;
   if (m[1]) return { value: 1, unit: "rounds", expiry: `turn-${m[1]}`, whose: m[2] === "your" ? "caster" : "self" };
   if (m[3]) return { unit: "unlimited" };
   if (m[4]) return { spell: true };
-  return { value: num(m[5]), unit: `${m[6]}s`, expiry: "turn-start", whose: "caster" };
+  /* 0.14.7: "Stupefied 1 for 1d4 rounds": rolled when it goes on (rolledTime) */
+  return { value: num(m[5]), ...(/d/.test(m[5]) ? { dice: m[5].replace(/ /g, "") } : {}), unit: `${m[6]}s`, expiry: "turn-start", whose: "caster" };
+}
+
+/** 0.14.7: the times of one result that are rolled ("1d4 rounds"), each kind of dice once: roll(dice) answers its total. The conditions
+    come back with that number, the dice kept for the words. */
+export async function rolledTimes(conds, roll) {
+  const got = {},
+    out = [];
+  for (const c of conds) {
+    const dice = c.duration?.dice;
+    if (!dice) {
+      out.push(c);
+      continue;
+    }
+    got[dice] ??= Math.max(1, Number(await roll(dice)) || 1);
+    out.push({ ...c, duration: { ...c.duration, value: got[dice] } });
+  }
+  return out;
 }
 
 /** A spell's own duration text ("1 minute", "10 minutes", "1 round") as a duration, or null (sustained, varies, none). */
@@ -877,7 +895,7 @@ export function readResult(words, { base = null, spellDur = null, crit = false }
     let own = sentences[0].slice(as[0].length); /* review 4: only the prefix; what follows is read like any sentence */
     /* 0.14.4: "As failure, but for 1 minute", "but permanently", "but the conditions are permanent": the same conditions with that time */
     const time =
-      /^(?:the (?:conditions?|effects?) (?:lasts?|is|are) )?(for (?:\d+|one|two|three|four|five|six|ten|a|an) (?:round|minute|hour|day)s?|permanent(?:ly)?)\.?$/i.exec(
+      /^(?:the (?:conditions?|effects?) (?:lasts?|is|are) )?(for (?:\d+d\d+(?: ?\+ ?\d+)?|\d+|one|two|three|four|five|six|ten|a|an) (?:round|minute|hour|day)s?|permanent(?:ly)?)\.?$/i.exec(
         own
       );
     if (time) {
@@ -1045,7 +1063,7 @@ export function readResult(words, { base = null, spellDur = null, crit = false }
       .replace(DAMAGE_PHRASE, " ")
       .replace(condRe, " ")
       .replace(
-        /\b(until the (start|end) of (your|its|their|the target's|the creature's) next turn|for an unlimited duration|permanently|for the (spell's )?duration|for the duration of the spell|for as long as the spell lasts|for (\d+|one|two|three|four|five|six|ten|a|an) (round|minute|hour|day)s?)\b/gi,
+        /\b(until the (start|end) of (your|its|their|the target's|the creature's) next turn|for an unlimited duration|permanently|for the (spell's )?duration|for the duration of the spell|for as long as the spell lasts|for (\d+d\d+(?: ?\+ ?\d+)?|\d+|one|two|three|four|five|six|ten|a|an) (round|minute|hour|day)s?)\b/gi,
         " "
       );
     left = left
@@ -1073,7 +1091,7 @@ export function readResult(words, { base = null, spellDur = null, crit = false }
       for (const d of s
         .slice(0, es.at)
         .matchAll(
-          /\b(?:for (?:\d+|one|two|three|four|five|six|ten|a|an) (?:round|minute|hour|day)s?|until the (?:start|end) of [^,.;]*? next turn)/gi
+          /\b(?:for (?:\d+d\d+(?: ?\+ ?\d+)?|\d+|one|two|three|four|five|six|ten|a|an) (?:round|minute|hour|day)s?|until the (?:start|end) of [^,.;]*? next turn)/gi
         ))
         if (found.some(f => f.index > d.index + d[0].length && f.index < es.at)) durAt = d.index;
     /* 0.14.3: a time said first ("Until the end of its next turn, the target is stupefied 2 and fascinated") is every condition's that
@@ -1100,6 +1118,7 @@ export function readResult(words, { base = null, spellDur = null, crit = false }
         out.gm = true;
         return;
       }
+      if (OWN_END.has(slug) && own?.dice) out.rest = true; /* 0.14.7: its own rules end it: the rolled time is said, not dropped */
       const escape = es && f.index < es.at && f.index > durAt && slug !== "prone" && !OWN_END.has(slug) ? { dc: es.dc } : null;
       const walk = walkStart && slug === "slowed" ? { ...walkStart } : was?.walk ? { ...was.walk } : null;
       const stack =
@@ -1122,9 +1141,10 @@ export function readResult(words, { base = null, spellDur = null, crit = false }
                 : spellDur;
       /* review 2: no phrase and no duration of the spell's own to take: the GM decides how long, unless what ends it is read (an
          Escape, a walking value; a new save is known only after the whole degree is read, below) */
-      /* 0.14.2 (Angel's call): sickened from anything but a spell ends by Retch (the DC feature's button), so it isn't open */
+      /* 0.14.2 (Angel's call): sickened from anything but a spell ends by Retch (the DC feature's button), so it isn't open. 0.14.7: nor
+         is fatigued, which a night's rest ends (an attic whisperer's "Enfeebled 1 for 24 hours and Fatigued") */
       const open =
-        !d && !OWN_END.has(slug) && !NO_SPELL_DURATION.has(slug) && !dur && !was && !escape && !walk && !(slug === "sickened" && !spellDur);
+        !d && !OWN_END.has(slug) && !NO_SPELL_DURATION.has(slug) && !dur && !was && !escape && !walk && !(["sickened", "fatigued"].includes(slug) && !spellDur);
       const c = {
         ...(was ?? {}),
         slug,
@@ -1515,9 +1535,11 @@ export function spellSaveWords(rows, { undone = false, gm = true, head = null } 
           ? ` while the spell is Sustained (up to ${d.value} ${d.value === 1 ? d.unit.replace(/s$/, "") : d.unit})`
           : d.value === 0
             ? " until the end of the turn"
-            : ` for ${d.value} ${d.value === 1 ? d.unit.replace(/s$/, "") : d.unit}${d.expiry === "turn-end" ? " (to a turn's end)" : ""}`;
+            : ` for ${d.value} ${d.value === 1 ? d.unit.replace(/s$/, "") : d.unit}${d.dice ? ` (${d.dice})` : ""}${d.expiry === "turn-end" ? " (to a turn's end)" : ""}`;
   for (const r of rows ?? []) {
-    if (r.state === "damage")
+    /* live 2026-12-24: a fire scamp's persistent fire read "takes 0 fire damage" */
+    if (r.state === "damage" && !r.total && /persistent/.test(r.formula ?? "")) out.push(`${r.name} starts taking ${r.formula.replace(/[{}]/g, "").replace(/, /g, " and ")} damage.`);
+    else if (r.state === "damage")
       out.push(`${r.name} takes ${r.total} ${r.types?.length ? `${r.types.join(" and ")} ` : ""}damage (${r.formula}).`);
     else if (r.state === "on" && r.add)
       out.push(`${r.name}: ${label(r)} (${r.instead ? `already ${r.instead.replace(/-/g, " ")}: ` : ""}raised by ${r.add}).`);
