@@ -35,7 +35,8 @@ function turnClock(owner) {
 /** An effect a creature gives itself "until the start of its next turn" outside its own turn (0.14.8; Reactive Shield just before its
     turn): PF2e counts a whole round, so it stayed up through that turn and to the next one. Only what is surely its own: PF2e's Raise a
     Shield (it names no origin), or an effect that names its bearer as the origin. An effect dropped on it that names nobody may be somebody
-    else's, and stays. On the page that makes it, before it is made; what this module makes has its time worked out already. */
+    else's, and stays. A familiar's stays too: PF2e never
+    ends one at its master's turn. On the page that makes it, before it is made; what this module makes has its time worked out already. */
 const RAISE_SHIELD = "2YgXoHvJfrDHucMr";
 /** PF2e's own effect: its buttons copy it from the compendium without saying where it came from, so its slug or name tells too. */
 const isRaise = item =>
@@ -46,7 +47,7 @@ export function ownTurnTime(item, _data, options, userId) {
   if (userId !== game.user.id || item.type !== "effect" || options?.keepId || item.flags?.[ID]) return;
   const actor = item.parent ?? item.actor,
     d = item.system?.duration;
-  if (!actor || d?.unit !== "rounds" || d.expiry !== "turn-start" || !(d.value >= 1)) return;
+  if (!actor || actor.isOfType?.("familiar") || d?.unit !== "rounds" || d.expiry !== "turn-start" || !(d.value >= 1)) return;
   const from = item.system.context?.origin?.actor;
   if (from ? from !== actor.uuid : !isRaise(item)) return;
   const clock = turnClock(actor),

@@ -470,12 +470,19 @@ export function world({ time = 1000 } = {}) {
       });
       combat.update = async ch => merge(combat, ch);
       Object.defineProperty(combat, "combatant", { get: () => combat.turns[combat.turn] ?? null });
+      /* PF2e's CombatantPF2e.onStartTurn */
+      const began = () => {
+        const c = combat.combatant;
+        if (c) c.flags = merge(c.flags ?? {}, { pf2e: { roundOfLastTurn: combat.round } });
+      };
+      began();
       combat.next = () => {
         if (++combat.turn >= combat.turns.length) {
           combat.turn = 0;
           combat.round++;
           game.time.worldTime += 6;
         }
+        began();
         return combat.combatant;
       };
       game.combat = combat;

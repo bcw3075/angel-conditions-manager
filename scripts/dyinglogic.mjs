@@ -153,14 +153,6 @@ export function dyingAtRoll(options = []) {
   return null;
 }
 
-/** Has a creature's turn begun since a moment of the fight (0.14.8)? Its reaction, and what it is spent on, comes back then. used, now:
-    { round, turn } (turn: the place in the order of whose turn it was); own: the creature's own place. A turn that was running at `used`
-    is not a new one. */
-export function begunSince(used, now, own) {
-  const next = used.turn < own ? used.round : used.round + 1;
-  return now.round > next || (now.round === next && now.turn >= own);
-}
-
 /** Feats that keep a character from losing what the rules take (as PF2e Workbench reads them). Ferocity: at 0 HP, stay at 1 HP and gain
     wounded +1 instead of dropping, once a day (Incredible Ferocity: once an hour; Undying Ferocity: temporary HP equal to the level);
     Numb to Death and Bounce Back: once a day, losing dying gives no wounded. */

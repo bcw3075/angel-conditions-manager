@@ -39,7 +39,6 @@ import {
   USED,
   usedEffect,
   sparedWounded,
-  begunSince,
   ferocity,
   initiativeBefore,
   heldItems,
@@ -540,30 +539,22 @@ function reactionLeft(actor) {
   } catch (e) {
     console.warn(`${ID} | the Encounter Builder's reactionReady`, e);
   }
-  const mine = combatantOf(actor),
-    combat = mine?.parent;
-  if (!combat) return true;
+  const mine = combatantOf(actor);
+  if (!mine) return true;
   const last = game.messages.contents.findLast(x => {
-      const d = x.flags?.[ID]?.dyingCard;
-      return d?.actor === actor.uuid && d.kind === "ferocity" && !d.undone;
-    }),
-    at = last?.flags[ID].dyingCard.words?.at;
-  if (at?.combat !== combat.id) return true;
-  const place = id => combat.turns.findIndex(c => c.id === id),
-    then = place(at.who); /* the order may have moved since */
-  return begunSince(
-    { round: at.round, turn: then < 0 ? at.turn : then },
-    { round: combat.round ?? 0, turn: combat.turn ?? 0 },
-    place(mine.id)
-  );
+    const d = x.flags?.[ID]?.dyingCard;
+    return d?.kind === "ferocity" && !d.undone && d.words?.at?.combatant === mine.id;
+  });
+  return !last || last.flags[ID].dyingCard.words.at.turn !== lastTurnOf(mine);
 }
-/** The moment of the fight now, for `reactionLeft`. */
-const momentOf = combat =>
-  combat ? { combat: combat.id, round: combat.round ?? 0, turn: combat.turn ?? 0, who: combat.combatant?.id ?? null } : null;
+/** The round its last turn began in, as PF2e notes it when a turn starts (null before its first). Not worked out from the order: a
+    knock-out, a delay or a removed creature moves that between two blows. */
+const lastTurnOf = combatant => combatant.flags?.pf2e?.roundOfLastTurn ?? null;
 
 /** A monster's Ferocity (0.14.4), used without asking as a character's is: 1 HP and wounded +1. The card's Undo is the GM's "Let it die". */
 async function monsterFerocity(actor, token, combatant, snap, facts, { name, hours }) {
-  const made = [];
+  const made = [],
+    at = combatant ? { combatant: combatant.id, turn: lastTurnOf(combatant) } : null; /* read first: the turn may go on meanwhile */
   await actor.update({ "system.attributes.hp.value": 1 });
   await notDead(actor, combatant);
   await actor.increaseCondition("wounded");
@@ -575,7 +566,7 @@ async function monsterFerocity(actor, token, combatant, snap, facts, { name, hou
   return card(
     actor,
     token,
-    { kind: "ferocity", monster: name, wounded: valueOf(actor, "wounded"), woundedFrom: snap.wounded, at: momentOf(combatant?.parent) },
+    { kind: "ferocity", monster: name, wounded: valueOf(actor, "wounded"), woundedFrom: snap.wounded, at },
     { snap, made, facts, combatant }
   );
 }
@@ -636,7 +627,7 @@ export async function letDie(message) {
   if (!actor) return false;
   if (hpOf(actor) > 0) return true; /* healed since: only the card's own change is taken back */
   await hushed(actor, () => notDead(actor, combatantOf(actor)));
-  await enemyDown(actor, { ...(d.facts ?? {}), noSave: true });
+  await enemyDown(actor, { ...(d.facts ?? {}), noSave: true, reactionSpent: null });
   return true;
 }
 
@@ -652,7 +643,7 @@ export async function knockedOutInstead(message) {
   await hushed(actor, () => actor.setFlag(ID, MARK, true));
   if (hpOf(actor) <= 0) await hushed(actor, () => notDead(actor, combatantOf(actor))); /* 0.14.4: PF2e's own mark, put back by the Undo */
   /* 0.14.3: the GM's word that it lives: a blow that would have killed outright (massive damage, a death effect) only knocks it out */
-  await knockout(actor, { ...(d.facts ?? {}), instant: null, noFerocity: true, dropped: d.facts?.dropped !== false });
+  await knockout(actor, { ...(d.facts ?? {}), instant: null, noFerocity: true, reactionSpent: null, dropped: d.facts?.dropped !== false });
   return true;
 }
 

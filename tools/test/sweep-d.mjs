@@ -264,14 +264,36 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
       w.peace();
     }
   });
-  await check("dy-24 the order moves between the two blows: still counted from whose turn it was", async () => {
-    const h = w.actor({ name: "Hero" }),
-      a = await orc(),
-      c = fight(h, a);
-    assert.equal(await stays(a), "1 wounded 1"); /* on the hero's turn */
-    c.turns.reverse();
-    c.turn = 1; /* the hero's turn still, now last */
-    assert.equal(await stays(a), "0 wounded 1");
+  await check("dy-24 the order moves between the two blows: only its own turn counts", async () => {
+    const trio = async names => {
+      const m = await orc();
+      return [m, fight(...names.map(n => (n === "M" ? m : w.actor({ name: n }))))];
+    };
+    /* its turn came, then a knock-out moved the hero behind it: back */
+    let [m, c] = await trio(["H", "M", "Z"]);
+    assert.equal(await stays(m), "1 wounded 1");
+    c.next();
+    c.next();
+    c.turns.splice(1, 0, c.turns.shift());
+    assert.equal(await stays(m), "1 wounded 2");
+    w.peace();
+    /* used after its turn, the hero moved up in the next round, its turn still to come: not back */
+    [m, c] = await trio(["X", "M", "H"]);
+    c.next();
+    c.next();
+    assert.equal(await stays(m), "1 wounded 1");
+    c.next();
+    c.turns.unshift(c.turns.pop());
+    c.turn = 1;
+    assert.equal(await stays(m), "0 wounded 1");
+    w.peace();
+    /* the creature whose turn it was is gone from the fight, and its own turn has come: back */
+    [m, c] = await trio(["S", "M", "Z"]);
+    assert.equal(await stays(m), "1 wounded 1");
+    c.next();
+    c.turns.shift();
+    c.turn = 0;
+    assert.equal(await stays(m), "1 wounded 2");
   });
   await check(
     "dy-24 PF2e's undo of the blow gives the reaction back; another creature's, another fight's and no fight's don't count",
