@@ -82,6 +82,7 @@ export async function onStrikeRiders(message, { degree = null, dealt = null, han
 /** Ask a creature a save an ability of another gives (a Strike's rider; an aura, a death power: aurasaves.mjs): a card with a Save button for
     one a player owns, rolled at once for any other. ask: { stat, dc (the text's), options, twice }; extra: kept on the card. */
 export async function askSave(target, item, { token = tokenOf(target), ask, words, extra = {} }) {
+  if (!target.saves?.[ask.stat]) return null; /* nothing to roll it with */
   const card = await ChatMessage.implementation.create({
     speaker: ChatMessage.implementation.getSpeaker({ token: token?.document ?? token, actor: target }),
     content: `<p>${esc(words)}</p>`,

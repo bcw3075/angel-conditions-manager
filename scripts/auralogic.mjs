@@ -12,10 +12,11 @@ const TURN = "(?:its|their|the) turn";
 export function auraMoments(html) {
   const text = plainText(html),
     out = { enter: false, start: false, end: false };
-  for (const s of sentences(text)) {
+  for (const said of sentences(text)) {
+    const s = said.replace(/,? \buntil the (?:start|end) of [a-z' ]*?turns?\b/gi, ""); /* "Dazzled until the start of its next turn" is no moment */
     if (/\bteleport/i.test(s)) continue;
     if (new RegExp(`\\b(?:enters?|entering|moves? into)\\b(?=[^.]*\\b${PLACE})`, "i").test(s) && !/\benters? or leaves?\b/i.test(s)) out.enter = true;
-    if (new RegExp(`\\b(?:starts?|starting|begins?|beginning)\\b[^.]{0,12}\\b${TURN}(?! of)`, "i").test(s) && !/\buntil\b[^.]*\bstart/i.test(s) && !/\btrigger\b/i.test(s)) out.start = true;
+    if (new RegExp(`\\b(?:starts?|starting|begins?|beginning)\\b[^.]{0,12}\\b${TURN}(?! of)`, "i").test(s) && !/\btrigger\b/i.test(s)) out.start = true;
     if (new RegExp(`\\b(?:ends|ending)\\b ${TURN} (?:with)?in\\b`, "i").test(s)) out.end = true;
   }
   if (out.enter || out.start || out.end) return out;
@@ -41,13 +42,19 @@ export function auraWho(html) {
   };
 }
 
-/** Is a creature one the aura is for? who: auraWho's; c: { traits (a Set or list), living, ally (on the aura's own side) }. An aura asks
+/** Is a creature of a kind a text names? By its traits or a word of its names ("nongrothlut": a grothlut has no such trait). */
+const ofKind = (kinds, { traits, names = "" }) => {
+  const has = new Set([...(traits ?? []), ...String(names).toLowerCase().split(/[^a-z]+/)]);
+  return kinds.some(k => has.has(k));
+};
+
+/** Is a creature one the aura is for? who: auraWho's; c: { traits (a Set or list), names, living, ally (on the aura's own side) }; bearer:
+    the aura's creature's { traits, names }. "Its choice" of whom, or a kind its own creature isn't of, stays with its enemies. An aura asks
     only its creature's enemies unless its text names who is left out (the coordinator's pick, 2026-12-24). */
-export function auraFor(who, c) {
-  const traits = new Set(c.traits ?? []);
+export function auraFor(who, c, bearer = null) {
   if (who.living && !c.living) return false;
-  if (who.not.some(t => traits.has(t))) return false;
-  if (who.enemies || !who.not.length) return !c.ally;
+  if (ofKind(who.not, c)) return false;
+  if (who.enemies || who.choice || !who.not.length || (bearer && !ofKind(who.not, bearer))) return !c.ally;
   return true;
 }
 
@@ -103,12 +110,14 @@ export function basicDamage(html) {
     the creature's name and kind, to tell "when the leshy dies" from "when a creature dies". ask is null when the GM does it by hand; hand:
     why. */
 export function deathPower(html, { name = "", type = "passive" } = {}) {
-  if (type !== "passive") return null;
-  const text = plainText(html),
-    words = String(name).toLowerCase().split(/[^a-z]+/).filter(w => w.length > 2);
+  const text = plainText(html);
+  if (type !== "passive" && !/\bmust use this reaction\b/i.test(text)) return null;
+  const
+ words = String(name).toLowerCase().split(/[^a-z]+/).filter(w => w.length > 2);
   const mine = sentences(text).find(s => {
-    const m = /^(?:Trigger )?(?:(?:When|If|Once) )?(?:the|a|an)?\s*([\w' -]{2,40}?) (?:dies|is destroyed|is killed|is slain|is reduced to 0 Hit Points)\b/i.exec(s);
-    return !!m && (m[1].toLowerCase().split(/[^a-z]+/).some(w => words.includes(w)) || /\belemental\b/i.test(m[1]));
+    const m = /(?:^|\bTrigger )(?:(?:When|If|Once) )?(?:the|a|an)?\s*([\w' -]{2,40}?) (?:dies|is destroyed|is killed|is slain|is reduced to 0 Hit Points)\b/i.exec(s);
+    const last = m?.[1].toLowerCase().split(/[^a-z']+/).at(-1); /* "the revenant's murderer" is somebody else */
+    return !!last && (words.includes(last) || last === "elemental");
   });
   if (!mine || /\b\d+(?:d\d+)? days\b|\bdays\b/i.test(mine)) return null;
   const area = /@Template\[(?:type:)?(?:emanation|burst)\|distance:(\d+)/i.exec(String(html ?? "")),
@@ -117,6 +126,7 @@ export function deathPower(html, { name = "", type = "passive" } = {}) {
   if (!ask) return no("no save in its text");
   if (!area) return no("its area can't be read");
   if (/\bcreatures? (?:in|within) [^.,]{0,40}\bthat (?:have|has|had|are|is)\b|\bif (?:the|it|they)\b[^.]*\bstill\b|\bwhile they have\b/i.test(text)) return no("not everyone in its area");
+  if (/\bwhat would have been (?:its|their) next turn\b/i.test(text)) return no("it comes later than its death");
   if (/\beffects? of an?\b/i.test(mine)) return no("it works as a spell");
   return { ask, feet: Number(area[1]), hand: null };
 }

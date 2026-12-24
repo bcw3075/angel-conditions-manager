@@ -40,7 +40,7 @@ import { maneuverKind } from "./maneuverlogic.mjs";
 import { maneuverHooks, maneuverCardKind, handleManeuver, renderManeuver, grip, turnEdge, holdersOf } from "./maneuvers.mjs";
 import { dcHooks, renderDcs, dcsOf, setDC, rollReduce, handleReduce, recordOf } from "./dcs.mjs";
 import { renderRider, strikeHit } from "./riders.mjs";
-import { asksOpen, auraHooks, auraSavesOn, deathPowersOf, renderDeath } from "./aurasaves.mjs";
+import { asksOpen, asksSettled, auraHooks, auraSavesOn, deathPowersOf, renderDeath } from "./aurasaves.mjs";
 import { renderSpellSaves, renderAreaSave, saveReads, saveSettled, tiedHooks } from "./spellsaves.mjs";
 import { spellDamageHooks, stampDamageTargets, renderSpellDamage, handleSpellDamage, spellDamageKind } from "./spelldamage.mjs";
 import { mirrorCard, mirrorHooks, renderMirror, resolveMirror, mirrorOf, mirrorWrap } from "./mirror.mjs";
@@ -651,6 +651,8 @@ Hooks.once("ready", () => {
     strikeHit: opts => strikeHit(opts ?? {}),
     /** The saves auras have asked in a fight that nobody has rolled yet (0.14.8): [{ card, name, source }]. */
     asksOpen: combat => asksOpen(combat ?? game.combat),
+    /** On the active GM's page: once every automatic job started so far is done, so asksOpen lists what a move just asked (0.14.8). */
+    asksSettled: () => asksSettled(),
     /** What a creature's own texts say it does as it dies (0.14.8): [{ item, power: { ask, feet, hand } }]. */
     deathPowersOf: actor => deathPowersOf(actor),
     /** Mirror Image (0.13.7) for a card another module made: before applying an attack's damage, ask whether an image took it.
@@ -885,6 +887,7 @@ Hooks.once("ready", () => {
     "saveSettled",
     "strikeHit",
     "asksOpen",
+    "asksSettled",
     "deathPowersOf",
     "mirrorImage",
     "mirrorOf",

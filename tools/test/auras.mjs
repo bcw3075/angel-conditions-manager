@@ -1,4 +1,4 @@
-/* A creature's aura with a save and what it does as it dies (0.14.8: au-1 to au-16), on PF2e 8.7.2's own texts (fixtures/auras.json), in
+/* A creature's aura with a save and what it does as it dies (0.14.8: au-1 to au-16, au-20 to au-22), on PF2e 8.7.2's own texts (fixtures/auras.json), in
    the stand-in world with a square grid. `node tools/test/auras.mjs <repo>` runs them against another copy of the module. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -145,9 +145,9 @@ export async function auraTests(root = new URL("../../", import.meta.url).href) 
   });
   await check("au-3 its own side is left alone; a text that names who is left out asks everybody else (Piteous Moan)", async () => {
     const s = stage(),
-      x = being(s, 0, 0, { powers: ["Stench", "Piteous Moan"], traits: ["grothlut"] }),
+      x = being(s, 0, 0, { name: "Grothlut", powers: ["Stench", "Piteous Moan"], traits: ["mindless"] }),
       ally = being(s, 2, 0),
-      kin = being(s, 3, 0, { traits: ["grothlut"] }),
+      kin = being(s, 3, 0, { name: "Grothlut", traits: ["mindless"] }),
       c = w.fight(ally, kin, x);
     await starts(c);
     await next(c);
@@ -337,7 +337,7 @@ export async function auraTests(root = new URL("../../", import.meta.url).href) 
   });
   await check("au-14 a death power with no save is said, not asked (Verdant Burst); a creature still up, or with no such text, says nothing", async () => {
     const s = stage(),
-      leshy = being(s, 0, 0, { name: "Root Leshy", powers: ["Verdant Burst"], hp: 5 }),
+      leshy = being(s, 0, 0, { name: "Root Leshy Groundskeeper", powers: ["Verdant Burst"], hp: 5 }),
       plain = being(s, 1, 0, { powers: ["Stench"], hp: 5 }),
       up = being(s, 2, 0, { name: "Living Wildfire", powers: ["Explosion"], hp: 5 });
     w.fight(leshy, plain, up);
@@ -363,6 +363,51 @@ export async function auraTests(root = new URL("../../", import.meta.url).href) 
       w.settings.set("deathPowers", true);
     }
   });
+  await check("au-20 a hazard in the fight is asked nothing, a creature its aura may leave out only if it is an enemy; a save it hasn't got isn't asked", async () => {
+    const s = stage(),
+      x = being(s, 0, 0, { powers: ["Stench", "Distortion Field"], hp: 50 }),
+      trap = being(s, 1, 0, { type: "hazard", side: null }),
+      ally = being(s, 2, 0),
+      odd = being(s, 0, 1, { side: "party", saves: [2] }),
+      c = w.fight(trap, ally, odd, x);
+    delete odd.saves.fortitude;
+    await starts(c);
+    await next(c);
+    await next(c);
+    assert.deepEqual([trap.rolled.length, ally.rolled.length, odd.rolled.map(r => r.stat), AU.asksOpen(c).length], [0, 0, ["will"], 0]);
+    const save = asks(odd)[0].flags[ID].riderCard;
+    assert.match(save.aside, /only its enemies are asked/);
+  });
+  await check("au-21 what lasts in the aura ends when the aura is switched off, its creature hidden, the fight deleted; the chat's cards don't matter", async () => {
+    for (const how of ["off", "hidden", "deleted"]) {
+      const s = stage(),
+        x = being(s, 0, 0, { powers: ["Heat of the Forge"] }),
+        h = being(s, 1, 0, { side: "party", saves: [1, 1, 1] }),
+        c = w.fight(h, x);
+      await starts(c);
+      assert.equal(conds(h), "fatigued");
+      for (const m of [...game.messages.contents]) await m.delete();
+      if (how === "off") x.auras.clear();
+      if (how === "hidden") x.token.hidden = true;
+      if (how === "deleted") {
+        w.peace();
+        w.call("deleteCombat", c);
+        await idle();
+      } else await next(c);
+      assert.equal(conds(h), "", how);
+    }
+  });
+  await check("au-22 the last creature's turn end belongs to its own round", async () => {
+    const s = stage(),
+      x = being(s, 0, 0, { powers: ["Ripping Gaze"] }),
+      h = being(s, 1, 0, { side: "party", saves: [3, 3] }),
+      c = w.fight(x, h);
+    await starts(c);
+    await next(c);
+    c.previous = { combatantId: c.combatant.id, round: c.round };
+    await next(c);
+    assert.equal(Object.values(c.flags[ID].auraAsks)[0].r, 1);
+  });
   await check("au-16 the reader: moments, who, distance", async () => {
     const m = k => L.auraMoments(TEXTS[k].html),
       on = k => m(k) && Object.keys(m(k)).filter(x => m(k)[x]).join("+");
@@ -373,6 +418,9 @@ export async function auraTests(root = new URL("../../", import.meta.url).href) 
     assert.deepEqual(L.auraWho(TEXTS["Unluck Aura"].html).not, ["animal", "gremlin", "kholo"]);
     assert.equal(L.auraFor({ enemies: false, living: false, not: [] }, { ally: true }), false);
     assert.equal(L.auraFor({ enemies: false, living: false, not: ["goblin"] }, { ally: true, traits: ["human"] }), true);
+    const mummer = "<p>20 feet. An enemy that enters or starts its turn in the aura must succeed at a @Check[will|dc:25] save or become Dazzled until the start of its next turn.</p>";
+    assert.deepEqual(L.auraMoments(mummer), { enter: true, start: true, end: false });
+    assert.equal(L.deathPower("<p>If the revenant's murderer dies, the revenant is immediately destroyed.</p>", { name: "Revenant" }), null);
     /* the same as feetBetween on the flat; straight up is counted from the top of the space */
     const at = (col, row, z = 0) => ({ col, row, w: 1, h: 1, z, tall: 5 });
     assert.deepEqual([L.feetApart(at(0, 0), at(3, 1)), L.feetApart(at(0, 0), at(2, 2)), L.feetApart(at(0, 0), at(0, 0, 5)), L.feetApart(at(0, 0), at(0, 0, 20))], [15, 15, 5, 20]);

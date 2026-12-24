@@ -389,7 +389,7 @@ export async function onSpellSave(saver, save, message, slot) {
   }
   /* 0.14.8: an aura's or a death power's basic save: nobody else rolls its damage. An aura's is rolled anew each time, a death power's once
      for everyone it catches */
-  const hurt = rider && basic && !still && !immuneByTrait(actor, spell, caster) ? basicDamage(html) : null;
+  const hurt = (asked?.aura || asked?.use) && basic && !still && !immuneByTrait(actor, spell, caster) ? basicDamage(html) : null;
   if (hurt) {
     try {
       const use = asked?.use ?? asked?.id;
@@ -413,7 +413,10 @@ export async function onSpellSave(saver, save, message, slot) {
   }
   if (asked?.aura?.inside)
     for (const r of rows) {
-      if (r.state === "on" && r.effect && r.duration?.unit === "unlimited") r.inside = true;
+      if (r.state === "on" && r.effect && r.duration?.unit === "unlimited") {
+        r.inside = true;
+        await actor.items.get(r.effect)?.update({ [`flags.${ID}.inAura`]: { combat: asked.aura.combat, key: asked.aura.key } }); /* aurasaves.mjs ends it */
+      }
       if (r.text) r.text = r.text.replace(/ for an unlimited duration/g, " while it stays in the aura"); /* auraText's words */
     }
   /* the card first (review: its line and Undo), as a whole slot (a reroll's rows replace the first ones, not merged) */
@@ -538,13 +541,6 @@ export function isSaveItem(item) {
   if (!isSaveText(html)) return false;
   return !readAbilities({ html, actionType: "passive", names: [item.actor?.name ?? ""].filter(Boolean) }).some(r => r.auto.some(p => p.kind === "splash"));
 }
-/** 0.14.8: what a save put on for as long as a creature stayed in an aura comes off (rows marked `inside`), never its damage or an immunity. card: the save's message id. */
-export async function endedWith(card) {
-  const s = game.messages.get(card)?.flags?.[ID]?.spellSaves?.save;
-  if (!s || s.undone || s.replaced) return;
-  await undoRows((s.rows ?? []).filter(r => r.inside));
-}
-
 /** 0.14.7: a condition that lasts only as long as another one (a stench's Slowed 1 "as long as it's sickened") ends with it (active GM). */
 export function tiedHooks() {
   Hooks.on("deleteItem", item => {
