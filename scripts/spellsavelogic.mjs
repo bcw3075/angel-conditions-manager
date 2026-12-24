@@ -1525,7 +1525,7 @@ export function spellSaveWords(rows, { undone = false, gm = true, head = null } 
       out.push(`${r.name}: ${label(r)}${when(r.duration)} instead (already ${r.instead.replace(/-/g, " ")}).`); /* 0.14.2 (part 1) */
     /* 0.14.1: how it ends besides its time, in a few words */ else if (r.state === "on")
       out.push(
-        `${r.name}: ${label(r)}${r.while ? ` for as long as it is ${r.while.replace(/-/g, " ")}` : when(r.duration)}${r.escape ? `${r.duration ? " or" : ""} until it Escapes` : ""}${r.walk ? ", a save at the end of each of its turns raises or lowers it" : r.how ? ", a new save at the end of each of its turns" : ""}.`
+        `${r.name}: ${label(r)}${r.while ? ` for as long as it is ${r.while.replace(/-/g, " ")}` : r.inside ? " for as long as they stay in the aura" : when(r.duration)}${r.escape ? `${r.duration ? " or" : ""} until it Escapes` : ""}${r.walk ? ", a save at the end of each of its turns raises or lowers it" : r.how ? ", a new save at the end of each of its turns" : ""}.`
       );
     else if (r.state === "effect") out.push(`${r.name}: ${r.label}.`); /* 0.14.1 (part 2) */
     else if (r.state === "kept")

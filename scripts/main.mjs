@@ -40,6 +40,7 @@ import { maneuverKind } from "./maneuverlogic.mjs";
 import { maneuverHooks, maneuverCardKind, handleManeuver, renderManeuver, grip, turnEdge, holdersOf } from "./maneuvers.mjs";
 import { dcHooks, renderDcs, dcsOf, setDC, rollReduce, handleReduce, recordOf } from "./dcs.mjs";
 import { renderRider, strikeHit } from "./riders.mjs";
+import { asksOpen, auraHooks, auraSavesOn, deathPowersOf, renderDeath } from "./aurasaves.mjs";
 import { renderSpellSaves, renderAreaSave, saveReads, saveSettled, tiedHooks } from "./spellsaves.mjs";
 import { spellDamageHooks, stampDamageTargets, renderSpellDamage, handleSpellDamage, spellDamageKind } from "./spelldamage.mjs";
 import { mirrorCard, mirrorHooks, renderMirror, resolveMirror, mirrorOf, mirrorWrap } from "./mirror.mjs";
@@ -239,6 +240,22 @@ Hooks.once("init", () => {
     type: Boolean,
     default: true,
   });
+  game.settings.register(ID, "auraSaves", {
+    name: "Ask the saves against a creature's aura",
+    hint: "In a started fight, a creature that enters an aura with a save (Stench, Frightful Presence, a gaze), or starts or ends its turn in it, as the aura's own text says, is asked its save by itself: a Save button for a creature a player owns, rolled at once for any other. An aura asks its creature's enemies; one whose text says who is left out (\"each non-goblin creature\") asks everybody else, its own side too. The result goes on as any ability's does (it needs the setting for abilities, feats and items), with the GM's Undo. For every creature, the Encounter Runner's included.",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true,
+  });
+  game.settings.register(ID, "deathPowers", {
+    name: "Tell the GM what a creature does as it dies",
+    hint: "When a creature of a started fight dies or is marked defeated and its own text says what happens then (an elemental's Explosion, a leshy's Verdant Burst, a caligni's death power), the GMs get a card with its text and who stands in its area, a button that asks them all the save where it has one, and one that posts the ability's card. Nothing happens until the GM presses.",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true,
+  });
   game.settings.register(ID, "mirrorImage", {
     name: "Track Mirror Image",
     hint: "An attack roll at a creature with Mirror Image rolls the images' chance on a hit (1 on 1d4 with three images, 1-2 on 1d6 with two, 1-3 on 1d6 with one): an image that is hit is destroyed and the attack's damage doesn't land; a miss that isn't a critical failure destroys an image; a critical hit that strikes an image destroys it and counts as a hit. The last image ends the spell. The card says what happened, with the GM's Undo; a hero point's reroll puts the images back first. The Encounter Runner asks for its monsters' attacks.",
@@ -339,6 +356,7 @@ Hooks.once("init", () => {
   abilityHooks(); /* 0.14.2 */
   dcHooks();
   tiedHooks(); /* 0.14.7 */
+  auraHooks(); /* 0.14.8 */
   maneuverHooks();
   triggerHooks();
   bardGapHooks();
@@ -472,6 +490,7 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
   renderDcs(message, html);
   renderAfflict(message, html);
   renderRider(message, html);
+  renderDeath(message, html);
   renderManeuver(message, html);
   renderTrigger(message, html);
   renderOneStrike(message, html);
@@ -609,7 +628,7 @@ Hooks.once("ready", () => {
       const c = (actor?.itemTypes?.condition ?? []).find(x => x.slug === slug);
       return c ? rollReduce(actor, c, recordOf(c)?.how, null, { skipDialog }) : null;
     },
-    /** The jobs a card stamped `handled` may hand over now (0.11.0, cm-7), by this world's settings: "retch" (dcs), "escape" (maneuvers), "poison" (afflictions), "spellSaves" (a save spell's result, 0.13.7), "powerSaves" (the same for a power that is no spell, 0.14.7; api.saveReads and api.saveSettled come with it), "strikeHit" (an attack card left alone until api.strikeHit says what the blow became, 0.14.7), "mirrorImage" (asked through api.mirrorImage, 0.13.7). */
+    /** The jobs a card stamped `handled` may hand over now (0.11.0, cm-7), by this world's settings: "retch" (dcs), "escape" (maneuvers), "poison" (afflictions), "spellSaves" (a save spell's result, 0.13.7), "powerSaves" (the same for a power that is no spell, 0.14.7; api.saveReads and api.saveSettled come with it), "strikeHit" (an attack card left alone until api.strikeHit says what the blow became, 0.14.7), "auraSaves" (auras' saves are asked here by themselves; api.asksOpen says which wait for a roll, 0.14.8), "mirrorImage" (asked through api.mirrorImage, 0.13.7). */
     handOvers: () =>
       [
         game.settings.get(ID, "dcs") && "retch",
@@ -618,6 +637,7 @@ Hooks.once("ready", () => {
         game.settings.get(ID, "spellSaves") && "spellSaves",
         game.settings.get(ID, "otherSaves") && "powerSaves" /* 0.14.7 */,
         (game.settings.get(ID, "afflictions") || game.settings.get(ID, "otherSaves")) && "strikeHit" /* 0.14.7 */,
+        auraSavesOn() && "auraSaves" /* 0.14.8 */,
         game.settings.get(ID, "mirrorImage") && "mirrorImage",
         game.settings.get(ID, "abilityConditions") && "abilityConditions" /* 0.14.2 */,
       ].filter(Boolean),
@@ -629,6 +649,10 @@ Hooks.once("ready", () => {
     /** A Strike's hit another module settled (0.14.7): strikeHit({ card, degree: 2 or 3, dealt: true | false | null }) asks the target's saves
         against what the hit carries and answers { took: [names], left: [{ name, why }] }. A GM's page only. */
     strikeHit: opts => strikeHit(opts ?? {}),
+    /** The saves auras have asked in a fight that nobody has rolled yet (0.14.8): [{ card, name, source }]. */
+    asksOpen: combat => asksOpen(combat ?? game.combat),
+    /** What a creature's own texts say it does as it dies (0.14.8): [{ item, power: { ask, feet, hand } }]. */
+    deathPowersOf: actor => deathPowersOf(actor),
     /** Mirror Image (0.13.7) for a card another module made: before applying an attack's damage, ask whether an image took it.
         mirrorImage({ target: token, degree: 0-3, attacker: actor, item: uuid, card: the attack's message }) answers null (no images)
         or { you: the blow reaches the creature, degree: its degree against it, why, images, left, words }; it changes the images and
@@ -860,6 +884,8 @@ Hooks.once("ready", () => {
     "saveReads",
     "saveSettled",
     "strikeHit",
+    "asksOpen",
+    "deathPowersOf",
     "mirrorImage",
     "mirrorOf",
     "holdersOf",

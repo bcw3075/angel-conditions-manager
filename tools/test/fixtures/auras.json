@@ -1,0 +1,236 @@
+{
+ "Stench": {
+  "of": "Xulgath Warrior",
+  "type": "passive",
+  "traits": [
+   "aura",
+   "olfactory"
+  ],
+  "feet": 30,
+  "html": "<p>30 feet. @Check[fortitude|dc:16|options:area-effect,inflicts:sickened,inflicts:slowed]</p>\n<hr />\n<p><p>A creature entering the aura or starting its turn in the area must succeed at a Fortitude save or become @UUID[Compendium.pf2e.conditionitems.Item.fesd1n5eVhpCSS18]{Sickened 1} (plus @UUID[Compendium.pf2e.conditionitems.Item.xYTAsEpcJE1Ccni3]{Slowed 1} as long as it's sickened on a critical failure). A creature that succeeds at its save or recovers from being sickened is temporarily immune to all stench auras for 1 minute.</p></p>"
+ },
+ "Frightful Presence": {
+  "of": "Dullahan",
+  "type": "passive",
+  "traits": [
+   "aura",
+   "emotion",
+   "fear",
+   "mental"
+  ],
+  "feet": 30,
+  "html": "<p>30 feet. @Check[will|dc:23|options:area-effect,inflicts:frightened]</p>\n<hr />\n<p><p>A creature that first enters the area must attempt a Will save.</p>\n<p>Regardless of the result of the saving throw, the creature is temporarily immune to this monster's Frightful Presence for 1 minute.</p>\n<hr />\n<p><strong>Critical Success</strong> The creature is unaffected by the presence.</p>\n<p><strong>Success</strong> The creature is @UUID[Compendium.pf2e.conditionitems.Item.TBSHQspnbcqxsmjL]{Frightened 1}.</p>\n<p><strong>Failure</strong> The creature is @UUID[Compendium.pf2e.conditionitems.Item.TBSHQspnbcqxsmjL]{Frightened 2}.</p>\n<p><strong>Critical Failure</strong> The creature is @UUID[Compendium.pf2e.conditionitems.Item.TBSHQspnbcqxsmjL]{Frightened 4}.</p></p>"
+ },
+ "Aura of Sobs": {
+  "of": "Attic Whisperer",
+  "type": "passive",
+  "traits": [
+   "auditory",
+   "aura",
+   "concentrate",
+   "emotion",
+   "mental",
+   "occult"
+  ],
+  "feet": 10,
+  "html": "<p>10 feet. An attic whisperer enshrouds itself in a tapestry of stolen voices. Each living creature that enters or starts their turn in the aura must succeed at a @Check[will|dc:19|options:area-effect,inflicts:stupefied] save or the unnerving, bitter sobs render them distraught and they become @UUID[Compendium.pf2e.conditionitems.Item.Stupefied]{Stupefied 1} for as long as they remain within the aura. A creature that succeeds is temporarily immune for 1 hour. The attic whisperer can activate or deactivate the aura with a single free action, which has the concentrate trait.</p>"
+ },
+ "Heat of the Forge": {
+  "of": "Munsahir",
+  "type": "passive",
+  "traits": [
+   "aura",
+   "fire"
+  ],
+  "feet": 10,
+  "html": "<p>10 feet. A munsahir's skin radiates heat like forge fire. A creature that starts its turn in the area must succeed at a @Check[fortitude|dc:16|options:area-effect,inflicts:fatigued] save or become @UUID[Compendium.pf2e.conditionitems.Item.Fatigued] while it remains in the area. Creatures immune to environmental heat effects or with any fire resistance are immune.</p>"
+ },
+ "Piteous Moan": {
+  "of": "Grothlut",
+  "type": "passive",
+  "traits": [
+   "auditory",
+   "aura",
+   "concentrate",
+   "emotion",
+   "mental",
+   "occult"
+  ],
+  "feet": 60,
+  "html": "<p>60 feet.</p>\n<p>Each nongrothlut creature that enters or starts its turn within the area must succeed at a @Check[will|dc:17] saving throw or become @UUID[Compendium.pf2e.conditionitems.Item.Sickened]{Sickened 1} (@UUID[Compendium.pf2e.conditionitems.Item.Sickened]{Sickened 2} on a critical failure). The creature then becomes temporarily immune for 1 minute.</p>\n<p>The grothlut can Dismiss this aura.</p>\n<p>A grothlut usually does not begin moaning until it senses the presence of a non-grothlut creature, and it usually stops once it doesn't sense any more such creatures.</p>"
+ },
+ "Petrifying Gaze": {
+  "of": "Basilisk",
+  "type": "action",
+  "traits": [
+   "arcane",
+   "concentrate",
+   "incapacitation",
+   "visual"
+  ],
+  "feet": null,
+  "html": "<p>The basilisk stares at a creature it can see within 30 feet. That creature must attempt a @Check[fortitude|dc:22|options:inflicts:slowed,inflicts:petrified] save. If it fails and has not already been slowed by Petrifying Glance or this ability, it becomes @UUID[Compendium.pf2e.conditionitems.Item.Slowed]{Slowed 1}. If the creature was already slowed by this ability or Petrifying Glance, a failed save causes the creature to be @UUID[Compendium.pf2e.conditionitems.Item.Petrified] permanently.</p>\n<p>A creature petrified in this manner that is coated (not just splashed) with fresh basilisk blood no more than 1 hour old is instantly restored to flesh. A single basilisk contains enough blood to coat [[/gmr 1d4 #Medium Creatures]] Medium creatures in this manner.</p>"
+ },
+ "Unluck Aura": {
+  "of": "Pugwampi",
+  "type": "passive",
+  "traits": [
+   "aura",
+   "mental",
+   "misfortune",
+   "primal"
+  ],
+  "feet": 20,
+  "html": "<p>20 feet.</p>\n<p>When a creature that isn't an animal, gremlin, or kholo enters the aura, it might become unlucky. It attempts a @Check[will|dc:16] save; it must roll twice and take the worse result. On a success, the creature is temporarily immune to pugwampi unluck auras for 24 hours. On a failure, the creature must roll twice and take the worse result on all checks as long as it's within the aura.</p>\n<p>@UUID[Compendium.pf2e.bestiary-effects.Item.Effect: Unluck Aura]</p>"
+ },
+ "Commanding Presence": {
+  "of": "Jann",
+  "type": "passive",
+  "traits": [
+   "aura",
+   "emotion",
+   "fear",
+   "mental"
+  ],
+  "feet": 20,
+  "html": "<p>20 feet.</p>\n<p>A creature that enters the aura must succeed at a @Check[will|dc:19] save or be @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 1} (@UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 2} on a critical failure) and is then temporarily immune for 1 minute.</p>\n<p>A genie (with the exception of another jann) takes a –4 circumstance penalty to its save.</p>"
+ },
+ "Final Fate": {
+  "of": "Caligni Hunter",
+  "type": "passive",
+  "traits": [
+   "occult",
+   "spirit"
+  ],
+  "feet": null,
+  "html": "<p>When the hunter dies, their soul leaves their body in an explosion of spiritual energy. All creatures in a @Template[burst|distance:20] take @Damage[5d6[spirit]|options:area-damage] damage (@Check[will|dc:19|basic|options:area-effect] save).</p>\n<p>The hunter's possessions are left in a pile where they died.</p>"
+ },
+ "Final Dance": {
+  "of": "Caligni Dancer",
+  "type": "passive",
+  "traits": [
+   "occult",
+   "shadow",
+   "visual"
+  ],
+  "feet": null,
+  "html": "<p>When the dancer dies, their body dissolves into a swirling mass of darkness and light. All creatures in a @Template[emanation|distance:10] must succeed at a @Check[will|dc:17|options:area-effect,inflicts:dazzled] save or be @UUID[Compendium.pf2e.conditionitems.Item.Dazzled] for [[/gmr 1d4 #rounds]]{1d4 rounds}.</p>\n<p>The dancer's possessions are left in a pile where they died.</p>"
+ },
+ "Verdant Burst": {
+  "of": "Root Leshy Groundskeeper",
+  "type": "passive",
+  "traits": [
+   "healing",
+   "primal",
+   "vitality"
+  ],
+  "feet": null,
+  "html": "<p>When the root leshy groundskeeper dies, a burst of primal energy explodes from their body, restoring @Damage[1d4[healing,vitality]|shortLabel] Hit Points to each plant creature in a @Template[type:emanation|distance:30]. This area immediately fills with roots and vines, becoming difficult terrain. If the terrain is not a viable environment for these plants, they wither after 24 hours.</p>"
+ },
+ "Explosion": {
+  "of": "Living Wildfire",
+  "type": "passive",
+  "traits": [
+   "fire"
+  ],
+  "feet": null,
+  "html": "<p>When the living wildfire dies, it explodes, dealing @Damage[3d6[fire]|options:area-damage] damage to each creature in a @Template[emanation|distance:10|traits:fire,damaging-effect] (@Check[reflex|dc:19|basic|options:area-effect] save).</p>"
+ },
+ "Intense Heat": {
+  "of": "Firewyrm",
+  "type": "passive",
+  "traits": [
+   "aura",
+   "fire"
+  ],
+  "feet": 10,
+  "html": "<p>10 feet. @Damage[4d6[fire]|options:area-damage] damage @Check[reflex|dc:25|basic|options:area-effect]</p>"
+ },
+ "Ripping Gaze": {
+  "of": "Hound of Tindalos",
+  "type": "passive",
+  "traits": [
+   "aura",
+   "occult",
+   "visual"
+  ],
+  "feet": 30,
+  "html": "<p>30 feet. The hound of Tindalos's eyes glow balefully, causing painful but bloodless wounds to rip open in the body of a creature that meets its awful gaze. When a creature ends its turn in the aura's emanation, it takes @Damage[4d6[slashing]] damage (@Check[fortitude|dc:25|basic] save).</p>\n<p>A creature that critically succeeds at its save is temporarily immune for 24 hours.</p>"
+ },
+ "Solar Flare": {
+  "of": "Anguished Flame",
+  "type": "passive",
+  "traits": [
+   "aura",
+   "divine",
+   "visual"
+  ],
+  "feet": 30,
+  "html": "<p>30 feet. When a creature ends its turn in the aura, it takes @Damage[2d6[fire]|options:area-damage] damage (@Check[fortitude|dc:33|basic|options:area-effect,inflicts:dazzled] save). On a failed save, it also becomes @UUID[Compendium.pf2e.conditionitems.Item.Dazzled] until the end of its next turn. The anguished fame can activate or deactivate this aura by using a single action with the concentrate trait.</p>"
+ },
+ "Numbing Lights": {
+  "of": "Vidileth",
+  "type": "passive",
+  "traits": [
+   "aura",
+   "light",
+   "visual"
+  ],
+  "feet": 30,
+  "html": "<p>30 feet.</p>\n<p>The vidileth exudes dim light. Creatures within the light must attempt a @Check[will|dc:34|options:area-effect,inflicts:stupefied] save each round, becoming @UUID[Compendium.pf2e.conditionitems.Item.Stupefied]{Stupefied 1} on a failure (or increase their stupefied value from numbing lights by 1, to a maximum of 4).</p>"
+ },
+ "Explosive Demise": {
+  "of": "Demolitionist",
+  "type": "passive",
+  "traits": [
+   "fire"
+  ],
+  "feet": null,
+  "html": "<p>When the demolitionist is reduced to 0 Hit Points while they have any explosives still in their bag, the remaining explosives detonate, unleashing an explosion of fire upon all creatures in a @Template[type:emanation|distance:30]. Each creature in the area takes @Damage[3d6[fire]|options:area-damage] damage with a @Check[reflex|dc:19|options:area-effect,damaging-effect] save.</p>"
+ },
+ "Entropy's Shadow": {
+  "of": "Vanyver",
+  "type": "passive",
+  "traits": [
+   "aura",
+   "divine",
+   "void"
+  ],
+  "feet": 40,
+  "html": "<p>40 feet. Vanyvers leak entropy and corruption from their very being. A living creature entering or starting its turn in the aura takes @Damage[3d6[void]] damage with a @Check[fortitude|dc:30|basic]. If it fails, it's also @UUID[Compendium.pf2e.conditionitems.Item.Enfeebled]{Enfeebled 1} for 1 minute and pulled 10 feet toward the vanyver.</p>"
+ },
+ "Petrifying Glance": {
+  "of": "Basilisk",
+  "type": "reaction",
+  "traits": [
+   "arcane",
+   "aura",
+   "visual"
+  ],
+  "feet": null,
+  "html": "<p>30 feet.</p>\n<p><strong>Trigger</strong> A creature within 30 feet that the basilisk can see starts its turn.</p>\n<hr />\n<p><strong>Effect</strong> The target must attempt a @Check[fortitude|dc:20|options:inflicts:slowed] save. If it fails, it's @UUID[Compendium.pf2e.conditionitems.Item.Slowed]{Slowed 1} for 1 minute as its body slowly stiffens.</p>"
+ },
+ "Scarecrow's Leer": {
+  "of": "Scarecrow",
+  "type": "passive",
+  "traits": [
+   "aura",
+   "emotion",
+   "fear",
+   "mental",
+   "occult",
+   "visual"
+  ],
+  "feet": 40,
+  "html": "<p>40 feet.</p>\n<p>The scarecrow's eyes flicker with an unnerving glow. A creature can't reduce its @UUID[Compendium.pf2e.conditionitems.Item.Frightened] condition below 1 as long as it is in the aura's emanation. When a creature enters or starts its turn in the aura, it must attempt a @Check[will|dc:18] save. Birds and other avian creatures take a -2 circumstance penalty to this save.</p>\n<hr />\n<p><strong>Critical Success</strong> The creature is unaffected and is then temporarily immune for 24 hours.</p>\n<p><strong>Success</strong> The creature is @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 1}.</p>\n<p><strong>Failure</strong> The creature is @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 2} and is @UUID[Compendium.pf2e.conditionitems.Item.Fascinated] by the scarecrow until the end of its next turn.</p>\n<p><strong>Critical Failure</strong> As failure, but @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 3}.</p>"
+ },
+ "Distortion Field": {
+  "of": "Katpaskir",
+  "type": "passive",
+  "traits": [
+   "aura"
+  ],
+  "feet": 30,
+  "html": "<p>30 feet. Reality bends and warps on the level of all senses without displacing the katpaskir's actual location. Creatures of the katpaskir's choice who start their turn in the aura must succeed at a @Check[will|dc:37] save or treat the area as greater difficult terrain and uneven ground ([[/act balance dc=20]]{DC 20}). A creature who succeeds still treats the area as difficult terrain. For such creatures, the distance through the aura is doubled for determining range penalty.</p>"
+ }
+}

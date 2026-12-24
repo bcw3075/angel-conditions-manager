@@ -11,14 +11,14 @@ import { immuneTo } from "./effect.mjs";
 import { mirrorSettled } from "./mirror.mjs";
 import { OWN_ACTIONS, readRider, riderMisses, riderWords } from "./riderlogic.mjs";
 
-const slugOf = s =>
+export const slugOf = s =>
   String(s ?? "")
     .toLowerCase()
     .replace(/['’]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
 const wordsOf = slug => slug.replace(/(^|-)(\w)/g, (_m, d, c) => (d ? " " : "") + c.toUpperCase());
-const living = actor => !["undead", "construct"].some(t => actor?.traits?.has?.(t)) && !["undead", "construct"].includes(actor?.modeOfBeing);
+export const livingBeing = actor => !["undead", "construct"].some(t => actor?.traits?.has?.(t)) && !["undead", "construct"].includes(actor?.modeOfBeing);
 
 /** Who struck, with what: the attack card's weapon and its owner. */
 async function strikeOf(message) {
@@ -46,7 +46,7 @@ export function planHit(attacker, weapon, target, { degree = 2, dealt = null } =
       continue;
     }
     const read = readRider(item.system?.description?.value, { type: item.system?.actionType?.value ?? "passive" });
-    if (!read || riderMisses(read, { degree, dealt, living: living(target) })) continue; /* this hit doesn't give it: nothing to do, nothing to say */
+    if (!read || riderMisses(read, { degree, dealt, living: livingBeing(target) })) continue; /* this hit doesn't give it: nothing to do, nothing to say */
     if (!read.ask || !otherSavesOn()) out.left.push({ name: item.name, why: read.why ?? "saves that aren't spells are switched off" });
     else {
       out.took.push(item.name);
@@ -59,7 +59,7 @@ export function planHit(attacker, weapon, target, { degree = 2, dealt = null } =
 }
 
 /** A dead creature that no player owns saves against nothing (a character's own death is the GM's to call). */
-const pastSaving = actor => !actor.hasPlayerOwner && (!!actor.isDead || Number(actor.hitPoints?.value ?? actor.attributes?.hp?.value ?? 1) <= 0);
+export const pastSaving = actor => !actor.hasPlayerOwner && (!!actor.isDead || Number(actor.hitPoints?.value ?? actor.attributes?.hp?.value ?? 1) <= 0);
 
 /** Ask the saves a hit gives (active GM, queued). handed: the Runner said the degree and whether the blow dealt damage. */
 export async function onStrikeRiders(message, { degree = null, dealt = null, handed = false } = {}) {
@@ -75,14 +75,39 @@ export async function onStrikeRiders(message, { degree = null, dealt = null, han
   if (pastSaving(target)) return;
   for (const { item, read } of plan.ask) {
     const words = riderWords({ name: tokenOf(target)?.name ?? target.name, source: item.name, stat: read.ask.stat, ifHurt: read.needs.damage && dealt == null });
-    const card = await ChatMessage.implementation.create({
-      speaker: ChatMessage.implementation.getSpeaker({ token: tokenOf(target)?.document ?? tokenOf(target), actor: target }),
-      content: `<p>${esc(words)}</p>`,
-      whisper: recipients(target),
-      flags: { [ID]: { handled: true, riderCard: { actor: target.uuid, ability: item.uuid, by: attacker.uuid, stat: read.ask.stat, dc: inlineDc(item, read.ask.dc), hit: message.id, used: null, words } } },
-    });
-    if (!target.hasPlayerOwner) await rollRider(target, card, { auto: true });
+    await askSave(target, item, { ask: read.ask, words, extra: { hit: message.id } });
   }
+}
+
+/** Ask a creature a save an ability of another gives (a Strike's rider; an aura, a death power: aurasaves.mjs): a card with a Save button for
+    one a player owns, rolled at once for any other. ask: { stat, dc (the text's), options, twice }; extra: kept on the card. */
+export async function askSave(target, item, { token = tokenOf(target), ask, words, extra = {} }) {
+  const card = await ChatMessage.implementation.create({
+    speaker: ChatMessage.implementation.getSpeaker({ token: token?.document ?? token, actor: target }),
+    content: `<p>${esc(words)}</p>`,
+    whisper: recipients(target),
+    flags: {
+      [ID]: {
+        handled: true,
+        riderCard: {
+          actor: target.uuid,
+          ability: item.uuid,
+          by: item.actor?.uuid ?? null,
+          name: token?.name ?? target.name,
+          source: item.name,
+          stat: ask.stat,
+          dc: inlineDc(item, ask.dc),
+          ...(ask.options?.length ? { options: ask.options } : {}),
+          ...(ask.twice ? { twice: true } : {}),
+          used: null,
+          words,
+          ...extra,
+        },
+      },
+    },
+  });
+  if (!target.hasPlayerOwner) await rollRider(target, card, { auto: true });
+  return card;
 }
 
 async function targetOf(message) {
@@ -103,7 +128,8 @@ export async function rollRider(actor, card, { auto = false } = {}) {
     item,
     origin: item.actor,
     label: `${item.name}: ${c.stat} save`,
-    extraRollOptions: [`acm:rider:${card.id}`, ...(item.system?.traits?.value ?? []).map(t => `item:trait:${t}`)],
+    extraRollOptions: [`acm:rider:${card.id}`, ...(item.system?.traits?.value ?? []).map(t => `item:trait:${t}`), ...(c.options ?? [])],
+    ...(c.twice ? { rollTwice: "keep-lower" } : {}),
     ...(auto ? { skipDialog: true, messageMode: "gm" } : {}),
   });
 }
@@ -150,7 +176,13 @@ export function renderRider(message, html) {
   const c = message?.flags?.[ID]?.riderCard,
     content = c && !c.used ? html?.querySelector?.(".message-content") : null;
   if (!content) return;
-  content.querySelectorAll(".acm-rider").forEach(n => n.remove());
+  content.querySelectorAll(".acm-rider, .acm-aside").forEach(n => n.remove());
+  if (c.aside && game.user.isGM) {
+    const p = document.createElement("p");
+    p.className = "acm-aside";
+    p.textContent = `GM: ${c.aside}`;
+    content.append(p);
+  }
   const doc = docSync(c.actor),
     actor = doc?.actor ?? doc;
   if (!actor || !(game.user.isGM || actor.isOwner)) return;

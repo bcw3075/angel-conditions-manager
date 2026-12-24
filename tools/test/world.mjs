@@ -260,7 +260,7 @@ export function world({ time = 1000 } = {}) {
     async updateEmbeddedDocuments(_t, list) {
       for (const { _id, ...ch } of list) await this.items.get(_id).update(ch);
     }
-    async deleteEmbeddedDocuments(_t, list) {
+    async deleteEmbeddedDocuments(_t, list, options = {}) {
       await null;
       for (const id of list) {
         const it = this.items.get(id);
@@ -269,9 +269,9 @@ export function world({ time = 1000 } = {}) {
         this.items.delete(id);
         for (const c of this.items.filter(x => x.flags.pf2e?.grantedBy?.id === id && !x.flags[ID]?.afflicted)) {
           this.items.delete(c._id);
-          call("deleteItem", c, {}, "gm");
+          call("deleteItem", c, { ...options }, "gm");
         }
-        call("deleteItem", it, {}, "gm");
+        call("deleteItem", it, { ...options }, "gm");
       }
     }
     async increaseCondition(slug, { value, max = 99 } = {}) {

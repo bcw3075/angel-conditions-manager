@@ -31,5 +31,4 @@ Temporary immunity: after a save against a source whose text says the creature b
 - PF2e ends a timed effect by the world clock only outside an encounter (foundry-mod-tools traps): inside one the effect can stay a moment after it ran out, so `immuneNow` also reads the effect's own `expired`.
 
 ## Open items
-- "or recovers from being sickened" (Stench): the immunity a creature gets when its sickened ends is not given (only the success's).
 - An immunity sentence in an item's activation text or a hazard's routine is read only from the item's description.

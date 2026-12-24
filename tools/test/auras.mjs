@@ -1,0 +1,397 @@
+/* A creature's aura with a save and what it does as it dies (0.14.8: au-1 to au-16), on PF2e 8.7.2's own texts (fixtures/auras.json), in
+   the stand-in world with a square grid. `node tools/test/auras.mjs <repo>` runs them against another copy of the module. */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { world } from "./world.mjs";
+
+const ID = "angel-conditions-manager";
+const TEXTS = JSON.parse(readFileSync(new URL("./fixtures/auras.json", import.meta.url)));
+const OUTCOMES = ["criticalFailure", "failure", "success", "criticalSuccess"];
+
+export async function auraTests(root = new URL("../../", import.meta.url).href) {
+  const from = f => import(new URL(`scripts/${f}`, root).href);
+  const w = world();
+  const { later } = await from("shared.mjs");
+  const AU = await from("aurasaves.mjs"),
+    L = await from("auralogic.mjs"),
+    RD = await from("riders.mjs"),
+    SS = await from("spellsaves.mjs"),
+    DC = await from("dcs.mjs");
+  DC.dcHooks();
+  AU.auraHooks();
+  AU.DEATH_WAIT.ms = 1;
+  const idle = async () => {
+    for (let i = 0; i < 12; i++) {
+      await new Promise(r => setTimeout(r, 1));
+      await later(() => null, "idle");
+    }
+  };
+  const failed = [];
+  let n = 0;
+  const check = async (name, fn) => {
+    w.peace();
+    try {
+      await fn();
+      n++;
+    } catch (e) {
+      failed.push(`${name}: ${String(e.message).split("\n").slice(0, 14).join("\n  ")}`);
+    }
+  };
+  let made = 0;
+  const stage = () => ({ id: `scene${++made}`, grid: { size: 100, distance: 5 }, tokens: [] });
+  /* a creature at a square, whose save posts PF2e's own save card, as the real one does */
+  const being = (scene, col, row, { powers = [], side = "opposition", elevation = 0, size = 1, ...o } = {}) => {
+    const a = w.actor({ type: "npc", name: "Goblin", hp: 60, max: 60, ...o });
+    a.alliance = side;
+    a.isAllyOf = b => a.alliance != null && a !== b && a.alliance === b.alliance;
+    a.auras = new Map();
+    Object.assign(a.token, { parent: scene, x: col * 100, y: row * 100, elevation, width: size, height: size });
+    scene.tokens.push(a.token);
+    for (const p of powers) {
+      const t = TEXTS[p],
+        slug = p.toLowerCase().replace(/'/g, "").replace(/[^a-z]+/g, "-");
+      const it = w.know({
+        id: `aura${++made}`,
+        uuid: `Item.aura${made}`,
+        type: "action",
+        name: p,
+        slug,
+        actor: a,
+        system: { actionType: { value: t.type }, traits: { value: t.traits }, rules: t.feet ? [{ key: "Aura", radius: t.feet }] : [], description: { value: t.html } },
+      });
+      it.toMessage = async () => ChatMessage.implementation.create({ actor: a, content: it.name });
+      a.items.set(it.uuid, it);
+      if (t.feet) a.auras.set(slug, { slug, radius: t.feet });
+    }
+    a.rollSave = async (stat, opts) => {
+      const degree = a.saveQueue.length ? a.saveQueue.shift() : 1;
+      a.rolled.push({ stat, degree, dc: opts.dc.value, twice: opts.rollTwice ?? null });
+      await ChatMessage.implementation.create({
+        actor: a,
+        token: a.token,
+        author: game.user,
+        flags: {
+          pf2e: {
+            origin: opts.item ? { type: opts.item.type, uuid: opts.item.uuid } : null,
+            context: { type: "saving-throw", statistic: stat, dc: { value: opts.dc.value }, outcome: OUTCOMES[degree], options: opts.extraRollOptions },
+          },
+        },
+      });
+      return { degree };
+    };
+    return a;
+  };
+  const starts = async combat => {
+    w.call("pf2e.startTurn", combat.combatant);
+    await idle();
+  };
+  const next = async combat => {
+    const was = combat.combatant;
+    combat.next();
+    w.call("pf2e.endTurn", was);
+    w.call("pf2e.startTurn", combat.combatant);
+    await idle();
+  };
+  const move = async (a, ...stops) => {
+    const t = a.token,
+      at = p => ({ x: p[0] * 100, y: p[1] * 100, elevation: p[2] ?? 0, action: p[3] ?? "walk" }),
+      origin = { x: t.x, y: t.y, elevation: t.elevation },
+      waypoints = stops.map(at),
+      end = waypoints.at(-1);
+    Object.assign(t, { x: end.x, y: end.y, elevation: end.elevation });
+    w.call("moveToken", t, { origin, destination: end, passed: { waypoints }, method: "api" });
+    await idle();
+  };
+  const conds = a => a.itemTypes.condition.map(c => `${c.slug}${c.value == null ? "" : ` ${c.value}`}`).sort().join(", ");
+  const asks = a => game.messages.contents.filter(m => m.flags?.[ID]?.riderCard?.actor === a.uuid);
+  const immune = a => a.itemTypes.effect.filter(e => e.flags?.[ID]?.tempImmune).length;
+  CONFIG.Token = { movement: { actions: { walk: {}, blink: { teleport: true } } } };
+
+  await check("au-1 a stench: entering asks once that turn, a turn's start asks, outside nothing (Xulgath Warrior)", async () => {
+    const s = stage(),
+      x = being(s, 0, 0, { powers: ["Stench"] }),
+      h = being(s, 20, 0, { side: "party", saves: [1, 2] }),
+      c = w.fight(h, x);
+    await starts(c);
+    assert.equal(h.rolled.length, 0);
+    await move(h, [10, 0], [5, 0]);
+    assert.deepEqual([h.rolled.length, conds(h)], [1, "sickened 1"]);
+    assert.match(asks(h)[0].content, /Goblin enters Goblin&#39;s Stench: a Fortitude save\./);
+    await move(h, [20, 0]);
+    await move(h, [5, 0]);
+    assert.equal(h.rolled.length, 1, "in and out in one turn");
+    await next(c);
+    await next(c);
+    assert.deepEqual([h.rolled.length, immune(h)], [2, 1], "its next turn starts inside: a success makes it immune");
+    await next(c);
+    await next(c);
+    assert.equal(h.rolled.length, 2, "immune: not asked");
+  });
+  await check("au-2 the bearer moving over a creature counts as entering; passing through counts; a teleport over it doesn't", async () => {
+    const s = stage(),
+      x = being(s, 0, 0, { powers: ["Stench"] }),
+      h = being(s, 20, 0, { side: "party", saves: [1] }),
+      c = w.fight(x, h);
+    await starts(c);
+    await move(x, [16, 0]);
+    assert.equal(h.rolled.length, 1);
+    const p = being(s, 16, 20, { side: "party" }),
+      q = being(s, 17, 20, { side: "party" });
+    w.fight(p, q, x);
+    await move(p, [16, -20]);
+    await move(q, [17, -20, 0, "blink"]);
+    assert.deepEqual([p.rolled.length, q.rolled.length], [1, 0]);
+  });
+  await check("au-3 its own side is left alone; a text that names who is left out asks everybody else (Piteous Moan)", async () => {
+    const s = stage(),
+      x = being(s, 0, 0, { powers: ["Stench", "Piteous Moan"], traits: ["grothlut"] }),
+      ally = being(s, 2, 0),
+      kin = being(s, 3, 0, { traits: ["grothlut"] }),
+      c = w.fight(ally, kin, x);
+    await starts(c);
+    await next(c);
+    assert.deepEqual([ally.rolled.map(r => r.stat), kin.rolled.length], [["will"], 0]);
+  });
+  await check("au-4 a player's creature gets a Save button, listed as open until it is rolled", async () => {
+    const s = stage(),
+      x = being(s, 0, 0, { powers: ["Stench"] }),
+      h = being(s, 2, 0, { type: "character", name: "Hero", side: "party", saves: [0] }),
+      c = w.fight(h, x);
+    await starts(c);
+    const [card] = asks(h);
+    assert.deepEqual([h.rolled.length, AU.asksOpen(c).map(a => [a.name, a.source])], [0, [["Hero", "Stench"]]]);
+    await RD.rollRider(h, card);
+    await idle();
+    assert.deepEqual([AU.asksOpen(c).length, conds(h).includes("sickened")], [0, true]);
+  });
+  await check("au-5 an aura that asks on entering asks who the fight began inside, once (Frightful Presence)", async () => {
+    const s = stage(),
+      x = being(s, 0, 0, { powers: ["Frightful Presence"] }),
+      h = being(s, 2, 0, { side: "party", saves: [1] }),
+      c = w.fight(h, x);
+    await starts(c);
+    assert.deepEqual([h.rolled.length, conds(h), immune(h)], [1, "frightened 2", 1]);
+    for (let i = 0; i < 4; i++) await next(c);
+    assert.equal(h.rolled.length, 1);
+  });
+  await check("au-6 a basic save's damage: by degree, rolled anew, once a round for an aura that is only damage (Intense Heat)", async () => {
+    const s = stage(),
+      x = being(s, 0, 0, { powers: ["Intense Heat"] }),
+      h = being(s, 5, 0, { side: "party", saves: [2, 1, 3], hp: 100, max: 100 }),
+      c = w.fight(h, x);
+    const hp = () => h.system.attributes.hp.value;
+    foundry.applications = { ux: { TextEditor: { implementation: { enrichHTML: async () => "10" } } } };
+    const doc = globalThis.document;
+    globalThis.document = { createElement: () => ({ querySelectorAll: () => [{ dataset: { formula: "10[fire]" } }] }) };
+    try {
+      await starts(c);
+      await move(h, [2, 0]);
+      assert.equal(hp(), 95);
+      await move(h, [5, 0]);
+      await next(c);
+      await move(h, [2, 0]);
+      assert.equal(h.rolled.length, 1, "already this round");
+      await next(c);
+      assert.equal(hp(), 85);
+      await next(c);
+      await next(c);
+      assert.deepEqual([h.rolled.length, hp()], [3, 85], "a critical success takes nothing");
+      const m = game.messages.get(asks(h)[1].flags[ID].riderCard.used);
+      await SS.undoSpellSaves(m, "save");
+      assert.equal(hp(), 95, "the Undo gives it back");
+    } finally {
+      globalThis.document = doc;
+    }
+  });
+  await check("au-7 a gaze asks at the end of a turn (Ripping Gaze); an aura of a dead creature, or before the fight, asks nothing", async () => {
+    const s = stage(),
+      x = being(s, 0, 0, { powers: ["Ripping Gaze", "Stench"] }),
+      h = being(s, 1, 0, { side: "party", saves: [3, 3, 3, 3] });
+    await move(h, [2, 0]);
+    assert.equal(h.rolled.length, 0);
+    const c = w.fight(h, x);
+    await starts(c);
+    assert.deepEqual(h.rolled.map(r => r.stat).length, 1);
+    await next(c);
+    assert.equal(h.rolled.length, 2);
+    x.system.attributes.hp.value = 0;
+    x.dead = true;
+    await next(c);
+    await next(c);
+    assert.equal(h.rolled.length, 2);
+  });
+  await check("au-8 what lasts while it stays in the aura ends on the way out, and when the aura is gone (Heat of the Forge, Aura of Sobs)", async () => {
+    const s = stage(),
+      x = being(s, 0, 0, { powers: ["Heat of the Forge"] }),
+      h = being(s, 1, 0, { side: "party", saves: [1, 1] }),
+      c = w.fight(h, x);
+    await starts(c);
+    assert.equal(conds(h), "fatigued");
+    await move(h, [2, 0]);
+    assert.equal(conds(h), "fatigued");
+    await move(h, [8, 0]);
+    assert.equal(conds(h), "");
+    const s2 = stage(),
+      y = being(s2, 0, 0, { powers: ["Aura of Sobs"], hp: 5 }),
+      g = being(s2, 1, 0, { side: "party", saves: [1] }),
+      c2 = w.fight(g, y);
+    await starts(c2);
+    assert.equal(conds(g), "stupefied 1");
+    await y.update({ "system.attributes.hp.value": 0 });
+    await idle();
+    await idle();
+    assert.equal(conds(g), "");
+  });
+  await check("au-9 a stench got over gives the minute's immunity; the GM's Undo doesn't", async () => {
+    const run = async undo => {
+      const s = stage(),
+        x = being(s, 0, 0, { powers: ["Stench"] }),
+        h = being(s, 1, 0, { side: "party", saves: [1] }),
+        c = w.fight(h, x);
+      await starts(c);
+      assert.equal(conds(h), "sickened 1");
+      if (undo) await SS.undoSpellSaves(game.messages.get(asks(h)[0].flags[ID].riderCard.used), "save");
+      else await h.decreaseCondition("sickened", { forceRemove: true });
+      await idle();
+      return [conds(h), immune(h)];
+    };
+    assert.deepEqual([await run(false), await run(true)], [["", 1], ["", 0]]);
+  });
+  await check("au-10 roll twice, a creature the text leaves out, the undead and a wall", async () => {
+    const s = stage(),
+      x = being(s, 0, 0, { powers: ["Unluck Aura", "Aura of Sobs"] }),
+      h = being(s, 1, 0, { side: "party", saves: [2, 2] }),
+      dog = being(s, 1, 1, { side: "party", traits: ["animal"], saves: [2] }),
+      dead = being(s, 0, 1, { side: "party", traits: ["undead", "gremlin"] }),
+      c = w.fight(h, dog, dead, x);
+    await starts(c);
+    await next(c);
+    await next(c);
+    assert.deepEqual(h.rolled.map(r => [r.dc, r.twice]), [[16, "keep-lower"], [19, null]]);
+    assert.deepEqual([dog.rolled.map(r => r.dc), dead.rolled.length], [[19], 0]);
+    CONFIG.Canvas = { polygonBackends: { move: { testCollision: () => true }, sound: { testCollision: () => false } } };
+    canvas.scene = s;
+    try {
+      const k = being(s, 1, 1, { side: "party", saves: [2, 2] }),
+        c2 = w.fight(k, x);
+      await starts(c2);
+      assert.deepEqual(k.rolled.map(r => r.dc), [19], "a wall stops the one, not the sound");
+    } finally {
+      delete CONFIG.Canvas;
+      canvas.scene = null;
+    }
+  });
+  await check("au-11 one line a fight for an aura it can't ask (Numbing Lights); a reaction with the aura trait says nothing", async () => {
+    const s = stage(),
+      x = being(s, 0, 0, { powers: ["Numbing Lights", "Petrifying Glance"] }),
+      h = being(s, 1, 0, { side: "party" }),
+      c = w.fight(x, h),
+      notes = () => game.messages.contents.filter(m => m.flags?.[ID]?.auraNote).length,
+      before = notes();
+    await starts(c);
+    for (let i = 0; i < 4; i++) await next(c);
+    assert.deepEqual([notes() - before, h.rolled.length], [1, 0]);
+  });
+  await check("au-12 height and size count; a troop saves once", async () => {
+    const s = stage(),
+      x = being(s, 0, 0, { powers: ["Aura of Sobs"] }),
+      up = being(s, 1, 0, { side: "party", elevation: 20 }),
+      big = being(s, 2, 0, { side: "party", size: 3, saves: [2] }),
+      t1 = being(s, 0, 1, { side: "party", saves: [2] }),
+      t2 = being(s, 0, 2, { side: "party", saves: [2] });
+    for (const t of [t1, t2]) t.token.flags = { pf2e: { troop: { id: "troop1" } } };
+    const c = w.fight(up, big, t1, x);
+    await starts(c);
+    await next(c);
+    await next(c);
+    assert.deepEqual([up.rolled.length, big.rolled.length, t1.rolled.length + t2.rolled.length], [0, 1, 1]);
+  });
+  const dies = async a => {
+    await a.update({ "system.attributes.hp.value": 0 });
+    await idle();
+    await idle();
+  };
+  const deaths = a => game.messages.contents.filter(m => [...a.items].some(i => i.uuid === m.flags?.[ID]?.deathCard?.ability));
+  await check("au-13 a death power: one card for the GMs with who is near, both sides; its button asks them all once (Final Dance)", async () => {
+    const s = stage(),
+      x = being(s, 0, 0, { name: "Caligni Dancer", powers: ["Final Dance"], hp: 5 }),
+      h = being(s, 1, 0, { side: "party", saves: [1] }),
+      ally = being(s, 0, 2, { saves: [2] }),
+      far = being(s, 9, 0, { side: "party" }),
+      c = w.fight(h, x, ally, far);
+    await dies(x);
+    const [card, more] = deaths(x);
+    assert.deepEqual([card.flags[ID].deathCard.near.length, more, h.rolled.length], [2, undefined, 0]);
+    const { askActiveGM } = await from("shared.mjs");
+    await askActiveGM(card, "deathSaves");
+    await askActiveGM(card, "deathSaves");
+    await idle();
+    assert.deepEqual([h.rolled.length, ally.rolled.length, far.rolled.length], [1, 1, 0]);
+    const save = game.messages.get(asks(h)[0].flags[ID].riderCard.used); /* "dazzled for 1d4 rounds": a rolled time is the GM's */
+    assert.match(save.flags[ID].spellSaves.save.rows[0].text, /Dazzled for 1d4 rounds/);
+    for (const k of c.combatants) if (k.actor === x) w.call("updateCombatant", Object.assign(k, { isDefeated: true }), { defeated: true });
+    await idle();
+    await idle();
+    assert.equal(deaths(x).length, 1, "marked defeated afterwards: not said again");
+  });
+  await check("au-14 a death power with no save is said, not asked (Verdant Burst); a creature still up, or with no such text, says nothing", async () => {
+    const s = stage(),
+      leshy = being(s, 0, 0, { name: "Root Leshy", powers: ["Verdant Burst"], hp: 5 }),
+      plain = being(s, 1, 0, { powers: ["Stench"], hp: 5 }),
+      up = being(s, 2, 0, { name: "Living Wildfire", powers: ["Explosion"], hp: 5 });
+    w.fight(leshy, plain, up);
+    await dies(leshy);
+    await dies(plain);
+    w.call("updateActor", up, { system: { attributes: { hp: { value: 0 } } } });
+    await idle();
+    assert.deepEqual([deaths(leshy).length, deaths(leshy)[0].flags[ID].deathCard.ask, deaths(plain).length, deaths(up).length], [1, null, 0, 0]);
+  });
+  await check("au-15 each setting off: nothing asked, nothing said", async () => {
+    w.settings.set("auraSaves", false);
+    w.settings.set("deathPowers", false);
+    try {
+      const s = stage(),
+        x = being(s, 0, 0, { name: "Caligni Dancer", powers: ["Stench", "Final Dance"], hp: 5 }),
+        h = being(s, 1, 0, { side: "party" }),
+        c = w.fight(h, x);
+      await starts(c);
+      await dies(x);
+      assert.deepEqual([h.rolled.length, deaths(x).length], [0, 0]);
+    } finally {
+      w.settings.set("auraSaves", true);
+      w.settings.set("deathPowers", true);
+    }
+  });
+  await check("au-16 the reader: moments, who, distance", async () => {
+    const m = k => L.auraMoments(TEXTS[k].html),
+      on = k => m(k) && Object.keys(m(k)).filter(x => m(k)[x]).join("+");
+    assert.deepEqual(
+      ["Stench", "Frightful Presence", "Ripping Gaze", "Heat of the Forge", "Intense Heat", "Numbing Lights", "Unluck Aura"].map(on),
+      ["enter+start", "enter", "end", "start", "enter+start+once", null, "enter"]
+    );
+    assert.deepEqual(L.auraWho(TEXTS["Unluck Aura"].html).not, ["animal", "gremlin", "kholo"]);
+    assert.equal(L.auraFor({ enemies: false, living: false, not: [] }, { ally: true }), false);
+    assert.equal(L.auraFor({ enemies: false, living: false, not: ["goblin"] }, { ally: true, traits: ["human"] }), true);
+    /* the same as feetBetween on the flat; straight up is counted from the top of the space */
+    const at = (col, row, z = 0) => ({ col, row, w: 1, h: 1, z, tall: 5 });
+    assert.deepEqual([L.feetApart(at(0, 0), at(3, 1)), L.feetApart(at(0, 0), at(2, 2)), L.feetApart(at(0, 0), at(0, 0, 5)), L.feetApart(at(0, 0), at(0, 0, 20))], [15, 15, 5, 20]);
+  });
+
+  if (failed.length) throw new Error(`${failed.length} failed\n${failed.join("\n")}`);
+  return n;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const other = process.argv[2] ? pathToFileURL(`${process.argv[2].replace(/\/$/, "")}/`).href : undefined;
+  auraTests(other).then(
+    n => {
+      console.log(`auras: ${n} checks passed`);
+      process.exit(0);
+    },
+    e => {
+      console.error(e.message);
+      process.exit(1);
+    }
+  );
+}

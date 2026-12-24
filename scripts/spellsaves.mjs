@@ -35,7 +35,8 @@ import { readInteract } from "./helplogic.mjs";
 import { helpsOn } from "./helps.mjs";
 import { REROLL_WITHIN } from "./commonlogic.mjs";
 import { isSaveText } from "./spellsavelogic.mjs";
-import { readAbilities } from "./triggerlogic.mjs";
+import { basicMultiplier, readAbilities } from "./triggerlogic.mjs";
+import { auraText, basicDamage } from "./auralogic.mjs";
 import { fadeRecord } from "./abilitycondlogic.mjs";
 import { RETCH } from "./dclogic.mjs";
 import { immuneNow, immunityOf, putImmunity, tempImmunityOn } from "./immunity.mjs";
@@ -71,7 +72,7 @@ const showDCs = () => {
     return false;
   }
 };
-const localized = html => String(html ?? "").replace(/@Localize\[([^\]]+)\]/g, (m, k) => game.i18n.localize(k));
+export const localized = html => String(html ?? "").replace(/@Localize\[([^\]]+)\]/g, (m, k) => game.i18n.localize(k));
 
 /** A save against a spell was made. saver: its token document (or actor); save: { dc, stat, degree, origin, card, key, reroll };
     message: the card it was read from (the cast card for a Toolbelt row, PF2e's save card otherwise); slot: where its rows go on that
@@ -122,7 +123,9 @@ export async function onSpellSave(saver, save, message, slot) {
   const handed = !!message.flags?.[ID]?.handled && handedOver(message, isSpell ? "spellSaves" : "powerSaves");
   const rider = (message.flags?.pf2e?.context?.options ?? []).some(o => /^acm:rider:/.test(String(o))); /* this module's own save (riders.mjs), from whichever GM's page */
   if (!handed && !rider && ownedElsewhere(message)) return null;
-  const whole = localized(spell.description ?? spell.system?.description?.value),
+  const asked = rider ? askOf(message) : null; /* 0.14.8: an aura's or a death power's ask (aurasaves.mjs) */
+  const own = localized(spell.description ?? spell.system?.description?.value),
+    whole = asked?.aura ? auraText(own).html : own,
     main = isSpell ? spell.system?.defense?.save?.statistic : null,
     set = resultsFor(save.stat, whole, main);
   if (set?.none) return null; /* 0.14.4: the results are its other save's */
@@ -384,6 +387,19 @@ export async function onSpellSave(saver, save, message, slot) {
     if (extra.left && !said(extra.left)) rows.push({ state: damage ? "rest" : "gm", name, text: extra.left, hidden: true });
     else if (!damage && (extra.gm || extra.html.length) && !rows.some(x => x.state === "gm")) rows.push({ state: "gm", name, text: "its extra damage", hidden: true });
   }
+  /* 0.14.8: an aura's or a death power's basic save: nobody else rolls its damage. An aura's is rolled anew each time, a death power's once
+     for everyone it catches */
+  const hurt = rider && basic && !still && !immuneByTrait(actor, spell, caster) ? basicDamage(html) : null;
+  if (hurt) {
+    try {
+      const use = asked?.use ?? asked?.id;
+      const d = await degreeDamage(actor, token, spell, html, save, { caster, casterToken, name, hidden, message, plan: { html: [hurt] }, use, times: basicMultiplier(save.degree) });
+      if (d) rows.unshift(d);
+    } catch (e) {
+      console.error(`${ID} | basic damage`, e);
+      rows.push({ state: "gm", name, text: "its damage: an error, see the console", hidden: true });
+    }
+  }
   /* 0.14.0 (C4): the immunity this save gives ("temporarily immune to this monster's Frightful Presence for 1 minute"), at any degree
      its text names, even when nothing else went on */
   if (!still && tempImmunityOn()) {
@@ -395,6 +411,11 @@ export async function onSpellSave(saver, save, message, slot) {
       console.error(`${ID} | temporary immunity`, e);
     }
   }
+  if (asked?.aura?.inside)
+    for (const r of rows) {
+      if (r.state === "on" && r.effect && r.duration?.unit === "unlimited") r.inside = true;
+      if (r.text) r.text = r.text.replace(/ for an unlimited duration/g, " while it stays in the aura"); /* auraText's words */
+    }
   /* the card first (review: its line and Undo), as a whole slot (a reroll's rows replace the first ones, not merged) */
   const entry = {
     rows,
@@ -503,6 +524,25 @@ export async function saveSettled(messageId, tokenId, { stat = null, wait = 4000
     if (Date.now() >= until) return null;
     await new Promise(r => setTimeout(r, Math.min(100, Math.max(1, until - Date.now()))));
   }
+}
+
+/** The ask card a save of this module's own answers (riders.mjs), with its id, or null. */
+const askOf = message => {
+  const id = (message.flags?.pf2e?.context?.options ?? []).map(o => /^acm:rider:(.+)$/.exec(String(o))?.[1]).find(Boolean),
+    c = id ? game.messages.get(id)?.flags?.[ID]?.riderCard : null;
+  return c ? { ...c, id } : null;
+};
+/** Would onSpellSave read a save against this item (that is no spell)? */
+export function isSaveItem(item) {
+  const html = localized(item?.system?.description?.value);
+  if (!isSaveText(html)) return false;
+  return !readAbilities({ html, actionType: "passive", names: [item.actor?.name ?? ""].filter(Boolean) }).some(r => r.auto.some(p => p.kind === "splash"));
+}
+/** 0.14.8: what a save put on for as long as a creature stayed in an aura comes off (rows marked `inside`), never its damage or an immunity. card: the save's message id. */
+export async function endedWith(card) {
+  const s = game.messages.get(card)?.flags?.[ID]?.spellSaves?.save;
+  if (!s || s.undone || s.replaced) return;
+  await undoRows((s.rows ?? []).filter(r => r.inside));
 }
 
 /** 0.14.7: a condition that lasts only as long as another one (a stench's Slowed 1 "as long as it's sickened") ends with it (active GM). */
@@ -809,11 +849,11 @@ function useCard(message, origin) {
   }
   return null;
 }
-async function degreeDamage(actor, token, base, html, save, { caster, casterToken, name, hidden, message, plan: extra = null }) {
+async function degreeDamage(actor, token, base, html, save, { caster, casterToken, name, hidden, message, plan: extra = null, use: known = null, times = 1 }) {
   /* 0.14.4: "As failure, but ..." deals the failure's damage as well (damagePlan) */
   const plan = extra ?? damagePlan(html, save.degree),
     words = degreeTexts(html)[save.degree] ?? "";
-  if (!plan) return null;
+  if (!plan || !times) return null;
   if (plan.gm) return { state: "gm", name, text: `its damage (${words})`, hidden: true };
   /* 0.13.8 review 3: the cast rank's version of the spell (a PF2e save card's origin is the base spell) */
   const rank = castRank(base, save);
@@ -833,14 +873,15 @@ async function degreeDamage(actor, token, base, html, save, { caster, casterToke
   const DamageRoll = CONFIG.Dice.rolls.find(r => r.name === "DamageRoll");
   const formula = formulas.length === 1 ? formulas[0] : `{${formulas.map(f => f.replace(/^\{|\}$/g, "")).join(",")}}`;
   /* with no card to tell uses apart, the saves of a few minutes share the origin */
-  const use = useCard(message, save.origin ?? base.uuid);
+  const use = known ?? useCard(message, save.origin ?? base.uuid);
   const key = use ? `card:${use}|${formula}` : `origin:${save.origin ?? base.uuid}|${formula}`;
   const ttl = k => (k.startsWith("card:") ? 10 : 3) * 60 * 1000;
   for (const [k, v] of ROLLS) if (Date.now() - v.at > ttl(k)) ROLLS.delete(k);
   const had = ROLLS.get(key),
     kept = had && (save.reroll || save.redo || !had.by.has(actor.uuid)) ? had.roll : null;
-  const roll = kept ?? (await new DamageRoll(formula, spell.getRollData?.() ?? {}).evaluate());
-  if (!kept) ROLLS.set(key, { roll, at: Date.now(), by: new Set() });
+  const whole = kept ?? (await new DamageRoll(formula, spell.getRollData?.() ?? {}).evaluate()),
+    roll = times === 1 ? whole : whole.alter(times, 0); /* 0.14.8: a basic save's share */
+  if (!kept) ROLLS.set(key, { roll: whole, at: Date.now(), by: new Set() });
   ROLLS.get(key).by.add(actor.uuid);
   const speaker = ChatMessage.implementation.getSpeaker({ actor: caster, token: casterToken ?? undefined });
   const gms = game.users.filter(u => u.isGM).map(u => u.id);
@@ -942,7 +983,7 @@ async function undoRows(rows) {
       actor.items.has(r.made) &&
       (r.value == null || Number(actor.items.get(r.made).value ?? 0) === r.value)
     )
-      await actor.deleteEmbeddedDocuments("Item", [r.made]).catch(e => console.warn(`${ID} | undo`, e));
+      await actor.deleteEmbeddedDocuments("Item", [r.made], { [ID]: { taken: true } }).catch(e => console.warn(`${ID} | undo`, e));
     else if (
       !r.effect &&
       ((r.made && actor.items.has(r.made)) ||
