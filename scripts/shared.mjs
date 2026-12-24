@@ -317,6 +317,9 @@ export const trusted = message => {
 };
 export { PLAYER_KEYS };
 
+/** A DC read from an ability's own text, as PF2e's inline link would roll it: 2 higher on an elite creature, 2 lower on a weak one. */
+export const inlineDc = (item, dc) => (Number(dc) || 0) + (item?.actor?.isElite ? 2 : item?.actor?.isWeak ? -2 : 0);
+
 /* ---------- hit points drained takes ---------- */
 
 export const pause = ms => new Promise(r => setTimeout(r, ms));

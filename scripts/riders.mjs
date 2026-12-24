@@ -3,7 +3,7 @@
    (spellsaves.mjs). A Strike the Encounter Runner made waits for its call (api.strikeHit), which says what the blow became: the poisons and
    diseases (afflict.mjs) go through the same call. Automatic work on the active GM's page. */
 import { ID } from "./effect.mjs";
-import { button as cardButton, askActiveGM, docSync, esc, lostToFlat, onAsk, tokenOf } from "./shared.mjs";
+import { button as cardButton, askActiveGM, docSync, esc, inlineDc, lostToFlat, onAsk, tokenOf } from "./shared.mjs";
 import { afflictOn, hitAfflictions, onStrikeHit, recipients } from "./afflict.mjs";
 import { otherSavesOn } from "./spellsaves.mjs";
 import { immuneNow } from "./immunity.mjs";
@@ -79,7 +79,7 @@ export async function onStrikeRiders(message, { degree = null, dealt = null, han
       speaker: ChatMessage.implementation.getSpeaker({ token: tokenOf(target)?.document ?? tokenOf(target), actor: target }),
       content: `<p>${esc(words)}</p>`,
       whisper: recipients(target),
-      flags: { [ID]: { handled: true, riderCard: { actor: target.uuid, ability: item.uuid, by: attacker.uuid, stat: read.ask.stat, dc: read.ask.dc, hit: message.id, used: null, words } } },
+      flags: { [ID]: { handled: true, riderCard: { actor: target.uuid, ability: item.uuid, by: attacker.uuid, stat: read.ask.stat, dc: inlineDc(item, read.ask.dc), hit: message.id, used: null, words } } },
     });
     if (!target.hasPlayerOwner) await rollRider(target, card, { auto: true });
   }

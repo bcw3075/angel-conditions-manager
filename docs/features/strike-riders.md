@@ -14,6 +14,7 @@ What a Strike's hit gives beyond its damage: the save an attack effect's ability
 - **Asked, with a rest for the GM**: a condition the hit gives whatever the save says (Camel Spit's dazzled), hit points the attacker gains (Siphon Life), a result shifted by a degree (Tickle). A failed save whose words name no condition this module puts on (Bonecrunching Bite's wounded, Death Strike) is asked, and those words are said on its card for the GM, on a failure only.
 - **The hand-over** (`handOver: "strikeHit"`): the attack card is left alone until `api.strikeHit({ card, degree, dealt })`. The older hand-over, "poison", asked at the roll: it poisoned a creature when a reaction had turned the hit into a miss, or a block had taken the whole blow. An older Encounter Runner that still says "poison" gets its poisons as before and no riders.
 - **A blow that dealt nothing** leaves its poison in `left` with `nothing: true`: said as a fact, never as something for the GM to do.
+- **The DC** is the text's, 2 higher from an elite creature and 2 lower from a weak one (`inlineDc`), as PF2e's inline links roll it; a poisonous Strike's first save too (before 0.14.7 it was the plain number).
 - **Once a card**: the first call marks the attack card (`strikeHit`), so a reload or a second page asks nothing twice.
 
 ## How it works
@@ -30,6 +31,7 @@ What a Strike's hit gives beyond its damage: the save an attack effect's ability
 - (rd-6) {unit} The older "poison" hand-over; saves switched off.
 - (rd-9) {unit} Bonecrunching Bite: the failure's words said, nothing on a success; a card that is gone.
 - (rd-10) {unit} Save pressed twice at once counts once; an asking that breaks is said to the caller.
+- (rd-11) {unit} An elite or weak creature's rider and venom: the DC PF2e's own link would show.
 - (rd-7) {live} {player} A hand-played leaf leshy's hit on Test Hero: the Save button (Test Player's click), a failure puts deafened on for a round, the GM's Undo takes it off; the same Strike from an Encounter Runner turn asks once.
 - (rd-8) {live} A Runner's viper: a hit whose damage a block takes whole posts no exposure card.
 

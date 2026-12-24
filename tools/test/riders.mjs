@@ -218,6 +218,20 @@ export async function riderTests(root = new URL("../../", import.meta.url).href)
     assert.equal(got, null);
   });
 
+  await check("rd-11 an elite creature's bite and venom ask 2 higher, a weak one's 2 lower", async () => {
+    const got = [];
+    for (const how of [{}, { isElite: true }, { isWeak: true }]) {
+      const a = being({ saves: [2, 2] }),
+        m = striker("Viper Venom", "Deafening Blow");
+      Object.assign(m, how);
+      await strike(m, a);
+      got.push(a.rolled.map(r => r.dc));
+    }
+    assert.deepEqual(got[1], got[0].map(d => d + 2));
+    assert.deepEqual(got[2], got[0].map(d => d - 2));
+    assert.equal(got[0].length, 2);
+  });
+
   if (failed.length) throw new Error(`${failed.length} failed\n${failed.join("\n")}`);
   return n;
 }

@@ -15,6 +15,7 @@ import {
   damageCardAfter,
   damageRollClass,
   docSync,
+  inlineDc,
   drainedTook,
   esc,
   giveBack,
@@ -920,7 +921,7 @@ export async function onStrikeHit(message, { handed = false } = {}) {
       null,
       "exposed",
       { source: item.name, stat: cap(save.stat), guessed: save.guessed },
-      { ability: item.uuid, dc: save.dc, stat: save.stat, hit: message.id, used: null }
+      { ability: item.uuid, dc: inlineDc(item, save.dc) /* 0.14.7 */, stat: save.stat, hit: message.id, used: null }
     );
     if (!target.hasPlayerOwner) await rollExposure(target, card, { auto: true });
   }
