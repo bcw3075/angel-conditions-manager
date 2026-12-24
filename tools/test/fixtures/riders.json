@@ -66,5 +66,24 @@
     "type": "passive",
     "traits": [],
     "html": "<p>A creature that is critically hit by a hyaenodon must succeed at a @Check[fortitude|dc:20] save or become @UUID[Compendium.pf2e.conditionitems.Item.Wounded]{Wounded 1} as the creature's bones or cartilage are crushed by the beast's jaws.</p>"
+  },
+  "Weakening Strike": {
+    "type": "passive",
+    "traits": [],
+    "html": "<p>A creature hit by a xulgath leader's jaws or claw Strike is @UUID[Compendium.pf2e.conditionitems.Item.Enfeebled]{Enfeebled 1} (or @UUID[Compendium.pf2e.conditionitems.Item.Enfeebled]{Enfeebled 2} on a critical hit) for 1 round.</p>"
+  },
+  "Exquisite Pain": {
+    "type": "action",
+    "traits": [],
+    "html": "<p>An eremite's knowledge of pressure points and pain centers is unsurpassed. A creature hit by an eremite's melee Strikes must succeed at a @Check[fortitude|dc:40|options:inflicts:stunned] save or be @UUID[Compendium.pf2e.conditionitems.Item.Stunned]{Stunned 2} (@UUID[Compendium.pf2e.conditionitems.Item.Stunned]{Stunned 4} on a critical failure). A creature that critically succeeds is temporarily immune for 24 hours.</p>"
+  },
+  "Confounding Lash": {
+    "type": "passive",
+    "traits": [
+      "divine",
+      "emotion",
+      "mental"
+    ],
+    "html": "<p>A creature hit by the voidworm's tail Strike is @UUID[Compendium.pf2e.conditionitems.Item.Stupefied]{Stupefied 1} for 1 round (@UUID[Compendium.pf2e.conditionitems.Item.Stupefied]{Stupefied 2} on a critical hit). A successful @Check[will|dc:16] save negates this effect and grants temporary immunity to confounding lash for 1 minute.</p>"
   }
 }

@@ -153,7 +153,7 @@ export async function riderTests(root = new URL("../../", import.meta.url).href)
     assert.deepEqual(r, {
       took: ["Camel Spit"],
       left: [
-        { name: "Tongue Grab", why: "no save in its text" },
+        { name: "Tongue Grab", why: "If the boggard scout hits a creature with their tongue, that creature becomes Grabbed by the boggard" },
         { name: "Camel Spit", why: "On a hit, the target is Dazzled for 1 round" },
         { name: "Calcification", why: "its text has more than one save" },
       ],
@@ -232,6 +232,21 @@ export async function riderTests(root = new URL("../../", import.meta.url).href)
     await idle();
     assert.deepEqual(game.messages.contents.slice(n).map(m => SP.riderLeft(m)).filter(Boolean), []);
     assert.equal(SP.riderLeft(hit), null);
+  });
+
+  await check("rd-14 a tongue that deals no damage still names its Grab; what a critical hit only makes worse comes with any hit; an action written like a hit's own gift is asked", async () => {
+    const call = async (name, dealt, degree = 2) => {
+      const m = striker(name);
+      if (!dealt) m.weapon.dealsDamage = false;
+      const hit = await strike(m, being({ saves: [1] }), degree, "strikeHit"),
+        r = await RD.strikeHit({ card: hit, degree, dealt });
+      await idle();
+      return [r.took, r.left.map(l => l.name)];
+    };
+    assert.deepEqual(await call("Tongue Grab", false), [[], ["Tongue Grab"]]);
+    assert.deepEqual(await call("Weakening Strike", true), [[], ["Weakening Strike"]]);
+    assert.deepEqual(await call("Exquisite Pain", true), [["Exquisite Pain"], []]);
+    assert.deepEqual(await call("Confounding Lash", true), [[], ["Confounding Lash"]]);
   });
 
   await check("rd-13 a time that is rolled (1d4 rounds) is rolled once for the creature, and the condition goes on for it", async () => {

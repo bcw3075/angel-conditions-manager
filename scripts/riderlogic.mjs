@@ -7,6 +7,10 @@ import { isSaveText, readResults } from "./spellsavelogic.mjs";
 export const OWN_ACTIONS = ["grab", "improved-grab", "knockdown", "improved-knockdown", "push", "improved-push", "pull", "improved-pull"];
 
 const CONDITION = /\b(?:is|becomes?)\s+@UUID\[[^\]]*conditionitems/i;
+/* an ordinary hit gives it too, a critical one only more (a xulgath leader's Weakening Strike) */
+const ANY_HIT = /(?<!critically )\bhit by\b|\b(?:successful|succeeds at an?) (?:[\w'-]+ ){0,3}Strike\b/i;
+/* written as an action, given by the hit all the same (an eremite's Exquisite Pain) */
+const BY_HIT = /^(?![^]*\b(?:Requirements?\b|makes? an? \w+ Strike))[^]*(?:\bcreatures? (?:critically )?hit by\b|\bon a (?:successful|critical) hit\b)/i;
 const HEADING = /<strong>\s*(?:Critical )?(?:Success|Failure)\s*<\/strong>/i;
 /* what a hit does beside its save and its results: the attacker's own gain, a result shifted by a degree */
 const ASIDE = /(?<!can't )\b(?:regains?|gains?)\b[^.]*\bHit Points\b|\bone degree of success\b/i;
@@ -16,19 +20,22 @@ const sentences = s => s.split(/(?<=[.;])\s+(?=[A-Z])/).map(x => x.trim()).filte
     null, also: [sentences the GM does by hand beside the save] }; null for an ability that takes an action of its own (Wicked Bite): a hit
     doesn't give it. type: PF2e's action type (passive, action, reaction, free). */
 export function readRider(html, { type = "passive" } = {}) {
-  if (type === "action") return null;
   const raw = String(html ?? ""),
     out = { ask: null, needs: { crit: false, damage: false, living: false }, why: null, also: [] },
     no = why => ({ ...out, why });
+  if (type === "action" && !BY_HIT.test(plainText(raw))) return null;
   const at = raw.search(/@Check\[/i),
     lead = plainText(at < 0 ? raw : raw.slice(0, at));
   out.needs = {
-    crit: /\bcritical(?:ly)? hits?\b/i.test(lead),
-    damage: /\bdamaged by\b|\bdamages (?:a|an|any|the)\b|\b(?:takes?|deals?) (?:\w+ )?damage (?:to|from|with)\b/i.test(lead),
+    crit: /\bcritical(?:ly)? hits?\b/i.test(lead) && !ANY_HIT.test(lead),
+    damage: /\bdamaged by\b|\bdamages (?:a|an|any|the)\b|(?<!n't )\b(?:takes?|deals?) (?:(?!no\b|any\b)\w+ )?damage (?:to|from|with)\b/i.test(lead),
     living: /\bliving (?:creature|target)\b/i.test(lead),
   };
-  if (type !== "passive") return no("a reaction or free action: its choice");
-  if (at < 0) return no("no save in its text");
+  if (!["passive", "action"].includes(type)) return no("a reaction or free action: its choice");
+  if (at < 0) {
+    const gives = sentences(lead).find(x => /\b(?:becomes?|is) (?:[A-Z][\w-]+)(?: \d)?\b/.test(x)); /* its own words, for the GM's line (a boggard's Tongue Grab) */
+    return no(CONDITION.test(raw) && gives ? gives.replace(/[.;,]\s*$/, "") : "no save in its text");
+  }
   if (!isSaveText(raw)) return no("its text isn't a plain save");
   const saves = [...raw.matchAll(/@Check\[([^\]]*)\]/g)].map(m => m[1].toLowerCase().split("|")).filter(p => !/^(?:type:)?flat$/.test(p[0]));
   if (saves.length !== 1) return no("its text has more than one save");
