@@ -253,7 +253,7 @@ export const asksSettled = async () => {
   const asked = card ? await askActiveGM(card, "asksSettled") : null;
   /* that page deletes the request in its queue: gone means everything before it is done */
   for (let i = 0; asked?.id && game.messages.has(asked.id) && i < 40; i++) await new Promise(r => setTimeout(r, 100));
-  return !!asked?.id && !game.messages.has(asked.id);
+  return !asked?.id || !game.messages.has(asked.id);
 };
 onAsk("asksSettled", async () => true);
 
@@ -435,8 +435,8 @@ export function auraHooks() {
   const again = combat => combat && later(() => sweepInside(combat), "an aura is gone");
   Hooks.on("deleteCombatant", c => void (isActiveGM() && again(c?.parent ?? c?.combat)));
   const auraItem = item => {
-    const token = isActiveGM() && item?.type !== "condition" && item?.system?.traits?.value?.includes?.("aura") ? tokenOf(item.actor ?? item.parent) : null;
-    if (token) again(fightOf(token));
+    const actor = isActiveGM() && item?.type !== "condition" && item?.system?.traits?.value?.includes?.("aura") ? (item.actor ?? item.parent) : null;
+    if (actor) for (const c of game.combats ?? []) if (c.started && [...c.combatants].some(x => x.actor === actor)) again(c);
   };
   Hooks.on("deleteItem", auraItem);
   Hooks.on("updateItem", auraItem);

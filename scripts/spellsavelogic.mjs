@@ -446,7 +446,7 @@ const damageTypes = html =>
 export function damagePlan(html, degree, from = []) {
   const para = degreeHtml(html)[degree],
     words = degreeTexts(html)[degree] ?? "";
-  if (para == null) return !degree && degreeHtml(html)[1] != null && degreeTexts(html).fail ? damagePlan(html, 1) : null;
+  if (para == null) return !degree && degreeHtml(html)[1] != null && degreeTexts(html).fail ? damagePlan(html, 1, [...from, 0]) : null;
   const formulas = inlineDamage(para),
     ref = refOf(words);
   if (ref == null) return !formulas.length ? null : degreeDamageOf(words, formulas) ? { html: [para] } : { gm: true };
@@ -518,7 +518,8 @@ export function extraPlan(html, degree) {
   }
   if (!out.html.length && !out.gm && !left.length) return null;
   if (out.gm) out.html = [];
-  out.left = [...new Set(left)].join("; ");
+  const plain = x => x.replace(/\s*\([^()]*\)/g, "");
+  out.left = left.filter((x, i) => left.findIndex(y => plain(y) === plain(x)) === i).join("; ");
   return out;
 }
 const FAIL_WHO = new RegExp(

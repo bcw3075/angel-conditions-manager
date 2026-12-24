@@ -405,8 +405,8 @@ export async function onSpellSave(saver, save, message, slot) {
   if (asked && !r && !still && !hurt && save.degree <= 1 && !rows.some(x => ["gm", "rest"].includes(x.state)))
     rows.push({ state: "gm", name, text: `what a ${save.degree ? "" : "critical "}failure does: ${plainText(own)}`, hidden: true });
   /* and beside a basic save's damage, what else its text says of those who fail ("those who fail also fall Prone") */
-  const beside = asked && !r && !still && hurt && !extra && save.degree <= 1 ? /(?:^|[.;]\s+)([^.;]*\bfails?\b[^.;]*)/i.exec(plainText(html))?.[1] : null;
-  if (beside && !/\bcritical/i.test(beside)) rows.push({ state: "gm", name, text: beside.trim(), hidden: true });
+  const beside = asked && !r && !still && hurt && !extra && save.degree <= 1 ? plainText(html).split(/[.;]\s+/).find(x => /\bfail(?:s|ed|ure)?\b/i.test(x) && (!save.degree || !/\bcritical/i.test(x))) : null;
+  if (beside) rows.push({ state: "gm", name, text: beside.trim(), hidden: true });
   /* 0.14.0 (C4): the immunity this save gives ("temporarily immune to this monster's Frightful Presence for 1 minute"), at any degree
      its text names, even when nothing else went on */
   if (!still && tempImmunityOn()) {
