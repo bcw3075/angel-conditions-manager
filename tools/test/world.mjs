@@ -103,7 +103,9 @@ export function world({ time = 1000 } = {}) {
       return !!g && (g.system.rules ?? []).some(r => r.key === "GrantItem" && r.onDeleteActions?.grantee === "restrict");
     }
     get origin() {
-      return actors.get(this.system.context?.origin?.actor) ?? null;
+      /* as PF2e 8.7.2: an item that names no origin, or its own bearer, comes from its bearer */
+      const from = this.system.context?.origin?.actor;
+      return !from || from === this.actor?.uuid ? this.actor : (actors.get(from) ?? null);
     }
     /** PF2e 8.7.2's calculateRemainingDuration (item/abstract-effect/helpers.ts), copied. */
     get remainingDuration() {

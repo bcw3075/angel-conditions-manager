@@ -55,6 +55,6 @@ Since 0.13.6 a GitHub Action runs the unit tests (and doccheck) on every push to
 | spell-saves | `docs/features/spell-saves.md` | scripts/spellsaves.mjs, scripts/spellsavelogic.mjs | 50 |
 | strike-riders | `docs/features/strike-riders.md` | scripts/riders.mjs, scripts/riderlogic.mjs | 11 |
 | temp-immunity | `docs/features/temp-immunity.md` | scripts/immunity.mjs, scripts/immunitylogic.mjs | 4 |
-| timers | `docs/features/timers.md` | scripts/timers.mjs, scripts/timerlogic.mjs | 21 |
+| timers | `docs/features/timers.md` | scripts/timers.mjs, scripts/timerlogic.mjs | 23 |
 | turns | `docs/features/turns.md` | scripts/turns.mjs, scripts/turnlogic.mjs, scripts/takeover.mjs | 19 |
 <!-- feature-index:end -->

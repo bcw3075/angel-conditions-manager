@@ -539,6 +539,50 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     assert.equal(conds(e), "frightened 1, stunned 1");
   });
 
+  /* ---------- 0.14.8: a creature's own effect made before its turn ---------- */
+  const lasts = async (owner, order, from, more = {}) => {
+    const c = order ? fight(...order) : null;
+    for (let i = 0; i < from; i++) c.next();
+    const [e] = await owner.createEmbeddedDocuments("Item", [
+      {
+        name: "Effect: Raise a Shield",
+        type: "effect",
+        system: { rules: [], duration: { value: 1, unit: "rounds", expiry: "turn-start", sustained: false }, ...more },
+      },
+    ]);
+    let n = 0;
+    while (c && !e.isExpired && n < 9) (c.next(), n++);
+    const value = e.system.duration.value;
+    w.peace();
+    return c ? n : value;
+  };
+  await check("tm-26 a raised shield comes down at the start of its owner's next turn, whoever's turn it was raised on", async () => {
+    const [a, b, c] = ["Wolf", "Hero", "Friend"].map(name => w.actor({ name }));
+    const turns = [];
+    for (const from of [0, 1, 2]) turns.push(await lasts(b, [a, b, c], from));
+    assert.deepEqual(turns, [1, 3, 2]);
+    assert.equal(await lasts(b, null, 0), 1); /* no fight: as PF2e has it */
+  });
+  await check("tm-26 only what is surely its own: its own origin, not another's, nobody's, a longer unit or another ending", async () => {
+    const [a, b, c] = ["Wolf", "Hero", "Friend"].map(name => w.actor({ name })),
+      by = who => ({ context: { origin: { actor: who.uuid } } });
+    const made = async (name, more, flags = {}) => {
+      fight(a, b, c);
+      const [e] = await b.createEmbeddedDocuments("Item", [
+        { name, type: "effect", flags, system: { rules: [], duration: { value: 1, unit: "rounds", expiry: "turn-start" }, ...more } },
+      ]);
+      w.peace();
+      return e.system.duration.value;
+    };
+    assert.equal(await made("Effect: Guard", by(b)), 0);
+    assert.equal(await made("Effect: Guard", { ...by(b), duration: { value: 3, unit: "rounds", expiry: "turn-start" } }), 2);
+    assert.equal(await made("Effect: Guard", by(c)), 1);
+    assert.equal(await made("Effect: Guard", {}), 1);
+    assert.equal(await made("Effect: Raise a Shield", { duration: { value: 1, unit: "minutes", expiry: "turn-start" } }), 1);
+    assert.equal(await made("Effect: Raise a Shield", { duration: { value: 1, unit: "rounds", expiry: "turn-end" } }), 1);
+    assert.equal(await made("Effect: Guard", by(b), { [ID]: { timed: {} } }), 1);
+  });
+
   await check(
     "a troop's other tokens: their frightened goes down with the troop's turn, and their hit points falling with it bring no card of their own",
     async () => {

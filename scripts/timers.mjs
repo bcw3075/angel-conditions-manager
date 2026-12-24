@@ -32,6 +32,28 @@ function turnClock(owner) {
   return { initiative: c.initiative, owner: combat.turns.findIndex(t => t.id === c.id), now: combat.turn ?? -1 };
 }
 
+/** An effect a creature gives itself "until the start of its next turn" outside its own turn (0.14.8; Reactive Shield just before its
+    turn): PF2e counts a whole round, so it stayed up through that turn and to the next one. Only what is surely its own: PF2e's Raise a
+    Shield (it names no origin), or an effect that names its bearer as the origin. An effect dropped on it that names nobody may be somebody
+    else's, and stays. On the page that makes it, before it is made; what this module makes has its time worked out already. */
+const RAISE_SHIELD = "2YgXoHvJfrDHucMr";
+/** PF2e's own effect: its buttons copy it from the compendium without saying where it came from, so its slug or name tells too. */
+const isRaise = item =>
+  String(item._stats?.compendiumSource ?? item.sourceId ?? "").endsWith(`.${RAISE_SHIELD}`) ||
+  /^(effect-)?raise-a-shield$/.test(item.slug ?? "") ||
+  item.name === "Effect: Raise a Shield";
+export function ownTurnTime(item, _data, options, userId) {
+  if (userId !== game.user.id || item.type !== "effect" || options?.keepId || item.flags?.[ID]) return;
+  const actor = item.parent ?? item.actor,
+    d = item.system?.duration;
+  if (!actor || d?.unit !== "rounds" || d.expiry !== "turn-start" || !(d.value >= 1)) return;
+  const from = item.system.context?.origin?.actor;
+  if (from ? from !== actor.uuid : !isRaise(item)) return;
+  const clock = turnClock(actor),
+    value = clock ? roundsFromHere(d.value, clock) : d.value;
+  if (value !== d.value) item.updateSource({ "system.duration.value": value });
+}
+
 /** Put a condition on for a time, with no window (the tool's Create, and the API). target: an actor or a token. Answers the effect. */
 export async function putTimed(
   target,
@@ -710,6 +732,7 @@ export function timerHooks() {
     Hooks.on(h, (_doc, ch) => {
       if (shows(ch)) refresh();
     });
+  Hooks.on("preCreateItem", ownTurnTime);
   Hooks.on("controlToken", foundry.utils.debounce(() => footer(), 50));
   Hooks.on("deleteCombat", combat => {
     if (isActiveGM()) later(() => encounterOver(combat));
