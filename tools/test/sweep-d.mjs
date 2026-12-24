@@ -238,8 +238,79 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     for (let i = 0; i < 4; i++) {
       await down(a);
       seen.push(`${hp(a)} ${conds(a)} ${c.turns[0].isDefeated}`);
+      c.next(); /* its reaction is back */
     }
     assert.deepEqual(seen, ["1 wounded 1 false", "1 wounded 2 false", "1 wounded 3 false", "0 wounded 3 true"]);
+  });
+  /* 0.14.8: a reaction, so once until its next turn starts */
+  const stays = async a => (await down(a), `${hp(a)} ${conds(a)}`.trim());
+  await check("dy-24 Ferocity once until its next turn starts: before its turn, on it and after it", async () => {
+    for (const [first, steps, want] of [
+      [0, 0, "0 wounded 1"] /* before its turn, twice */,
+      [0, 1, "1 wounded 2"] /* its turn began between */,
+      [1, 1, "0 wounded 1"] /* on its own turn, then on the next one's */,
+      [1, 3, "1 wounded 2"] /* a round later, as its turn starts */,
+      [2, 1, "0 wounded 1"] /* after its turn, then the top of the next round */,
+      [2, 2, "1 wounded 2"],
+    ]) {
+      const a = await orc(),
+        c = fight(w.actor({ name: "Hero" }), a, w.actor({ name: "Friend" }));
+      for (let i = 0; i < first; i++) c.next();
+      assert.equal(await stays(a), "1 wounded 1");
+      for (let i = 0; i < steps; i++) c.next();
+      assert.equal(await stays(a), want, `used at ${first}, ${steps} turns later`);
+      const { facts, kind } = lastCard(a).flags[ID].dyingCard;
+      assert.deepEqual([kind, facts.reactionSpent ?? null], want[0] === "0" ? ["enemy", "Ferocity"] : ["ferocity", null]);
+      w.peace();
+    }
+  });
+  await check("dy-24 the order moves between the two blows: still counted from whose turn it was", async () => {
+    const h = w.actor({ name: "Hero" }),
+      a = await orc(),
+      c = fight(h, a);
+    assert.equal(await stays(a), "1 wounded 1"); /* on the hero's turn */
+    c.turns.reverse();
+    c.turn = 1; /* the hero's turn still, now last */
+    assert.equal(await stays(a), "0 wounded 1");
+  });
+  await check(
+    "dy-24 PF2e's undo of the blow gives the reaction back; another creature's, another fight's and no fight's don't count",
+    async () => {
+      const a = await orc(),
+        b = await orc("Orc 2");
+      fight(a, b);
+      const m = await down(a);
+      await a.undoDamage(m.flags.pf2e.appliedDamage);
+      await m.update({ "flags.pf2e.appliedDamage.isReverted": true });
+      await idle();
+      assert.equal(await stays(a), "1 wounded 1");
+      assert.equal(await stays(b), "1 wounded 1");
+      fight(a, b);
+      assert.equal(await stays(a), "1 wounded 2");
+      w.peace();
+      assert.equal(await stays(a), "1 wounded 3");
+    }
+  );
+  await check("dy-24 the Encounter Builder's answer: false lets it fall, anything else is as without it", async () => {
+    const EB = "lythara-encounter-builder",
+      ask = async (api, want) => {
+        const a = await orc();
+        fight(a);
+        game.modules.set(EB, { active: true, api });
+        try {
+          assert.equal(await quietly(() => stays(a)), want);
+        } finally {
+          game.modules.delete(EB);
+          w.peace();
+        }
+      };
+    await ask({ fight: { reactionReady: () => false } }, "0");
+    for (const api of [{ fight: { reactionReady: () => true } }, { fight: { reactionReady: () => null } }, { fight: {} }, undefined])
+      await ask(api, "1 wounded 1");
+    const broken = () => {
+      throw new Error("away");
+    };
+    await ask({ fight: { reactionReady: broken } }, "1 wounded 1");
   });
   await check("D2 Ferocity declined (Let it die): dead, wounded as before, and that has its own Undo", async () => {
     const a = await orc(),
@@ -468,24 +539,27 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     assert.equal(conds(e), "frightened 1, stunned 1");
   });
 
-  await check("a troop's other tokens: their frightened goes down with the troop's turn, and their hit points falling with it bring no card of their own", async () => {
-    const [x, y] = [0, 0].map(() => w.actor({ name: "Troop", type: "npc", hp: 20, max: 20 })),
-      c = fight(x);
-    put([
-      [x, 0],
-      [y, 2],
-    ]);
-    for (const a of [x, y]) a.token.flags = { pf2e: { troop: { id: "tr" } } };
-    Object.assign(c.turns[0], { tokenId: null, actorId: null }); /* as PF2e's Toggle Combat makes a troop's combatant */
-    await y.increaseCondition("frightened", { value: 2 });
-    await T.reduceFrightened(c.turns[0]);
-    assert.equal(conds(y), "frightened 1");
-    const made = await said(() => y.update({ "system.attributes.hp.value": 0 }, { fromTroop: true }));
-    assert.equal(made.length, 0);
-    await x.update({ "system.attributes.hp.value": 0 }, { fromTroop: true });
-    const hit = await said(() => down(y)); /* the token that was hit isn't the one in the fight */
-    assert.ok(hit.length && (c.turns[0].defeated || c.turns[0].isDefeated));
-  });
+  await check(
+    "a troop's other tokens: their frightened goes down with the troop's turn, and their hit points falling with it bring no card of their own",
+    async () => {
+      const [x, y] = [0, 0].map(() => w.actor({ name: "Troop", type: "npc", hp: 20, max: 20 })),
+        c = fight(x);
+      put([
+        [x, 0],
+        [y, 2],
+      ]);
+      for (const a of [x, y]) a.token.flags = { pf2e: { troop: { id: "tr" } } };
+      Object.assign(c.turns[0], { tokenId: null, actorId: null }); /* as PF2e's Toggle Combat makes a troop's combatant */
+      await y.increaseCondition("frightened", { value: 2 });
+      await T.reduceFrightened(c.turns[0]);
+      assert.equal(conds(y), "frightened 1");
+      const made = await said(() => y.update({ "system.attributes.hp.value": 0 }, { fromTroop: true }));
+      assert.equal(made.length, 0);
+      await x.update({ "system.attributes.hp.value": 0 }, { fromTroop: true });
+      const hit = await said(() => down(y)); /* the token that was hit isn't the one in the fight */
+      assert.ok(hit.length && (c.turns[0].defeated || c.turns[0].isDefeated));
+    }
+  );
 
   /* ---------- D5, D7 ---------- */
   await check("D5 Numb to Death waits for regained Hit Points", async () => {
@@ -779,25 +853,28 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     await idle();
     assert.equal(conds(h), "grabbed");
   };
-  await check("review: a grappler that Ferocity keeps up doesn't let go; a dead one does, and PF2e's Undo of the blow gives the hold back", async () => {
-    const o = await orc(),
-      h = w.actor({ name: "Hero" });
-    await grabbed(o, h);
-    await down(o);
-    await settled();
-    assert.deepEqual([hp(o), conds(h)], [1, "grabbed"]);
-    const g = w.actor({ name: "Ogre", type: "npc", hp: 20, max: 20 }),
-      k = w.actor({ name: "Hero" });
-    await grabbed(g, k);
-    const blow = await down(g);
-    await settled();
-    assert.equal(conds(k), "");
-    const card = game.messages.contents.findLast(m => m.flags.pf2e?.appliedDamage?.uuid === g.uuid);
-    await g.undoDamage(card.flags.pf2e.appliedDamage);
-    await card.update({ "flags.pf2e.appliedDamage.isReverted": true });
-    await settled();
-    assert.deepEqual([hp(g), conds(k)], [20, "grabbed"], String(blow));
-  });
+  await check(
+    "review: a grappler that Ferocity keeps up doesn't let go; a dead one does, and PF2e's Undo of the blow gives the hold back",
+    async () => {
+      const o = await orc(),
+        h = w.actor({ name: "Hero" });
+      await grabbed(o, h);
+      await down(o);
+      await settled();
+      assert.deepEqual([hp(o), conds(h)], [1, "grabbed"]);
+      const g = w.actor({ name: "Ogre", type: "npc", hp: 20, max: 20 }),
+        k = w.actor({ name: "Hero" });
+      await grabbed(g, k);
+      const blow = await down(g);
+      await settled();
+      assert.equal(conds(k), "");
+      const card = game.messages.contents.findLast(m => m.flags.pf2e?.appliedDamage?.uuid === g.uuid);
+      await g.undoDamage(card.flags.pf2e.appliedDamage);
+      await card.update({ "flags.pf2e.appliedDamage.isReverted": true });
+      await settled();
+      assert.deepEqual([hp(g), conds(k)], [20, "grabbed"], String(blow));
+    }
+  );
   await check("what lasts to a troop's turn ends then, whichever of its tokens it hangs on", async () => {
     const [x, y, h] = [w.actor({ name: "Troop", type: "npc" }), w.actor({ name: "Troop", type: "npc" }), w.actor({ name: "Hero" })],
       c = fight(x, h);

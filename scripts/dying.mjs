@@ -39,6 +39,7 @@ import {
   USED,
   usedEffect,
   sparedWounded,
+  begunSince,
   ferocity,
   initiativeBefore,
   heldItems,
@@ -522,11 +523,44 @@ function staysUp(actor, facts, snap) {
   const own = atZeroAbility(abilitiesAtZero(actor)),
     awake = !!facts.dropped && !snap.unconscious; /* a reaction, as it drops */
   const spent = own?.hours && slugs(actor, "effect").includes(USED.ferocity);
-  if (own?.kind === "ferocity" && awake && !spent && !(own.limit && snap.wounded >= 3)) return own;
+  if (own?.kind === "ferocity" && awake && !spent && !(own.limit && snap.wounded >= 3)) {
+    if (reactionLeft(actor)) return own;
+    facts.reactionSpent = own.name; /* said to the GM on the card of its fall */
+  }
   if (own?.kind === "falls") return own;
   if (regenWorks(actor, facts.from ? game.messages.get(facts.from) : null)) return { kind: "regen", name: "Regeneration" };
   return own?.kind === "ask" && awake ? own : null;
 }
+/** Has it a reaction left for its Ferocity (0.14.8; it is a reaction, regained as its turn starts)? The Encounter Builder answers for a
+    monster it plays: false is no; true or null (it doesn't count that one, or is an older version) leaves it to what this module knows:
+    its own last Ferocity of this fight, unless that was undone. What else a monster the GM plays spent its reaction on isn't known. */
+function reactionLeft(actor) {
+  try {
+    if (game.modules.get(EB)?.active && game.modules.get(EB).api?.fight?.reactionReady?.(actor) === false) return false;
+  } catch (e) {
+    console.warn(`${ID} | the Encounter Builder's reactionReady`, e);
+  }
+  const mine = combatantOf(actor),
+    combat = mine?.parent;
+  if (!combat) return true;
+  const last = game.messages.contents.findLast(x => {
+      const d = x.flags?.[ID]?.dyingCard;
+      return d?.actor === actor.uuid && d.kind === "ferocity" && !d.undone;
+    }),
+    at = last?.flags[ID].dyingCard.words?.at;
+  if (at?.combat !== combat.id) return true;
+  const place = id => combat.turns.findIndex(c => c.id === id),
+    then = place(at.who); /* the order may have moved since */
+  return begunSince(
+    { round: at.round, turn: then < 0 ? at.turn : then },
+    { round: combat.round ?? 0, turn: combat.turn ?? 0 },
+    place(mine.id)
+  );
+}
+/** The moment of the fight now, for `reactionLeft`. */
+const momentOf = combat =>
+  combat ? { combat: combat.id, round: combat.round ?? 0, turn: combat.turn ?? 0, who: combat.combatant?.id ?? null } : null;
+
 /** A monster's Ferocity (0.14.4), used without asking as a character's is: 1 HP and wounded +1. The card's Undo is the GM's "Let it die". */
 async function monsterFerocity(actor, token, combatant, snap, facts, { name, hours }) {
   const made = [];
@@ -541,7 +575,7 @@ async function monsterFerocity(actor, token, combatant, snap, facts, { name, hou
   return card(
     actor,
     token,
-    { kind: "ferocity", monster: name, wounded: valueOf(actor, "wounded"), woundedFrom: snap.wounded },
+    { kind: "ferocity", monster: name, wounded: valueOf(actor, "wounded"), woundedFrom: snap.wounded, at: momentOf(combatant?.parent) },
     { snap, made, facts, combatant }
   );
 }
@@ -1099,6 +1133,12 @@ export function renderDying(message, html) {
   box.style.marginTop = "4px";
   const button = (label, title, fn) => cardButton(label, fn, { title, style: "margin:0 0 4px;", what: "dying" });
   if (d) {
+    if (!d.undone && game.user.isGM && d.facts?.reactionSpent) {
+      const p = document.createElement("p");
+      p.style.margin = "2px 0";
+      p.textContent = `Only you see this: its ${d.facts.reactionSpent} didn't keep it up, because its reaction was already used. If it should have stayed up, press Undo, then give it 1 Hit Point and raise its Wounded by 1.`;
+      box.append(p);
+    }
     if (d.undone) {
       const p = document.createElement("p");
       p.style.margin = "2px 0";

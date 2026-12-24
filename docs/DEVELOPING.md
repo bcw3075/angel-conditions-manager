@@ -36,7 +36,7 @@ Since 0.13.6 a GitHub Action runs the unit tests (and doccheck) on every push to
 | counteract | `docs/features/counteract.md` | scripts/counteract.mjs, scripts/counteractlogic.mjs | 14 |
 | damage-abilities | `docs/features/damage-abilities.md` | scripts/triggers.mjs, scripts/triggerlogic.mjs, tools/test/fixtures/damage-triggers.json | 12 |
 | dcs | `docs/features/dcs.md` | scripts/dcs.mjs, scripts/dclogic.mjs | 20 |
-| dying | `docs/features/dying.md` | scripts/dying.mjs, scripts/dyinglogic.mjs | 23 |
+| dying | `docs/features/dying.md` | scripts/dying.mjs, scripts/dyinglogic.mjs | 25 |
 | effects | `docs/features/effects.md` | scripts/effect.mjs | 11 |
 | flat-checks | `docs/features/flat-checks.md` | scripts/flat.mjs, scripts/flatlogic.mjs | 13 |
 | helps | `docs/features/helps.md` | scripts/helps.mjs, scripts/helplogic.mjs | 6 |
