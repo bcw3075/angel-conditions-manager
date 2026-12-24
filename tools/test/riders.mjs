@@ -199,6 +199,25 @@ export async function riderTests(root = new URL("../../", import.meta.url).href)
     assert.equal(await RD.strikeHit({ card: "gone", degree: 2, dealt: true }), null);
   });
 
+  await check("rd-10 a player's Save pressed twice at once counts once; the ask card deleted; the asking breaking is said to the caller", async () => {
+    const h = being({ type: "character", name: "Hero", saves: [1, 1] });
+    await strike(striker("Grotesque Gift"), h);
+    const [card] = asks(h);
+    await Promise.all([RD.rollRider(h, card), RD.rollRider(h, card)]);
+    await idle();
+    assert.equal(h.itemTypes.condition.length, 1);
+    const m = striker("Deafening Blow"),
+      a = being(),
+      hit = await strike(m, a, 2, "strikeHit"),
+      make = ChatMessage.implementation.create;
+    ChatMessage.implementation.create = async () => {
+      throw new Error("no");
+    };
+    const got = await RD.strikeHit({ card: hit, degree: 2, dealt: true });
+    ChatMessage.implementation.create = make;
+    assert.equal(got, null);
+  });
+
   if (failed.length) throw new Error(`${failed.length} failed\n${failed.join("\n")}`);
   return n;
 }

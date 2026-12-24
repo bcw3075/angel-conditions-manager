@@ -290,6 +290,76 @@ export async function powerTests(root = new URL("../../", import.meta.url).href)
     assert.deepEqual(await left(2, false), []);
   });
 
+  await check("pw-13 a row rolled again after the creature has saved against something else since: the first result comes off", async () => {
+    const croak = power("Terrifying Croak"),
+      stench = power("Stench"),
+      a = goblin(),
+      m = await card(croak);
+    await row(m, croak, a, 1);
+    await row(await card(stench), stench, a, 1);
+    assert.equal(conds(a).replace(/ \([^)]*\)/g, ""), "frightened 1, sickened 1");
+    await row(m, croak, a, 3);
+    assert.equal(conds(a).replace(/ \([^)]*\)/g, ""), "sickened 1");
+    /* after the GM's Undo of the first result nothing is taken off twice */
+    const b = goblin(),
+      m2 = await card(croak);
+    await row(m2, croak, b, 1);
+    await row(await card(stench), stench, b, 1);
+    await SS.undoSpellSaves(m2, b.token.id);
+    await row(m2, croak, b, 0);
+    assert.equal(conds(b).replace(/ \([^)]*\)/g, ""), "frightened 1, sickened 1");
+  });
+  await check("pw-14 the card deleted before the result could be written on it: `saveSettled` finds the card that holds it", async () => {
+    const it = power("Terrifying Croak"),
+      m = await card(it),
+      a = goblin(),
+      gone = m.update.bind(m);
+    m.update = async (...x) => {
+      if (Object.keys(x[0] ?? {}).some(k => k.includes("spellSaves"))) throw new Error("the card is gone");
+      return gone(...x);
+    };
+    await row(m, it, a, 1);
+    const i = game.messages.contents.indexOf(m);
+    if (typeof m.delete === "function") await m.delete();
+    else game.messages.contents.splice(i, 1);
+    const got = await SS.saveSettled(m.id, a.token.id, { wait: 30 });
+    assert.deepEqual([got?.degree, got?.on.length], [1, 1]);
+  });
+
+  await check("pw-15 hit points and conditions together: a reroll gives back the first result's and deals the new one's; Undo gives back all, once", async () => {
+    const see = a => `${hurt(a)}/${conds(a).replace(/ \([^)]*\)/g, "")}`;
+    for (const [name, second, want] of [
+      ["Poison Gasp", 3, "0/"],
+      ["Poison Gasp", 2, "0/sickened 1"],
+      ["Cursed Gaze", 2, "10/frightened 1"],
+      ["Flame Breath", 2, "0/"],
+    ]) {
+      const it = power(name),
+        m = await card(it),
+        a = goblin();
+      await row(m, it, a, 0);
+      const first = see(a);
+      assert.notEqual(first, "0/", `${name} did nothing at first`);
+      await row(m, it, a, second);
+      assert.equal(see(a), want, `${name}, ${first} then ${second}`);
+      await SS.undoSpellSaves(m, a.token.id);
+      await SS.undoSpellSaves(m, a.token.id);
+      assert.equal(see(a), "0/", `${name} undone`);
+    }
+  });
+  await check("pw-16 a creature removed, or the setting switched off, before its save is answered: nothing breaks and nothing goes on", async () => {
+    const it = power("Terrifying Croak"),
+      a = goblin(),
+      b = goblin(),
+      m = await card(it);
+    w.settings.set("otherSaves", false);
+    await row(m, it, a, 1);
+    w.settings.set("otherSaves", true);
+    assert.equal(conds(a), "");
+    await SS.onSpellSave(null, { dc: 20, stat: "will", degree: 1, origin: it.uuid, card: m.id, key: "gone", value: 3 }, m, b.token.id);
+    assert.equal(conds(b), "");
+  });
+
   if (failed.length) throw new Error(`${failed.length} failed\n${failed.join("\n")}`);
   return n;
 }

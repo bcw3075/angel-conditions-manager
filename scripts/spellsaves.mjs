@@ -168,6 +168,11 @@ export async function onSpellSave(saver, save, message, slot) {
     const old = game.messages.get(last.card); /* review 1: the same card and slot (a Toolbelt reroll) is simply written over below */
     if (!(last.card === message.id && last.slot === slot) && old?.flags?.[ID]?.spellSaves?.[last.slot])
       await old.update({ [`flags.${ID}.spellSaves.${last.slot}.replaced`]: true }).catch(() => {});
+  } else if (had && had.key === save.key && !had.undone && !had.replaced && Date.now() - (had.at ?? 0) < REROLL_WITHIN) {
+    /* 0.14.7: the same row rolled again after the creature has saved against something else since (a croak, then a stench): this card's own rows */
+    for (const slug of await undoRows(had.rows ?? []))
+      rows.push({ state: "gm", name, text: `${slug} from the first roll has changed since: set it by hand`, hidden: true });
+    save = { ...save, redo: true };
   }
   let r = results[save.degree];
   /* a basic save by the row, else by the item itself: its damage is never this reader's, only what a failed one adds (0.14.7) */
@@ -481,7 +486,8 @@ export function saveReads(item) {
 export async function saveSettled(messageId, tokenId, { stat = null, wait = 4000, base = false } = {}) {
   const until = Date.now() + wait;
   for (;;) {
-    const all = game.messages.get(messageId)?.flags?.[ID]?.spellSaves ?? {},
+    const card = game.messages.get(messageId) ?? game.messages.contents.findLast(m => m.flags?.[ID]?.keptFor === messageId), /* deleted meanwhile: keepRows's own card */
+      all = card?.flags?.[ID]?.spellSaves ?? {},
       e = (stat ? all[`${tokenId}-${stat}`] : null) ?? all[tokenId] ?? Object.entries(all).find(([k]) => k.startsWith(`${tokenId}-`))?.[1];
     if (e) {
       const left = (e.rows ?? []).filter(r => ["gm", "rest"].includes(r.state))
@@ -525,7 +531,7 @@ async function keepRows(message, slot, entry) {
     .create({
       content: "<p>A save's result, kept here because its own card couldn't be written:</p>",
       whisper: game.users.filter(u => u.isGM).map(u => u.id),
-      flags: { [ID]: { handled: true, spellSaves: { [slot]: entry } } },
+      flags: { [ID]: { handled: true, keptFor: message.id, spellSaves: { [slot]: entry } } },
     })
     .catch(e => (console.error(`${ID} | save result`, e), null));
   return own?.id ?? message.id;

@@ -17,7 +17,7 @@ What a Strike's hit gives beyond its damage: the save an attack effect's ability
 - **Once a card**: the first call marks the attack card (`strikeHit`), so a reload or a second page asks nothing twice.
 
 ## How it works
-- `readRider(html, { type })` (pure): `{ ask, needs, why, also }`, or null for an action of its own. `riderMisses` holds the read against the hit. `planHit` puts poisons and riders together without writing anything; `strikeHit` answers with it at once and sends the asking to the active GM's page (`askActiveGM`); null when the attack card is gone, so the caller names what the hit carries.
+- `readRider(html, { type })` (pure): `{ ask, needs, why, also }`, or null for an action of its own. `riderMisses` holds the read against the hit. `planHit` puts poisons and riders together without writing anything; `strikeHit` answers with it at once and sends the asking to the active GM's page (`askActiveGM`); null when the attack card is gone or the asking breaks, so the caller names what the hit carries.
 - The save is PF2e's own, rolled with the ability as its item and the option `acm:rider:<card id>`; `onSaveCard` answers the ask card once (`takeRiderSave`) and the result goes through `onSpellSave` like any ability's, with its rows, Undo and reroll on the save's card.
 - `exposeTargets` (afflict.mjs) starts it for an attack card nobody else owns, after Mirror Image has had its say.
 
@@ -29,6 +29,7 @@ What a Strike's hit gives beyond its damage: the save an attack effect's ability
 - (rd-5) {unit} Critical hits, damage dealt, living creatures, the dead.
 - (rd-6) {unit} The older "poison" hand-over; saves switched off.
 - (rd-9) {unit} Bonecrunching Bite: the failure's words said, nothing on a success; a card that is gone.
+- (rd-10) {unit} Save pressed twice at once counts once; an asking that breaks is said to the caller.
 - (rd-7) {live} {player} A hand-played leaf leshy's hit on Test Hero: the Save button (Test Player's click), a failure puts deafened on for a round, the GM's Undo takes it off; the same Strike from an Encounter Runner turn asks once.
 - (rd-8) {live} A Runner's viper: a hit whose damage a block takes whole posts no exposure card.
 

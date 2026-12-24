@@ -129,14 +129,19 @@ export async function strikeHit({ card, degree = null, dealt = null } = {}) {
     target = await targetOf(message);
   if (!weapon || !target) return { took: [], left: [] };
   const { took, left } = planHit(attacker, weapon, target, { degree, dealt });
-  if (took.length) await askActiveGM(message, "strikeHit", { degree, dealt });
+  if (took.length && (await askActiveGM(message, "strikeHit", { degree, dealt })) === false) return null; /* the asking broke: the caller names them */
   return { took, left };
 }
 onAsk("strikeHit", async (message, { degree, dealt }) => {
   if (message.flags?.[ID]?.strikeHit) return null; /* asked already (a reload, a second page) */
   await message.update({ [`flags.${ID}.strikeHit`]: { degree, dealt } });
-  if (afflictOn() && dealt !== false) await onStrikeHit(message, { handed: true });
-  if (otherSavesOn()) await onStrikeRiders(message, { degree, dealt, handed: true });
+  try {
+    if (afflictOn() && dealt !== false) await onStrikeHit(message, { handed: true });
+    if (otherSavesOn()) await onStrikeRiders(message, { degree, dealt, handed: true });
+  } catch (e) {
+    console.error(`${ID} | strike riders`, e);
+    return false;
+  }
   return true;
 });
 
