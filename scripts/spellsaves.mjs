@@ -4,7 +4,7 @@
    the text says in a way this can't read is left to the GM on a GM-only line. The card says what went on, with the GM's Undo. A hero
    point's reroll of the save takes back what the first result put on. */
 import { ID, immuneTo, notUnderstood, nameHidden, handedOver, escHTML, applyEffect, restoreCopies, effectsFrom } from "./effect.mjs";
-import { askUndo, button, drainCount, giveBack, isActiveGM, later, tokenOf, undoFor, undoOnce, troopOf } from "./shared.mjs";
+import { askUndo, button, docSync, drainCount, giveBack, isActiveGM, later, tokenOf, undoFor, undoOnce, troopOf } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { putTimed } from "./timers.mjs";
 import {
@@ -17,6 +17,7 @@ import {
   damagePlan,
   extraPlan,
   readSaves,
+  rolledTimes,
   NAKED_DAMAGE,
   otherSave,
   resultsFor,
@@ -235,6 +236,8 @@ export async function onSpellSave(saver, save, message, slot) {
           ];
         } else conds = al.conds.map(c => ({ ...c, instead: al.slug }));
       } else if (al?.gm && !al.slug) rows.push({ state: "gm", name, text: `if it was already affected: ${al.text}`, hidden: true });
+      /* 0.14.7: "for 1d4 rounds" is rolled here, once for this creature */
+      conds = await rolledTimes(conds, async dice => (await new Roll(dice).evaluate()).total);
       for (let c of conds) {
         if (granted.has(c.slug)) continue; /* 0.14.1 (part 2): the effect gives it */
         /* 0.14.7: "Slowed 1 as long as it's sickened", on a creature that didn't become sickened */
@@ -452,8 +455,9 @@ export async function onSpellSave(saver, save, message, slot) {
         }
       : {}),
   };
-  /* 0.14.7: a card handed over is always answered, with no line when there is nothing to say: the Runner waits for it (saveSettled) */
-  const card = rows.length || had || handed ? await keepRows(message, slot, entry) : message.id;
+  /* 0.14.7: a card handed over is always answered, with no line when there is nothing to say: the Runner waits for it (saveSettled), and
+     hears from a rider's that nothing is left (riderLeft) */
+  const card = rows.length || had || handed || rider ? await keepRows(message, slot, entry) : message.id;
   await actor
     .update({
       [`flags.${ID}.lastSpellSave`]: new foundry.data.operators.ForcedReplacement({
@@ -556,6 +560,25 @@ export function isSaveItem(item) {
   if (!isSaveText(html)) return false;
   return !readAbilities({ html, actionType: "passive", names: [item.actor?.name ?? ""].filter(Boolean) }).some(r => r.auto.some(p => p.kind === "splash"));
 }
+/** 0.14.7 (api.riderLeft): what the save against a hit's rider (riders.mjs) came to: { card: the asking card, hit: the attack's message id,
+    source, name: who saved, degree, left: [the words left to the GM] }, or null for
+    any other card. Reads only. */
+export function riderLeft(message) {
+  const option = (message?.flags?.pf2e?.context?.options ?? []).find(o => /^acm:rider:/.test(String(o))),
+    entries = Object.entries(message?.flags?.[ID]?.spellSaves ?? {}).filter(([k, e]) => /^save(-|$)/.test(k) && !e.replaced).map(([, e]) => e),
+    asked = option ? game.messages.get(option.split(":")[2])?.flags?.[ID]?.riderCard : null;
+  if (!entries.length || !asked?.hit) return null; /* not a rider's save, or not (yet) one this module took */
+  const left = entries.flatMap(e => (e.undone ? [] : (e.rows ?? []))).filter(r => ["gm", "rest"].includes(r.state)).map(r => r.text).filter(Boolean);
+  return {
+    card: option.split(":")[2],
+    hit: asked.hit,
+    source: docSync(asked.ability)?.name ?? "",
+    name: message.token?.name ?? message.actor?.name ?? "",
+    degree: entries.at(-1).degree ?? null,
+    left: [...new Set(left)],
+  };
+}
+
 /** 0.14.7: a condition that lasts only as long as another one (a stench's Slowed 1 "as long as it's sickened") ends with it (active GM). */
 export function tiedHooks() {
   Hooks.on("deleteItem", item => {

@@ -13,6 +13,7 @@ What a Strike's hit gives beyond its damage: the save an attack effect's ability
 - **What it doesn't ask, and names instead**: an ability with no save (Tongue Grab, Web Trap), several saves (Calcification), "already", "the first time each round" or "when it Pushes", a basic save against damage of its own, results it can't read. A reaction or free action is named too (its use is a choice). An ability that takes an action (Wicked Bite, Grab, Knockdown) isn't given by the hit at all: neither asked nor named.
 - **Asked, with a rest for the GM**: a condition the hit gives whatever the save says (Camel Spit's dazzled), hit points the attacker gains (Siphon Life), a result shifted by a degree (Tickle). A failed save whose words name no condition this module puts on (Bonecrunching Bite's wounded, Death Strike) is asked, and those words are said on its card for the GM, on a failure only.
 - **The hand-over** (`handOver: "strikeHit"`): the attack card is left alone until `api.strikeHit({ card, degree, dealt })`. The older hand-over, "poison", asked at the roll: it poisoned a creature when a reaction had turned the hit into a miss, or a block had taken the whole blow. An older Encounter Runner that still says "poison" gets its poisons as before and no riders.
+- **A Strike with no damage of its own** (`dealsDamage` false: a guardian naga's Spit, about fifteen creatures) gives its venom by the hit alone, whatever `dealt` says.
 - **A blow that dealt nothing** leaves its poison in `left` with `nothing: true`: said as a fact, never as something for the GM to do.
 - **The DC** is the text's, 2 higher from an elite creature and 2 lower from a weak one (`inlineDc`), as PF2e's inline links roll it; a poisonous Strike's first save too (before 0.14.7 it was the plain number).
 - **Once a card**: the first call marks the attack card (`strikeHit`), so a reload or a second page asks nothing twice.
@@ -20,6 +21,7 @@ What a Strike's hit gives beyond its damage: the save an attack effect's ability
 ## How it works
 - `readRider(html, { type })` (pure): `{ ask, needs, why, also }`, or null for an action of its own. `riderMisses` holds the read against the hit. `planHit` puts poisons and riders together without writing anything; `strikeHit` answers with it at once and sends the asking to the active GM's page (`askActiveGM`); null when the attack card is gone or the asking breaks, so the caller names what the hit carries.
 - The save is PF2e's own, rolled with the ability as its item and the option `acm:rider:<card id>`; `onSaveCard` answers the ask card once (`takeRiderSave`) and the result goes through `onSpellSave` like any ability's, with its rows, Undo and reroll on the save's card.
+- `riderLeft(message)` (`api.riderLeft`, in spellsaves.mjs) reads that card for the Encounter Runner: which hit it was, the result, and the words left to the GM. It answers null until this module has taken the save (a second press of Save is not taken); a rider's save always gets an entry on its card, even with nothing to say.
 - `exposeTargets` (afflict.mjs) starts it for an attack card nobody else owns, after Mirror Image has had its say.
 
 ## Checks
@@ -32,6 +34,8 @@ What a Strike's hit gives beyond its damage: the save an attack effect's ability
 - (rd-9) {unit} Bonecrunching Bite: the failure's words said, nothing on a success; a card that is gone.
 - (rd-10) {unit} Save pressed twice at once counts once; an asking that breaks is said to the caller.
 - (rd-11) {unit} An elite or weak creature's rider and venom: the DC PF2e's own link would show.
+- (rd-12) {unit} `riderLeft`: what a rider's save left the GM, read from its card; nothing after a success; null for another card.
+- (rd-13) {unit} A rolled time is rolled once for the creature.
 - (rd-7) {live} {player} A hand-played leaf leshy's hit on Test Hero: the Save button (Test Player's click), a failure puts deafened on for a round, the GM's Undo takes it off; the same Strike from an Encounter Runner turn asks once.
 - (rd-8) {live} A Runner's viper: a hit whose damage a block takes whole posts no exposure card.
 

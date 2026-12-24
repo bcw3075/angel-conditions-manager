@@ -41,7 +41,7 @@ import { maneuverHooks, maneuverCardKind, handleManeuver, renderManeuver, grip, 
 import { dcHooks, renderDcs, dcsOf, setDC, rollReduce, handleReduce, recordOf } from "./dcs.mjs";
 import { renderRider, strikeHit } from "./riders.mjs";
 import { asksOpen, asksSettled, auraHooks, auraSavesOn, deathPowersOf, renderDeath, sweepOld } from "./aurasaves.mjs";
-import { renderSpellSaves, renderAreaSave, saveReads, saveSettled, tiedHooks } from "./spellsaves.mjs";
+import { renderSpellSaves, renderAreaSave, riderLeft, saveReads, saveSettled, tiedHooks } from "./spellsaves.mjs";
 import { spellDamageHooks, stampDamageTargets, renderSpellDamage, handleSpellDamage, spellDamageKind } from "./spelldamage.mjs";
 import { mirrorCard, mirrorHooks, renderMirror, resolveMirror, mirrorOf, mirrorWrap } from "./mirror.mjs";
 import { oneStrikeKind, handleOneStrike, renderOneStrike, undoOneStrike } from "./onestrike.mjs";
@@ -647,6 +647,8 @@ Hooks.once("ready", () => {
     saveReads: item => saveReads(item),
     /** What became of one creature's save on a card (0.14.7): { degree, on, left, undone }, or null when nothing answered in `wait` ms. */
     saveSettled: (messageId, tokenId, opts) => saveSettled(messageId, tokenId, opts ?? {}),
+    /** What the save against a hit's rider left to the GM (0.14.7), read from that save's card: { card, hit, source, name, degree, left } or null. */
+    riderLeft: message => riderLeft(message),
     /** A Strike's hit another module settled (0.14.7): strikeHit({ card, degree: 2 or 3, dealt: true | false | null }) asks the target's saves
         against what the hit carries and answers { took: [names], left: [{ name, why }] }. A GM's page only. */
     strikeHit: opts => strikeHit(opts ?? {}),
@@ -886,6 +888,7 @@ Hooks.once("ready", () => {
     "handOvers",
     "saveReads",
     "saveSettled",
+    "riderLeft",
     "strikeHit",
     "asksOpen",
     "asksSettled",

@@ -328,8 +328,9 @@ export async function auraTests(root = new URL("../../", import.meta.url).href) 
     await askActiveGM(card, "deathSaves");
     await idle();
     assert.deepEqual([h.rolled.length, ally.rolled.length, far.rolled.length], [1, 1, 0]);
-    const save = game.messages.get(asks(h)[0].flags[ID].riderCard.used); /* "dazzled for 1d4 rounds": a rolled time is the GM's */
-    assert.match(save.flags[ID].spellSaves.save.rows[0].text, /Dazzled for 1d4 rounds/);
+    const save = game.messages.get(asks(h)[0].flags[ID].riderCard.used); /* "dazzled for 1d4 rounds": the time is rolled (0.14.7), nothing left for the GM */
+    const row = save.flags[ID].spellSaves.save.rows[0];
+    assert.deepEqual([row.state, row.cond, row.duration.dice], ["on", "dazzled", "1d4"]);
     for (const k of c.combatants) if (k.actor === x) w.call("updateCombatant", Object.assign(k, { isDefeated: true }), { defeated: true });
     await idle();
     await idle();

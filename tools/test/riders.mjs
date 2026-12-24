@@ -136,6 +136,14 @@ export async function riderTests(root = new URL("../../", import.meta.url).href)
     await RD.strikeHit({ card: odd, degree: 2, dealt: true });
     await idle();
     assert.equal(exposed(b).length, 1);
+    /* a Strike with no damage of its own (a guardian naga's Spit) gives its venom by the hit alone */
+    const spitter = striker("Viper Venom"),
+      c = being({ saves: [2] });
+    spitter.weapon.dealsDamage = false;
+    const spit = await strike(spitter, c, 2, "strikeHit");
+    assert.deepEqual((await RD.strikeHit({ card: spit, degree: 2, dealt: false })).took, ["Viper Venom"]);
+    await idle();
+    assert.deepEqual([exposed(c).length, c.rolled.length], [1, 1]);
   });
   await check("rd-4 (af-41) what it can't ask is named with why; an action of its own is not a rider", async () => {
     const a = being({ saves: [2] }),
@@ -197,6 +205,41 @@ export async function riderTests(root = new URL("../../", import.meta.url).href)
     assert.match(rows[0], /Wounded 1/);
     assert.deepEqual((await said(2))[2], []);
     assert.equal(await RD.strikeHit({ card: "gone", degree: 2, dealt: true }), null);
+  });
+
+  await check("rd-12 what the save leaves the GM is answered from the save's own card (api.riderLeft), nothing after a success, null for another card", async () => {
+    const SP = await from("spellsaves.mjs"),
+      said = async degree => {
+        const a = being({ saves: [degree] }),
+          before = new Set(game.messages.contents),
+          hit = await strike(striker("Bonecrunching Bite"), a, 3, "strikeHit");
+        await RD.strikeHit({ card: hit, degree: 3, dealt: true });
+        await idle();
+        return [hit, game.messages.contents.filter(m => !before.has(m)).map(m => SP.riderLeft(m)).filter(Boolean)];
+      };
+    const [hit, [got, ...more]] = await said(1);
+    assert.deepEqual([more.length, got.hit, got.source, got.degree, got.left.length], [0, hit.id, "Bonecrunching Bite", 1, 1]);
+    assert.match(got.left[0], /Wounded 1/);
+    assert.deepEqual((await said(2))[1].map(x => [x.degree, x.left]), [[2, []]]);
+    /* a second save against the same card isn't taken, so it is no answer */
+    const h = being({ type: "character", name: "Hero", saves: [1, 2] });
+    await strike(striker("Bonecrunching Bite"), h, 3);
+    const [card] = asks(h);
+    await RD.rollRider(h, card);
+    await idle();
+    const n = game.messages.contents.length;
+    await h.rollSave("fortitude", { dc: { value: 20 }, item: await fromUuid(card.flags[ID].riderCard.ability), extraRollOptions: [`acm:rider:${card.id}`] });
+    await idle();
+    assert.deepEqual(game.messages.contents.slice(n).map(m => SP.riderLeft(m)).filter(Boolean), []);
+    assert.equal(SP.riderLeft(hit), null);
+  });
+
+  await check("rd-13 a time that is rolled (1d4 rounds) is rolled once for the creature, and the condition goes on for it", async () => {
+    const L = await from("spellsavelogic.mjs");
+    let rolls = 0;
+    const t = { dice: "1d4", value: null, unit: "rounds" },
+      out = await L.rolledTimes([{ slug: "a", duration: t }, { slug: "b", duration: t }, { slug: "c" }], async () => (rolls++, 3));
+    assert.deepEqual([rolls, out.map(c => c.duration?.value)], [1, [3, 3, undefined]]);
   });
 
   await check("rd-10 a player's Save pressed twice at once counts once; the ask card deleted; the asking breaking is said to the caller", async () => {

@@ -34,7 +34,8 @@ export function planHit(attacker, weapon, target, { degree = 2, dealt = null } =
   for (const { item, save } of poisons) {
     if (!afflictOn()) out.left.push({ name: item.name, why: "afflictions are switched off" });
     else if (!save) out.left.push({ name: item.name, why: "its save can't be read" });
-    else if (dealt === false) out.left.push({ name: item.name, why: "the blow dealt no damage, so no save was asked", nothing: true });
+    else if (dealt === false && weapon?.dealsDamage !== false)
+      out.left.push({ name: item.name, why: "the blow dealt no damage, so no save was asked", nothing: true });
     else out.took.push(item.name);
   }
   for (const slug of new Set(weapon?.system?.attackEffects?.value ?? [])) {
@@ -163,7 +164,8 @@ onAsk("strikeHit", async (message, { degree, dealt }) => {
   if (message.flags?.[ID]?.strikeHit) return null; /* asked already (a reload, a second page) */
   await message.update({ [`flags.${ID}.strikeHit`]: { degree, dealt } });
   try {
-    if (afflictOn() && dealt !== false) await onStrikeHit(message, { handed: true });
+    /* a Strike that deals no damage by its nature (a guardian naga's Spit) gives its venom by the hit alone */
+    if (afflictOn() && (dealt !== false || (await strikeOf(message)).weapon?.dealsDamage === false)) await onStrikeHit(message, { handed: true });
     if (otherSavesOn()) await onStrikeRiders(message, { degree, dealt, handed: true });
   } catch (e) {
     console.error(`${ID} | strike riders`, e);
