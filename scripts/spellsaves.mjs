@@ -76,6 +76,12 @@ const showDCs = () => {
 };
 export const localized = html => String(html ?? "").replace(/@Localize\[([^\]]+)\]/g, (m, k) => game.i18n.localize(k));
 
+/* what a text says a failed save does, in its own words */
+const failWords = (html, degree) => {
+  const text = plainText(html),
+    at = d => new RegExp(`\\bon a ${d ? "" : "critical "}failure,?\\s+([^.]+\\.)`, "i").exec(text)?.[1]?.replace(/^./, c => c.toUpperCase());
+  return at(degree) ?? at(1) ?? "its text says what a failed save does";
+};
 /** A save against a spell was made. saver: its token document (or actor); save: { dc, stat, degree, origin, card, key, reroll };
     message: the card it was read from (the cast card for a Toolbelt row, PF2e's save card otherwise); slot: where its rows go on that
     card (a Toolbelt row's token id, or "save"). */
@@ -210,6 +216,8 @@ export async function onSpellSave(saver, save, message, slot) {
       rows.push({ state: "gm", name, text: `its spell effect: an error, see the console`, hidden: true });
     }
   }
+  /* 0.14.7: a hit's save failed and its text gives nothing this reader knows (a radiant warden's "can't use any teleportation effects"): said, never dropped */
+  if (rider && !asked && !r && !still && !basic && save.degree <= 1) rows.push({ state: "gm", name, text: texts[save.degree] || failWords(html, save.degree), hidden: true });
   if (r) {
     const text = toldAt(texts, save.degree);
     if (r.gm) {
