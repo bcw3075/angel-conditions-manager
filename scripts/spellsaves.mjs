@@ -8,6 +8,7 @@ import { askUndo, button, drainCount, giveBack, isActiveGM, later, tokenOf, undo
 import { ownedElsewhere } from "./buffs.mjs";
 import { putTimed } from "./timers.mjs";
 import {
+  beyondBase,
   readResults,
   conditionsIn,
   readResult,
@@ -475,14 +476,16 @@ export function saveReads(item) {
 
 /** 0.14.7 (api.saveSettled): what became of one creature's save on a card, once this module has answered it: { degree, on: [the words of what
     went on], left: [the words left to the GM], undone }, or null when nothing came in `wait` milliseconds. Any GM's page: it reads the
-    card, so it doesn't matter whose page wrote it. */
-export async function saveSettled(messageId, tokenId, { stat = null, wait = 4000 } = {}) {
+    card, so it doesn't matter whose page wrote it. base: the caller deals the share of the body's damage itself, so `left` doesn't say it. */
+export async function saveSettled(messageId, tokenId, { stat = null, wait = 4000, base = false } = {}) {
   const until = Date.now() + wait;
   for (;;) {
     const all = game.messages.get(messageId)?.flags?.[ID]?.spellSaves ?? {},
       e = (stat ? all[`${tokenId}-${stat}`] : null) ?? all[tokenId] ?? Object.entries(all).find(([k]) => k.startsWith(`${tokenId}-`))?.[1];
     if (e) {
-      const left = (e.rows ?? []).filter(r => ["gm", "rest"].includes(r.state)).map(r => r.text);
+      const left = (e.rows ?? []).filter(r => ["gm", "rest"].includes(r.state))
+        .map(r => (base ? beyondBase(r.text) : r.text))
+        .filter(Boolean);
       return {
         degree: e.degree ?? null,
         on: spellSaveWords((e.rows ?? []).filter(r => !["gm", "rest"].includes(r.state)), { undone: false }),

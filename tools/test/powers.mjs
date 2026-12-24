@@ -7,6 +7,10 @@ import { pathToFileURL } from "node:url";
 import { world } from "./world.mjs";
 
 const ID = "angel-conditions-manager";
+/* made up in PF2e's own form: each result a share of the damage and something more */
+const DEGREES_11 = `<p>@Damage[6d6[fire]] damage, @Check[fortitude|dc:20].</p><p><strong>Critical Success</strong> The creature takes no damage.</p>
+<p><strong>Success</strong> The creature takes half damage and a \u20135-foot penalty to its Speeds.</p><p><strong>Failure</strong> The creature takes full damage and is pushed 10 feet and can't Fly.</p>
+<p><strong>Critical Failure</strong> As failure, but the creature takes double damage.</p>`;
 const TEXTS = JSON.parse(readFileSync(new URL("./fixtures/powers.json", import.meta.url)));
 
 export async function powerTests(root = new URL("../../", import.meta.url).href) {
@@ -262,6 +266,13 @@ export async function powerTests(root = new URL("../../", import.meta.url).href)
     assert.match(got.on.join(" "), /takes 10 .*damage/);
     await row(m, it, b, 2);
     assert.deepEqual(await SS.saveSettled(m.id, b.token.id, { wait: 30 }), { degree: 2, on: [], left: [], undone: false });
+  });
+  await check("pw-11 what is left never repeats the share of the damage, which is the caller's: none for \"takes no damage\", the rest of a mixed result", async () => {
+    const L = SL,
+      left = Object.values(L.readSaves(DEGREES_11, {}).degrees).map(d => d?.left);
+    assert.deepEqual(left, ["The creature is pushed 10 feet and can't Fly.", "The creature is pushed 10 feet and can't Fly.", "The creature takes a \u20135-foot penalty to its Speeds.", ""]);
+    assert.equal(L.beyondBase("The ghost takes half damage, and the hungry ghost regains HP equal to it."), "The hungry ghost regains HP equal to it.");
+    assert.equal(L.beyondBase("The target is unaffected."), "The target is unaffected.");
   });
 
   if (failed.length) throw new Error(`${failed.length} failed\n${failed.join("\n")}`);

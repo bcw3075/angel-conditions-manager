@@ -1367,6 +1367,27 @@ export function readResults(html, { durationText = "", sustained = false, sustai
   return out;
 }
 
+const SHARE_WORDS = "(?:no|half|full|double)(?: (?:the|its|normal|initial))?(?: [a-z]+)? damage";
+const AS_REF_BASE = new RegExp(`^As (?:a )?(?:critical )?(?:success|failure),? (?:but|except|and)(?: that)? (?:(?:the|an?) [a-z]+ takes |it takes |they take )?${SHARE_WORDS}\\.?$`, "i");
+/** 0.14.7: a result's words less the share of the body's damage they give, which is the caller's to roll and to say: "The creature takes no
+    damage." is nothing left, "The creature takes full damage and is pushed 5 feet" leaves "The creature is pushed 5 feet". */
+export function beyondBase(text) {
+  const lead = new RegExp(`^(?<who>(?:The|An?) [a-z]+|It|They) takes? ${SHARE_WORDS}(?<end>\\.?$|, as well as |, and |, | and |; )`, "i");
+  return String(text ?? "")
+    .split(/(?<=[.!])\s+(?=[A-Z])/)
+    .map(x => {
+      const m = lead.exec(x.trim());
+      if (!m) return x.trim();
+      const rest = x.trim().slice(m[0].length);
+      if (!rest) return "";
+      /* a sentence of its own ("; you regain ...", "and the ghost regains ..."), or the verb it shared ("and a –10-foot circumstance penalty") */
+      if (m.groups.end === "; " || /^(?:it|they|you|if|while|until)\b|^[a-z]+ effects\b|^the (?:[a-z']+ ){1,3}?(?:is|are|can|can't|regains?|gains?|becomes?|takes?)\b/i.test(rest)) return rest[0].toUpperCase() + rest.slice(1);
+      return `${m.groups.who} ${/^(?:an?|no|half|full|double|the|persistent)\b|^[\d\u2013+-]/i.test(rest) ? "takes " : ""}${rest}`;
+    })
+    .filter(Boolean)
+    .join(" ");
+}
+
 /** 0.14.7: what this module would do with each result of a save against an item, said beforehand (the Encounter Runner asks before it hands a
     power over): { v: 1, degrees: { 0..3: null | { conds: ["frightened 1", ...], damage: "none" | "own" | "gm", base: null | 0 | 0.5 | 1 | 2,
     left } }, immunity }. own: it rolls and applies dice of the degree's own; base: the share of the body's damage the degree deals, which
@@ -1390,12 +1411,19 @@ export function readSaves(html, { basic = false, immunity = false, ...how } = {}
     if (r && (r.gm || r.rest || (damage === "gm" && !basic))) left.push(text);
     if (extra?.left) left.push(extra.left);
     if (extra?.gm && !extra.left) left.push("its extra damage");
+    const base = baseShare(html, d) ?? (d === 0 && texts.fail && texts[0] == null ? baseShare(html, 1) : null);
     degrees[d] = {
       conds: r && !r.gm ? r.conds.map(c => `${c.slug}${c.value ? ` ${c.value}` : ""}`) : [],
       damage: r?.gm && damage === "own" ? "gm" : damage,
-      base: baseShare(html, d) ?? (d === 0 && texts.fail && texts[0] == null ? baseShare(html, 1) : null),
-      left: left.join("; "),
+      base,
+      left: (base == null ? left : left.map(x => beyondBase(x)).filter(Boolean)).join("; "),
     };
+  }
+  /* "As failure, but double damage": what is left is what the failure left */
+  for (const d of [0, 3]) {
+    const ref = d === 0 ? 1 : 2,
+      x = degrees[d];
+    if (x?.base != null && AS_REF_BASE.test((texts[d] ?? "").trim())) x.left = refOf(texts[d]) === ref ? (degrees[ref]?.left ?? "") : x.left;
   }
   return { v: 1, degrees, immunity: !!immunity };
 }
