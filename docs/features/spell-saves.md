@@ -126,6 +126,7 @@ Save results: when a creature saves against a spell, or (since 0.14.0) an impuls
 - (pw-8) {unit} 0.14.7: which cards are answered: handed over, the GM's own from a ticked monster; not a Runner card that keeps its job, nor with the setting off.
 - (pw-9) {unit} 0.14.7: `saveSettled`.
 - (pw-11) {unit} 0.14.7: what is left never repeats the share of the body's damage, which the caller deals and says (`beyondBase`; `saveSettled` with `base: true`).
+- (pw-12) {unit} 0.14.7: a spell handed over whose result has no condition is said on the card, for the Runner to name; with `handBase` the share of the damage isn't said again.
 - (pw-10) {live} {player} 0.14.7: a boggard's Terrifying Croak and a fire scamp's Flame Breath posted by hand from a ticked monster's sheet at Test Hero, Test Player rolls: Frightened 1 with the Undo; the persistent fire on a failure. Then a stench's critical failure: Slowed 1 goes when sickened is retched away.
 
 ## Traps

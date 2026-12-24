@@ -520,12 +520,13 @@ const FAIL_LEAD = new RegExp(
 );
 const EXTRA_DAMAGE = new RegExp(
   "^(?:(?:the|an?) (?:creature|target)s? |it |they |creatures |targets )?(?:also |additionally )?(?:catch(?:es)? fire,? |(?:is|are) covered in burning oil and )?(?:takes?|taking) " +
-    "(?:\\(.*?\\)|\\S*?)?\\d+(?:d\\d+)?(?:\\s*[+-]\\s*\\d+)?(?:\\s+(?:persistent|acid|bludgeoning|cold|electricity|fire|force|mental|piercing|poison|slashing|sonic|spirit|vitality|void|bleed|precision|splash))*(?:\\s+damage)?",
+    "(?:\\(.*?\\)d|\\S*?)?\\d+(?:d\\d+)?(?:\\s*[+-]\\s*\\d+)?(?:\\s+(?:persistent|acid|bludgeoning|cold|electricity|fire|force|mental|piercing|poison|slashing|sonic|spirit|vitality|void|bleed|precision|splash))*(?:\\s+damage)?",
   "i"
 );
 
 /** 0.14.7: the share of the damage in a text's body that a degree deals ("takes half damage", "takes full damage and ..."): 0.5, 1 or 2,
     0 when it says none, or null when it doesn't say. That damage is the caller's to roll (the Runner's, or the card's). */
+const UNAFFECTED = /^\W*(?:(?:the|an?|each) \w+|it|they) (?:is|are) unaffected\b/i;
 export function baseShare(html, degree, from = []) {
   const words = degreeTexts(html)[degree];
   if (words == null) return null;
@@ -533,6 +534,7 @@ export function baseShare(html, degree, from = []) {
   const own = ref == null ? words : words.slice(REF.exec(words)[0].length);
   const m = /\btakes? (half|full|double|no)(?: (?:the|its|normal|initial))?(?: [a-z]+)? damage\b/i.exec(own) ?? /\b(half|double) damage\b/i.exec(own);
   if (m) return { half: 0.5, full: 1, double: 2, no: 0 }[m[1].toLowerCase()];
+  if (UNAFFECTED.test(own)) return 0;
   return ref == null || ref === degree || from.includes(ref) ? null : baseShare(html, ref, [...from, degree]);
 }
 
@@ -1402,7 +1404,7 @@ export function readSaves(html, { basic = false, immunity = false, ...how } = {}
       text = texts[d] ?? (d === 0 && texts.fail ? (texts[1] ?? "") : ""),
       extra = basic ? extraPlan(html, d) : null;
     if (!r && !extra) {
-      degrees[d] = null;
+      degrees[d] = baseShare(html, d) === 0 ? { conds: [], damage: "none", base: 0, left: "" } : null;
       continue;
     }
     const plan = basic ? extra : damagePlan(html, d);

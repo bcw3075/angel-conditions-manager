@@ -338,11 +338,12 @@ export async function onSpellSave(saver, save, message, slot) {
         rows.push({ state: "rest", name, text, hidden: true });
       else if (r.rest && !r.conds.length && /Spell Effect:/i.test(text))
         rows.push({ state: "gm", name, text, hidden: true }); /* a linked effect by degree */
-      /* 0.14.7: a power handed over: whatever is left is said, so the Runner can name it ("is pushed 10 feet back") */ else if (
-        handed &&
-        !isSpell &&
+      /* 0.14.7: a save handed over, or a hit's: whatever is left is said, so the Runner can name it ("is pushed 10 feet back"), less the share
+         of the damage it deals itself (`handBase`) */ else if (
+        (handed || rider) &&
         r.rest &&
         !r.conds.length &&
+        (!message.flags?.[ID]?.handBase || beyondBase(text)) &&
         !rows.some(x => ["gm", "rest"].includes(x.state) && x.text?.includes(text))
       )
         rows.push({ state: "rest", name, text, hidden: true });

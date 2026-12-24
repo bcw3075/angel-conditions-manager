@@ -123,7 +123,8 @@ export async function takeRiderSave(message, facts) {
     points (null: not known). Answers at once { took: [names this module asks], left: [{ name, why }] }; the asking is the active GM's page's. */
 export async function strikeHit({ card, degree = null, dealt = null } = {}) {
   const message = typeof card === "string" ? game.messages.get(card) : card;
-  if (!game.user.isGM || !message || !(degree >= 2)) return { took: [], left: [] };
+  if (!message) return null; /* the card is gone: the caller names what the hit carries */
+  if (!game.user.isGM || !(degree >= 2)) return { took: [], left: [] };
   const { weapon, attacker } = await strikeOf(message),
     target = await targetOf(message);
   if (!weapon || !target) return { took: [], left: [] };

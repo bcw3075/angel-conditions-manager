@@ -37,7 +37,7 @@ export function readRider(html, { type = "passive" } = {}) {
     dc = Number(p.find(x => /^dc:\d+$/.test(x))?.slice(3));
   if (!dc) return no("its text gives no DC");
   if (p.some(x => /^basic(?::true)?$/.test(x))) return no("its save is against damage of its own");
-  if (/\balready\b|\bfirst time\b|\bonce per\b/i.test(lead)) return no("it doesn't come with every hit");
+  if (/\balready\b|\bfirst time\b|\bonce per\b|\b(?:when|if|whenever) [^.]{0,60}?\b(?:Push|Pull|Grab|Knock)(?:e?s|ed)?\b/i.test(lead)) return no("it doesn't come with every hit");
   if (!Object.values(readResults(raw) ?? {}).some(Boolean)) return no("its results can't be read");
   /* what the hit gives whatever the save says: a condition named before the save (Camel Spit), the attacker's own gain (Drain Life) */
   const before = raw.slice(0, at),

@@ -10,14 +10,14 @@ What a Strike's hit gives beyond its damage: the save an attack effect's ability
 ## Decisions
 - **Who is asked** (as a poisonous Strike, afflictions.md): a creature a player owns gets a card with a Save button; any other is rolled at once, privately. A dead creature no player owns rolls nothing.
 - **Which hits give it**: read from the words before the save: "critically hits" needs a critical hit; "damages", "damaged by" needs a blow that dealt damage; "living creature" isn't an undead or a construct. For a hand-played Strike the module doesn't know yet whether damage was dealt, so the card says "if the blow deals damage".
-- **What it doesn't ask, and names instead**: an ability with no save (Tongue Grab, Web Trap), several saves (Calcification), "already" or "the first time each round", a basic save against damage of its own, results it can't read. A reaction or free action is named too (its use is a choice). An ability that takes an action (Wicked Bite, Grab, Knockdown) isn't given by the hit at all: neither asked nor named.
-- **Asked, with a rest for the GM**: a condition the hit gives whatever the save says (Camel Spit's dazzled), hit points the attacker gains (Siphon Life), a result shifted by a degree (Tickle).
+- **What it doesn't ask, and names instead**: an ability with no save (Tongue Grab, Web Trap), several saves (Calcification), "already", "the first time each round" or "when it Pushes", a basic save against damage of its own, results it can't read. A reaction or free action is named too (its use is a choice). An ability that takes an action (Wicked Bite, Grab, Knockdown) isn't given by the hit at all: neither asked nor named.
+- **Asked, with a rest for the GM**: a condition the hit gives whatever the save says (Camel Spit's dazzled), hit points the attacker gains (Siphon Life), a result shifted by a degree (Tickle). A failed save whose words name no condition this module puts on (Bonecrunching Bite's wounded, Death Strike) is asked, and those words are said on its card for the GM, on a failure only.
 - **The hand-over** (`handOver: "strikeHit"`): the attack card is left alone until `api.strikeHit({ card, degree, dealt })`. The older hand-over, "poison", asked at the roll: it poisoned a creature when a reaction had turned the hit into a miss, or a block had taken the whole blow. An older Encounter Runner that still says "poison" gets its poisons as before and no riders.
 - **A blow that dealt nothing** leaves its poison in `left` with `nothing: true`: said as a fact, never as something for the GM to do.
 - **Once a card**: the first call marks the attack card (`strikeHit`), so a reload or a second page asks nothing twice.
 
 ## How it works
-- `readRider(html, { type })` (pure): `{ ask, needs, why, also }`, or null for an action of its own. `riderMisses` holds the read against the hit. `planHit` puts poisons and riders together without writing anything; `strikeHit` answers with it at once and sends the asking to the active GM's page (`askActiveGM`).
+- `readRider(html, { type })` (pure): `{ ask, needs, why, also }`, or null for an action of its own. `riderMisses` holds the read against the hit. `planHit` puts poisons and riders together without writing anything; `strikeHit` answers with it at once and sends the asking to the active GM's page (`askActiveGM`); null when the attack card is gone, so the caller names what the hit carries.
 - The save is PF2e's own, rolled with the ability as its item and the option `acm:rider:<card id>`; `onSaveCard` answers the ask card once (`takeRiderSave`) and the result goes through `onSpellSave` like any ability's, with its rows, Undo and reroll on the save's card.
 - `exposeTargets` (afflict.mjs) starts it for an attack card nobody else owns, after Mirror Image has had its say.
 
@@ -28,6 +28,7 @@ What a Strike's hit gives beyond its damage: the save an attack effect's ability
 - (rd-4) {unit} What can't be asked is named with why; an action of its own is not.
 - (rd-5) {unit} Critical hits, damage dealt, living creatures, the dead.
 - (rd-6) {unit} The older "poison" hand-over; saves switched off.
+- (rd-9) {unit} Bonecrunching Bite: the failure's words said, nothing on a success; a card that is gone.
 - (rd-7) {live} {player} A hand-played leaf leshy's hit on Test Hero: the Save button (Test Player's click), a failure puts deafened on for a round, the GM's Undo takes it off; the same Strike from an Encounter Runner turn asks once.
 - (rd-8) {live} A Runner's viper: a hit whose damage a block takes whole posts no exposure card.
 

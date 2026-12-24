@@ -175,7 +175,7 @@ export async function powerTests(root = new URL("../../", import.meta.url).href)
     assert.deepEqual([r[2].conds, r[1].conds, r[0].conds], ["", "stupefied 1 (1 rounds)", "stupefied 1 (1 minutes)"]);
     assert.deepEqual([r[2].hurt, r[1].hurt, r[0].hurt], [0, 0, 0]);
     const p = SS.saveReads(power("Invoke Haunter of the Dark")).degrees;
-    assert.deepEqual([p[3].base, p[2].base, p[1].base, p[0].base], [null, 0.5, 1, 2]);
+    assert.deepEqual([p[3].base, p[2].base, p[1].base, p[0].base], [0, 0.5, 1, 2]);
     /* "As failure, except ...": the failure's share */
     const f = SS.saveReads(power("Fireworks Barrage")).degrees;
     assert.deepEqual([f[2].base, f[1].base, f[0].base], [0.5, 1, 1]);
@@ -197,12 +197,12 @@ export async function powerTests(root = new URL("../../", import.meta.url).href)
     "Giant Rat Trap": [null, null, "immobilized,off-guard|own||", "|gm||left"],
     "Punchout Bolts": [null, null, "|none||left", "|none||left"],
     "Worry": [null, null, null, null],
-    "Deafening Blow": ["|none||", "|none||", "deafened|none||", "deafened|none||"],
-    "Cursed Gaze": ["|none||", "frightened 1|own||", "|gm||left", "frightened 2,stunned 2|own||"], /* a failure is the aghash's choice of the two */
-    "Poison Gasp": ["|none||", "sickened 1|none||", "enfeebled 1|own||", "enfeebled 1|own||"],
-    "Invoke Haunter of the Dark": ["|none||", "|none|0.5|", "stupefied 1|none|1|", "stupefied 1|none|2|"],
-    "Fireworks Barrage": ["|gm||left", "|none|0.5|", "dazzled,deafened|none|1|", "dazzled,deafened,stunned 1|none|1|"],
-    "Cast Out": ["|none||", "|none|0.5|", "|gm|1|left", "|own|1|left"], /* the failure's "ends if the creature moves" is the GM's; the critical failure says its own 6d6 */
+    "Deafening Blow": ["|none|0|", "|none|0|", "deafened|none||", "deafened|none||"],
+    "Cursed Gaze": ["|none|0|", "frightened 1|own||", "|gm||left", "frightened 2,stunned 2|own||"], /* a failure is the aghash's choice of the two */
+    "Poison Gasp": ["|none|0|", "sickened 1|none||", "enfeebled 1|own||", "enfeebled 1|own||"],
+    "Invoke Haunter of the Dark": ["|none|0|", "|none|0.5|", "stupefied 1|none|1|", "stupefied 1|none|2|"],
+    "Fireworks Barrage": ["|gm|0|left", "|none|0.5|", "dazzled,deafened|none|1|", "dazzled,deafened,stunned 1|none|1|"],
+    "Cast Out": ["|none|0|", "|none|0.5|", "|gm|1|left", "|own|1|left"], /* the failure's "ends if the creature moves" is the GM's; the critical failure says its own 6d6 */
   };
   const short = d => (d ? `${d.conds.join(",")}|${d.damage}|${d.base ?? ""}|${d.left ? "left" : ""}` : null);
   await check("pw-6 the walk: every text of the fixture, each degree", async () => {
@@ -273,6 +273,21 @@ export async function powerTests(root = new URL("../../", import.meta.url).href)
     assert.deepEqual(left, ["The creature is pushed 10 feet and can't Fly.", "The creature is pushed 10 feet and can't Fly.", "The creature takes a \u20135-foot penalty to its Speeds.", ""]);
     assert.equal(L.beyondBase("The ghost takes half damage, and the hungry ghost regains HP equal to it."), "The hungry ghost regains HP equal to it.");
     assert.equal(L.beyondBase("The target is unaffected."), "The target is unaffected.");
+  });
+
+  await check("pw-12 a spell handed over: a result with no condition in it is said too; less the damage's share when the Runner deals it", async () => {
+    const SPELL = `<p>Wind batters the target, which must attempt a @Check[fortitude|dc:20] save.</p><p><strong>Success</strong> The target takes half damage.</p><p><strong>Failure</strong> The target takes full damage and is pushed 10 feet.</p><p><strong>Critical Failure</strong> The target can't speak for 1 round.</p>`;
+    const spell = w.know({ uuid: "Item.gust", type: "spell", name: "Gust", actor: caster, isOfType: (...t) => t.includes("spell"), system: { traits: { value: [] }, duration: { value: "" }, defense: { save: { statistic: "fortitude", basic: false } }, description: { value: SPELL } } });
+    const left = async (degree, handBase, handOver = "spellSaves") => {
+      const m = await card(spell, handOver);
+      if (handBase) m.flags[ID].handBase = true;
+      const e = await row(m, spell, goblin(), degree, { stat: "fortitude" });
+      return (e?.rows ?? []).filter(r => ["gm", "rest"].includes(r.state)).map(r => r.text);
+    };
+    assert.deepEqual(await left(0, true), ["The target can't speak for 1 round."]);
+    assert.equal((await left(1, true)).length, 1);
+    assert.deepEqual(await left(2, true), []);
+    assert.deepEqual(await left(2, false), []);
   });
 
   if (failed.length) throw new Error(`${failed.length} failed\n${failed.join("\n")}`);

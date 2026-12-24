@@ -182,6 +182,23 @@ export async function riderTests(root = new URL("../../", import.meta.url).href)
     assert.deepEqual([r.took, r.left.map(l => l.name), asks(b).length], [["Viper Venom"], ["Grotesque Gift"], 0]);
   });
 
+  await check("rd-9 a failed save whose result names no condition this module puts on (Bonecrunching Bite's wounded) is said on its card, on a failure only; a card that is gone answers null", async () => {
+    const said = async degree => {
+      const a = being({ saves: [degree] }),
+        before = new Set(game.messages.contents),
+        hit = await strike(striker("Bonecrunching Bite"), a, 3, "strikeHit");
+      const r = await RD.strikeHit({ card: hit, degree: 3, dealt: true });
+      await idle();
+      const rows = game.messages.contents.filter(m => !before.has(m)).flatMap(m => Object.values(m.flags?.[ID]?.spellSaves ?? {})).flatMap(e => e.rows ?? []);
+      return [r.took, a.rolled.length, rows.filter(x => ["gm", "rest"].includes(x.state)).map(x => x.text)];
+    };
+    const [took, rolled, rows] = await said(1);
+    assert.deepEqual([took, rolled, rows.length], [["Bonecrunching Bite"], 1, 1]);
+    assert.match(rows[0], /Wounded 1/);
+    assert.deepEqual((await said(2))[2], []);
+    assert.equal(await RD.strikeHit({ card: "gone", degree: 2, dealt: true }), null);
+  });
+
   if (failed.length) throw new Error(`${failed.length} failed\n${failed.join("\n")}`);
   return n;
 }
