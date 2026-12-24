@@ -46,6 +46,8 @@ import {
   conditionWords,
   durationWords,
 } from "./afflictlogic.mjs";
+import { otherSavesOn } from "./spellsaves.mjs";
+import { onStrikeRiders } from "./riders.mjs";
 import { REROLL_WITHIN, cap } from "./commonlogic.mjs";
 
 export const afflictOn = () => {
@@ -95,7 +97,7 @@ async function rolled(len) {
 }
 
 /** Whom an affliction's cards go to: a creature a player owns, the GMs and its owners; any other, the GMs only. */
-function recipients(actor) {
+export function recipients(actor) {
   const gms = game.users.filter(u => u.isGM).map(u => u.id);
   if (!actor?.hasPlayerOwner) return gms;
   return [...new Set([...gms, ...game.users.filter(u => !u.isGM && actor.testUserPermission?.(u, "OWNER")).map(u => u.id)])];
@@ -868,7 +870,7 @@ function castRank(item, card) {
 
 /** The afflictions a hit gives: the attack's attack effects that are the attacker's poison or disease abilities. One whose text gives no DC
     the module can read has no save (0.14.4: the GM is told). */
-function hitAfflictions(attacker, weapon) {
+export function hitAfflictions(attacker, weapon) {
   const out = [];
   for (const slug of weapon?.system?.attackEffects?.value ?? []) {
     const ab = attacker?.items?.find(i => i.slug === slug || slugOf(i.name) === slug);
@@ -882,9 +884,10 @@ function hitAfflictions(attacker, weapon) {
 
 /** A Strike's attack card that hit (active GM, a card nobody else owns): each poison it carries asks for the target's save, a Save
     button for a creature a player owns, rolled at once for any other. */
-export async function onStrikeHit(message) {
+export async function onStrikeHit(message, { handed = false } = {}) {
   const ctx = message?.flags?.pf2e?.context;
-  if (ctx?.type !== "attack-roll" || !["success", "criticalSuccess"].includes(ctx.outcome) || ctx.isReroll) return;
+  /* 0.14.7: handed: the Encounter Runner has said the blow hit and dealt damage (riders.mjs strikeHit), whatever the card's own roll says */
+  if (ctx?.type !== "attack-roll" || (!handed && (!["success", "criticalSuccess"].includes(ctx.outcome) || ctx.isReroll))) return;
   if (lostToFlat(message)) return; /* 0.14.4: a hit lost to its flat check (concealed, hidden) exposes nobody */
   const weapon = await fromUuid(message.flags?.pf2e?.origin?.uuid ?? "").catch(() => null),
     attacker = weapon?.actor ?? message.actor;
@@ -894,13 +897,14 @@ export async function onStrikeHit(message) {
     target = tdoc?.actor ?? (ctx.target?.actor ? await fromUuid(ctx.target.actor).catch(() => null) : null);
   if (!target) return;
   /* 0.13.7 (EB 0.64.0 review 4): a hit that struck a mirror image exposes nobody (the wait is done before this job is queued: see afflictHooks) */
-  const mi = await mirrorSettled(message, target, { wait: 0 }).catch(() => null);
+  const mi = handed ? null : await mirrorSettled(message, target, { wait: 0 }).catch(() => null);
   if (mi?.why === "image") return;
   for (const { item, save } of list) {
     /* 0.14.4: no save to roll: an immune creature, a DC the text doesn't give; and a further exposure that needs none */
     const traits = item.system?.traits?.value ?? [],
       immune = immuneTo(traits, target.attributes?.immunities ?? []);
     if (immune || !save) {
+      if (handed && !immune) continue; /* the Runner's own line tells the GM */
       const said = game.messages.contents.slice(-100).some(m => {
         const c = m.flags?.[ID]?.afflictCard;
         return GM_ONLY.includes(c?.kind) && c.actor === target.uuid && c.ability === item.uuid;
@@ -951,6 +955,9 @@ export async function handleExposeSave(message, facts) {
 /** A Strike's attack card: the poisons it carries, once Mirror Image has said its piece. Also for a hit a flat check had lost and the GM's Void
     brought back (main.mjs, 0.14.4). */
 export function exposeTargets(message) {
+  /* 0.14.7: a card handed over for "poison" (an older Encounter Runner) asks for its poisons alone; one nobody else owns, for its riders too;
+     one handed over for "strikeHit" waits for that call */
+  const own = !message.flags?.[ID]?.handled;
   if (!handedOver(message, "poison") || message.flags?.pf2e?.context?.type !== "attack-roll") return;
   /* 0.13.7 live test: the Mirror Image answer is awaited outside the job queue; awaited inside, this job held up the image's own job behind it
      and the exposure went out after the wait ran out */
@@ -963,7 +970,11 @@ export function exposeTargets(message) {
   }
   mirrorSettled(message, target)
     .catch(() => null)
-    .then(() => isActiveGM() && afflictOn() && later(() => onStrikeHit(message)));
+    .then(() => {
+      if (!isActiveGM()) return;
+      if (afflictOn()) later(() => onStrikeHit(message));
+      if (own && otherSavesOn()) later(() => onStrikeRiders(message));
+    });
 }
 
 /** Wire the hooks (main.mjs, at init). */

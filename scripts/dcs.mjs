@@ -8,6 +8,7 @@ import { asRaw } from "./lowering.mjs";
 import { onSpellSave, spellSavesOn, otherSavesOn } from "./spellsaves.mjs";
 import { newSaveRuleFor } from "./spellsavelogic.mjs";
 import { afflictOn, afflictFromSave, handleStageSave, handleExposeSave, afflictedBy, afflictionOf } from "./afflict.mjs";
+import { takeRiderSave } from "./riders.mjs";
 import {
   SAVE_CONDITIONS,
   RETCH,
@@ -710,6 +711,7 @@ export async function onSaveCard(message) {
   if (facts.afflict) return afflictOn() ? handleStageSave(message, facts) : null; /* 0.6.0: an affliction's stage save */
   if (facts.expose) return afflictOn() ? handleExposeSave(message, facts) : null; /* 0.6.0: the first save from a poisonous Strike */
   if (facts.reduce) return on() ? handleReduce(message, facts) : null;
+  if (facts.rider && !(await takeRiderSave(message, facts))) return; /* 0.14.7: a Strike's rider, answered once; its result is read below */
   const origin = message.flags?.pf2e?.origin?.uuid ?? null,
     actor = message.actor;
   if (!origin || !actor) return;
@@ -724,7 +726,7 @@ export async function onSaveCard(message) {
 /** Wire the hooks (called from main.mjs at init). */
 export function dcHooks() {
   Hooks.on("createChatMessage", message => {
-    if (!isActiveGM() || !(on() || afflictOn() || spellSavesOn() || otherSavesOn()) || message.flags?.[ID]?.dcCard || message.flags?.[ID]?.afflictCard)
+    if (!isActiveGM() || !(on() || afflictOn() || spellSavesOn() || otherSavesOn()) || message.flags?.[ID]?.dcCard || message.flags?.[ID]?.afflictCard || message.flags?.[ID]?.riderCard)
       return;
     if (message.flags?.pf2e?.context?.type === "saving-throw" || saveFacts(message.flags?.pf2e?.context)?.reduce)
       later(() => onSaveCard(message)); /* 0.14.1: the module's own Escape roll is a skill check */

@@ -1,0 +1,201 @@
+/* What a Strike's hit gives beyond its damage (0.14.7: rd-1 to rd-6), on PF2e 8.7.2's own texts (fixtures/riders.json), in the stand-in
+   world. `node tools/test/riders.mjs <repo>` runs them against another copy of the module (to see a check fail without its fix). */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { world } from "./world.mjs";
+
+const ID = "angel-conditions-manager";
+const TEXTS = JSON.parse(readFileSync(new URL("./fixtures/riders.json", import.meta.url)));
+const OUTCOMES = ["criticalFailure", "failure", "success", "criticalSuccess"];
+
+export async function riderTests(root = new URL("../../", import.meta.url).href) {
+  const from = f => import(new URL(`scripts/${f}`, root).href);
+  const w = world();
+  const { later } = await from("shared.mjs");
+  const AF = await from("afflict.mjs"),
+    RD = await from("riders.mjs"),
+    DC = await from("dcs.mjs");
+  DC.dcHooks();
+  AF.afflictHooks();
+  const idle = async () => {
+    for (let i = 0; i < 10; i++) {
+      await new Promise(r => setTimeout(r, 1));
+      await later(() => null, "idle");
+    }
+  };
+  const failed = [];
+  let n = 0;
+  const check = async (name, fn) => {
+    try {
+      await fn();
+      n++;
+    } catch (e) {
+      failed.push(`${name}: ${String(e.message).split("\n").slice(0, 12).join("\n  ")}`);
+    }
+  };
+  /* a creature whose save posts PF2e's own save card, as the real one does */
+  const being = (o = {}) => {
+    const a = w.actor({ type: "npc", name: "Goblin", hp: 60, max: 60, ...o });
+    a.rollSave = async (stat, opts) => {
+      const degree = a.saveQueue.length ? a.saveQueue.shift() : 1;
+      a.rolled.push({ stat, degree, dc: opts.dc.value });
+      await ChatMessage.implementation.create({
+        actor: a,
+        token: a.token,
+        author: game.user,
+        flags: {
+          pf2e: {
+            origin: opts.item ? { type: opts.item.type, uuid: opts.item.uuid } : null,
+            context: { type: "saving-throw", statistic: stat, dc: { value: opts.dc.value }, outcome: OUTCOMES[degree], options: opts.extraRollOptions },
+          },
+        },
+      });
+      return { degree };
+    };
+    return a;
+  };
+  let made = 0;
+  /* a monster whose attack carries these abilities */
+  const striker = (...names) => {
+    const a = w.actor({ type: "npc", name: "Monster" }),
+      slugs = [];
+    for (const name of names) {
+      const t = TEXTS[name],
+        slug = name.toLowerCase().replace(/[^a-z]+/g, "-"),
+        it = w.know({ uuid: `Item.rider${++made}`, type: "action", name, slug, actor: a, system: { actionType: { value: t.type }, traits: { value: t.traits }, description: { value: t.html } } });
+      a.items.set(it.uuid, it);
+      slugs.push(slug);
+    }
+    a.weapon = w.know({ uuid: `Item.fangs${++made}`, type: "melee", actor: a, system: { attackEffects: { value: [...slugs, ...(a.more ?? [])] } } });
+    return a;
+  };
+  const strike = async (a, b, degree = 2, handOver = null) => {
+    const m = await ChatMessage.implementation.create({
+      actor: a,
+      author: game.user,
+      flags: {
+        pf2e: { origin: { type: "melee", uuid: a.weapon.uuid }, context: { type: "attack-roll", outcome: OUTCOMES[degree], target: { token: b.token.uuid, actor: b.uuid } } },
+        ...(handOver ? { [ID]: { handled: true, handOver } } : {}),
+      },
+    });
+    await idle();
+    return m;
+  };
+  const conds = a => a.itemTypes.condition.map(c => `${c.slug}${c.value == null ? "" : ` ${c.value}`}`).sort().join(", ");
+  const asks = a => game.messages.contents.filter(m => m.flags?.[ID]?.riderCard?.actor === a.uuid);
+  const exposed = a => game.messages.contents.filter(m => m.flags?.[ID]?.afflictCard?.actor === a.uuid);
+
+  await check("rd-1 a hit asks the save its text gives, once, and the result goes on (Deafening Blow, Grotesque Gift)", async () => {
+    const a = being({ saves: [1] });
+    await strike(striker("Deafening Blow"), a);
+    assert.deepEqual([a.rolled.map(r => `${r.stat} ${r.dc}`), conds(a)], [["fortitude 16"], "deafened"]);
+    const b = being({ saves: [0] });
+    await strike(striker("Grotesque Gift"), b, 3);
+    assert.equal(conds(b), "sickened 2");
+    const c = being({ saves: [2] });
+    await strike(striker("Grotesque Gift"), c);
+    assert.deepEqual([c.rolled.length, conds(c)], [1, ""]);
+    const d = being();
+    await strike(striker("Deafening Blow"), d, 1);
+    assert.equal(d.rolled.length, 0);
+  });
+  await check("rd-2 a creature a player owns gets a Save button, not a roll; pressed twice it counts once", async () => {
+    const h = being({ type: "character", name: "Hero", saves: [1, 0] });
+    await strike(striker("Deafening Blow"), h);
+    const [card] = asks(h);
+    assert.deepEqual([h.rolled.length, asks(h).length, conds(h)], [0, 1, ""]);
+    assert.match(card.content, /Hero is hit by Deafening Blow: a Fortitude save against it\./);
+    await RD.rollRider(h, card);
+    await idle();
+    assert.equal(conds(h), "deafened");
+    assert.ok(card.flags[ID].riderCard.used);
+    assert.equal(await RD.rollRider(h, card), null);
+  });
+  await check("rd-3 (af-40) a card handed over for strikeHit asks nothing until the call; a miss or a blow that dealt nothing exposes nobody", async () => {
+    const m = striker("Viper Venom", "Grotesque Gift");
+    const a = being({ saves: [2, 2] }),
+      hit = await strike(m, a, 2, "strikeHit");
+    assert.equal(a.rolled.length, 0);
+    assert.deepEqual(await RD.strikeHit({ card: hit, degree: 1, dealt: true }), { took: [], left: [] });
+    await idle();
+    assert.equal(a.rolled.length, 0);
+    const none = await RD.strikeHit({ card: hit.id, degree: 2, dealt: false });
+    await idle();
+    assert.deepEqual([a.rolled.length, none.took, none.left.map(l => l.name)], [0, [], ["Viper Venom"]]);
+    assert.deepEqual(await RD.strikeHit({ card: hit, degree: 2, dealt: true }), { took: ["Viper Venom", "Grotesque Gift"], left: [] });
+    await idle();
+    assert.deepEqual([a.rolled.length, exposed(a).length, asks(a).length], [2, 1, 1]);
+    /* asked twice (a reload): once is enough */
+    await RD.strikeHit({ card: hit, degree: 2, dealt: true });
+    await idle();
+    assert.equal(a.rolled.length, 2);
+    /* the card said a miss, the Runner made it a hit (an image, a reaction): its word counts */
+    const b = being({ saves: [2] }),
+      odd = await strike(striker("Viper Venom"), b, 1, "strikeHit");
+    await RD.strikeHit({ card: odd, degree: 2, dealt: true });
+    await idle();
+    assert.equal(exposed(b).length, 1);
+  });
+  await check("rd-4 (af-41) what it can't ask is named with why; an action of its own is not a rider", async () => {
+    const a = being({ saves: [2] }),
+      m = striker("Tongue Grab", "Wicked Bite", "Camel Spit", "Calcification"),
+      hit = await strike(m, a, 2, "strikeHit"),
+      r = await RD.strikeHit({ card: hit, degree: 2, dealt: true });
+    assert.deepEqual(r, {
+      took: ["Camel Spit"],
+      left: [
+        { name: "Tongue Grab", why: "no save in its text" },
+        { name: "Camel Spit", why: "On a hit, the target is Dazzled for 1 round" },
+        { name: "Calcification", why: "its text has more than one save" },
+      ],
+    });
+    await idle();
+  });
+  await check("rd-5 only the hits that give it: a critical hit (Stunning Shock), damage dealt, a living creature (Siphon Life); a dead one rolls nothing", async () => {
+    const call = async (name, target, degree, dealt) => {
+      const hit = await strike(striker(name), target, degree, "strikeHit");
+      const r = await RD.strikeHit({ card: hit, degree, dealt });
+      await idle();
+      return [r.took.length, r.left.length, target.rolled.length];
+    };
+    assert.deepEqual(await call("Stunning Shock", being(), 2, true), [0, 0, 0]);
+    assert.deepEqual(await call("Stunning Shock", being(), 3, true), [1, 0, 1]);
+    assert.deepEqual(await call("Siphon Life", being(), 2, false), [0, 0, 0]);
+    assert.deepEqual(await call("Siphon Life", being({ traits: ["undead"] }), 2, true), [0, 0, 0]);
+    assert.deepEqual(await call("Siphon Life", being(), 2, true), [1, 1, 1]);
+    const dead = being();
+    dead.dead = true;
+    assert.equal((await call("Deafening Blow", dead, 2, true))[2], 0);
+  });
+  await check("rd-6 an older Encounter Runner's card (poison) asks its poisons alone; saves switched off, the riders are named instead", async () => {
+    const m = striker("Viper Venom", "Grotesque Gift"),
+      a = being({ saves: [2] });
+    await strike(m, a, 2, "poison");
+    assert.deepEqual([exposed(a).length, asks(a).length], [1, 0]);
+    w.settings.set("otherSaves", false);
+    const b = being({ saves: [2] }),
+      hit = await strike(m, b, 2, "strikeHit"),
+      r = await RD.strikeHit({ card: hit, degree: 2, dealt: true });
+    await idle();
+    w.settings.set("otherSaves", true);
+    assert.deepEqual([r.took, r.left.map(l => l.name), asks(b).length], [["Viper Venom"], ["Grotesque Gift"], 0]);
+  });
+
+  if (failed.length) throw new Error(`${failed.length} failed\n${failed.join("\n")}`);
+  return n;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const other = process.argv[2] ? pathToFileURL(`${process.argv[2].replace(/\/$/, "")}/`).href : undefined;
+  riderTests(other).then(
+    n => {
+      console.log(`riders: ${n} checks passed`);
+      process.exit(0);
+    },
+    e => {
+      console.error(e.message);
+      process.exit(1);
+    }
+  );
+}

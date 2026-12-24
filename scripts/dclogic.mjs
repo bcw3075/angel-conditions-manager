@@ -174,6 +174,9 @@ export function saveFacts(ctx) {
   /* 0.6.0: the first save from a poisonous Strike's exposure card, `acm:expose:<card id>` */
   const eopt = (ctx.options ?? []).find(o => /^acm:expose:/.test(o));
   const expose = eopt ? { card: eopt.split(":")[2] } : null;
+  /* 0.14.7: the save a Strike's rider asks for (riders.mjs), `acm:rider:<card id>` */
+  const ropt = (ctx.options ?? []).find(o => /^acm:rider:/.test(o));
+  const rider = ropt ? { card: ropt.split(":")[2] } : null;
   return {
     dc,
     stat,
@@ -182,6 +185,7 @@ export function saveFacts(ctx) {
     reroll: !!ctx.isReroll,
     ...(afflict ? { afflict } : {}),
     ...(expose ? { expose } : {}),
+    ...(rider ? { rider } : {}),
   };
 }
 

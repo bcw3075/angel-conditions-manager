@@ -1,0 +1,35 @@
+---
+feature: strike-riders
+files: [scripts/riders.mjs, scripts/riderlogic.mjs]
+functions: []
+dependsOn: [afflictions, spell-saves, dcs, mirror-image]
+since: 0.14.7
+---
+What a Strike's hit gives beyond its damage: the save an attack effect's ability asks for (Deafening Blow, Grotesque Gift) is asked of the creature hit, and its result goes on by degree. A Strike the Encounter Runner made waits until the Runner says what the blow became.
+
+## Decisions
+- **Who is asked** (as a poisonous Strike, afflictions.md): a creature a player owns gets a card with a Save button; any other is rolled at once, privately. A dead creature no player owns rolls nothing.
+- **Which hits give it**: read from the words before the save: "critically hits" needs a critical hit; "damages", "damaged by" needs a blow that dealt damage; "living creature" isn't an undead or a construct. For a hand-played Strike the module doesn't know yet whether damage was dealt, so the card says "if the blow deals damage".
+- **What it doesn't ask, and names instead**: an ability with no save (Tongue Grab, Web Trap), several saves (Calcification), "already" or "the first time each round", a basic save against damage of its own, results it can't read. A reaction or free action is named too (its use is a choice). An ability that takes an action (Wicked Bite, Grab, Knockdown) isn't given by the hit at all: neither asked nor named.
+- **Asked, with a rest for the GM**: a condition the hit gives whatever the save says (Camel Spit's dazzled), hit points the attacker gains (Siphon Life), a result shifted by a degree (Tickle).
+- **The hand-over** (`handOver: "strikeHit"`): the attack card is left alone until `api.strikeHit({ card, degree, dealt })`. The older hand-over, "poison", asked at the roll: it poisoned a creature when a reaction had turned the hit into a miss, or a block had taken the whole blow. An older Encounter Runner that still says "poison" gets its poisons as before and no riders.
+- **Once a card**: the first call marks the attack card (`strikeHit`), so a reload or a second page asks nothing twice.
+
+## How it works
+- `readRider(html, { type })` (pure): `{ ask, needs, why, also }`, or null for an action of its own. `riderMisses` holds the read against the hit. `planHit` puts poisons and riders together without writing anything; `strikeHit` answers with it at once and sends the asking to the active GM's page (`askActiveGM`).
+- The save is PF2e's own, rolled with the ability as its item and the option `acm:rider:<card id>`; `onSaveCard` answers the ask card once (`takeRiderSave`) and the result goes through `onSpellSave` like any ability's, with its rows, Undo and reroll on the save's card.
+- `exposeTargets` (afflict.mjs) starts it for an attack card nobody else owns, after Mirror Image has had its say.
+
+## Checks
+- (rd-1) {unit} Deafening Blow and Grotesque Gift by degree, the critical failure's value; a miss asks nothing.
+- (rd-2) {unit} A player's creature gets a Save button; the card answers once.
+- (rd-3) {unit} A `strikeHit` card asks nothing before the call; degree 1 and a blow that dealt nothing expose nobody; two calls ask once.
+- (rd-4) {unit} What can't be asked is named with why; an action of its own is not.
+- (rd-5) {unit} Critical hits, damage dealt, living creatures, the dead.
+- (rd-6) {unit} The older "poison" hand-over; saves switched off.
+- (rd-7) {live} {player} A hand-played leaf leshy's hit on Test Hero: the Save button (Test Player's click), a failure puts deafened on for a round, the GM's Undo takes it off; the same Strike from an Encounter Runner turn asks once.
+- (rd-8) {live} A Runner's viper: a hit whose damage a block takes whole posts no exposure card.
+
+## Open items
+- Riders with no save at all (Tongue Grab, Web Trap, Weakening Strike: about ten kinds among creatures of level 4 and below) are named for the GM, not put on.
+- "sickened 2 plus enfeebled 2 for 1 minute" (a sinspawn's critical failure) is left to the GM: the text doesn't say whether the minute covers both.

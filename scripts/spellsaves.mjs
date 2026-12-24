@@ -106,7 +106,7 @@ export async function onSpellSave(saver, save, message, slot) {
       !["feat", "action", "consumable", "equipment", "weapon", "melee", "shield", "armor", "ammo"].includes(spell.type)
     )
       return null;
-    if ((message.flags?.pf2e?.context?.options ?? []).some(o => String(o).startsWith("acm:"))) return null;
+    if ((message.flags?.pf2e?.context?.options ?? []).some(o => /^acm:(?!rider:)/.test(String(o)))) return null; /* 0.14.7: a Strike's rider is read here */
     const html0 = localized(rawHtml);
     if (!isSaveText(html0)) return null;
     /* a damage ability that rolls its own saves (triggers.mjs). 0.14.4: one it leaves to the GM is still read here */
@@ -119,7 +119,8 @@ export async function onSpellSave(saver, save, message, slot) {
      2026-12-12) or, 0.14.7, a power's ("powerSaves"): the Runner rolls the save and a basic save's damage, this puts on the rest.
      0.14.7: a monster ticked for the Runner but played by hand is no longer skipped: its card is the GM's own, and nobody else acts on it */
   const handed = !!message.flags?.[ID]?.handled && handedOver(message, isSpell ? "spellSaves" : "powerSaves");
-  if (!handed && ownedElsewhere(message)) return null;
+  const rider = (message.flags?.pf2e?.context?.options ?? []).some(o => /^acm:rider:/.test(String(o))); /* this module's own save (riders.mjs), from whichever GM's page */
+  if (!handed && !rider && ownedElsewhere(message)) return null;
   const whole = localized(spell.description ?? spell.system?.description?.value),
     main = isSpell ? spell.system?.defense?.save?.statistic : null,
     set = resultsFor(save.stat, whole, main);

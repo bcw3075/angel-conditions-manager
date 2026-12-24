@@ -3407,7 +3407,7 @@ n += await (await import("./features.mjs")).featureTests(); /* 0.14.3: whole fea
 {
   const { execFile } = await import("node:child_process");
   const { fileURLToPath } = await import("node:url");
-  const runs = ["sweep-a", "sweep-b", "sweep-c", "sweep-d", "sweep-e", "powers"].map(
+  const runs = ["sweep-a", "sweep-b", "sweep-c", "sweep-d", "sweep-e", "powers", "riders"].map(
     x =>
       new Promise((ok, no) =>
         execFile(process.execPath, [fileURLToPath(new URL(`./${x}.mjs`, import.meta.url))], (e, out, err) =>

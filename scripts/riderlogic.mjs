@@ -1,0 +1,66 @@
+/* What a Strike's hit gives beyond its damage (0.14.7), read from the ability its attack effect names (Leaf Leshy's Deafening Blow, a
+   draugr's Grotesque Gift): pure, no Foundry globals. Poisons and diseases are afflictlogic.mjs's. */
+import { plainText } from "./dclogic.mjs";
+import { isSaveText, readResults } from "./spellsavelogic.mjs";
+
+/** Attack effects that are actions of their own after a Strike (Grab, Knockdown, Push, Pull): never given by the hit itself. */
+export const OWN_ACTIONS = ["grab", "improved-grab", "knockdown", "improved-knockdown", "push", "improved-push", "pull", "improved-pull"];
+
+const CONDITION = /\b(?:is|becomes?)\s+@UUID\[[^\]]*conditionitems/i;
+const HEADING = /<strong>\s*(?:Critical )?(?:Success|Failure)\s*<\/strong>/i;
+/* what a hit does beside its save and its results: the attacker's own gain, a result shifted by a degree */
+const ASIDE = /(?<!can't )\b(?:regains?|gains?)\b[^.]*\bHit Points\b|\bone degree of success\b/i;
+const sentences = s => s.split(/(?<=[.;])\s+(?=[A-Z])/).map(x => x.trim()).filter(Boolean);
+
+/** Read a rider: { ask: { stat, dc } (the target's save) or null, needs: { crit, damage, living }, why (what stops the module asking it) or
+    null, also: [sentences the GM does by hand beside the save] }; null for an ability that takes an action of its own (Wicked Bite): a hit
+    doesn't give it. type: PF2e's action type (passive, action, reaction, free). */
+export function readRider(html, { type = "passive" } = {}) {
+  if (type === "action") return null;
+  const raw = String(html ?? ""),
+    out = { ask: null, needs: { crit: false, damage: false, living: false }, why: null, also: [] },
+    no = why => ({ ...out, why });
+  const at = raw.search(/@Check\[/i),
+    lead = plainText(at < 0 ? raw : raw.slice(0, at));
+  out.needs = {
+    crit: /\bcritical(?:ly)? hits?\b/i.test(lead),
+    damage: /\bdamaged by\b|\bdamages (?:a|an|any|the)\b|\b(?:takes?|deals?) (?:\w+ )?damage (?:to|from|with)\b/i.test(lead),
+    living: /\bliving (?:creature|target)\b/i.test(lead),
+  };
+  if (type !== "passive") return no("a reaction or free action: its choice");
+  if (at < 0) return no("no save in its text");
+  if (!isSaveText(raw)) return no("its text isn't a plain save");
+  const saves = [...raw.matchAll(/@Check\[([^\]]*)\]/g)].map(m => m[1].toLowerCase().split("|")).filter(p => !/^(?:type:)?flat$/.test(p[0]));
+  if (saves.length !== 1) return no("its text has more than one save");
+  const [p] = saves,
+    stat = p[0].replace(/^type:/, ""),
+    dc = Number(p.find(x => /^dc:\d+$/.test(x))?.slice(3));
+  if (!dc) return no("its text gives no DC");
+  if (p.some(x => /^basic(?::true)?$/.test(x))) return no("its save is against damage of its own");
+  if (/\balready\b|\bfirst time\b|\bonce per\b/i.test(lead)) return no("it doesn't come with every hit");
+  if (!Object.values(readResults(raw) ?? {}).some(Boolean)) return no("its results can't be read");
+  /* what the hit gives whatever the save says: a condition named before the save (Camel Spit), the attacker's own gain (Drain Life) */
+  const before = raw.slice(0, at),
+    tail = raw.slice(at),
+    cut = tail.search(HEADING),
+    after = cut < 0 ? tail : tail.slice(0, cut);
+  const tidy = x => x.replace(/,? (?:and|then) (?:\w+ ){0,3}must (?:succeed|attempt).*$/i, "").replace(/[.;,]\s*$/, ""),
+    said = sentences(lead),
+    rest = plainText(after).replace(/^[^.;]*[.;]?\s*/, ""); /* the save's own sentence is the results' */
+  if (CONDITION.test(before)) out.also.push(tidy(said.pop()));
+  for (const x of [...said, ...sentences(rest)]) if (ASIDE.test(x)) out.also.push(tidy(x));
+  return { ...out, ask: { stat, dc } };
+}
+
+/** Does this hit give it? null when it does, else why not: "crit" (it needs a critical hit), "damage" (the blow dealt none), "living" (the
+    target is no living creature). dealt: true, false, or null when nobody has said. */
+export function riderMisses(read, { degree = 2, dealt = null, living = true } = {}) {
+  if (read.needs.crit && degree < 3) return "crit";
+  if (read.needs.damage && dealt === false) return "damage";
+  if (read.needs.living && !living) return "living";
+  return null;
+}
+
+/** The words of the card that asks a rider's save. */
+export const riderWords = r =>
+  `${r.name} is hit by ${r.source}: a ${r.stat.replace(/^./, c => c.toUpperCase())} save against it${r.ifHurt ? ", if the blow deals damage" : ""}.`;
