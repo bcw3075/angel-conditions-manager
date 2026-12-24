@@ -37,9 +37,11 @@ What a Strike's hit gives beyond its damage: the save an attack effect's ability
 - (rd-12) {unit} `riderLeft`: what a rider's save left the GM, read from its card; nothing after a success; null for another card.
 - (rd-13) {unit} A rolled time is rolled once for the creature.
 - (rd-14) {unit} A tongue that deals no damage still names its Grab; what a critical hit only makes worse (Weakening Strike) comes with any hit; an action written like a hit's own gift (Exquisite Pain) is asked.
+- (rd-15) {unit} In rd-14's run: "hits a creature" is any hit (Primal Fear); a Strike with no damage in PF2e's data names what needs damage (Regurgitate); a text that asks a save without a link is not quoted as the hit's own gift (Befuddling Visions); a failed rider save whose text gives nothing the reader knows is left to the GM in its words (Radiant Blow).
 - (rd-7) {live} {player} A hand-played leaf leshy's hit on Test Hero: the Save button (Test Player's click), a failure puts deafened on for a round, the GM's Undo takes it off; the same Strike from an Encounter Runner turn asks once.
 - (rd-8) {live} A Runner's viper: a hit whose damage a block takes whole posts no exposure card.
 
 ## Open items
+- Two riders with a save from one hit: a hero point on the first can take off the second's conditions too. A hit's card deleted before the save is answered leaves that save to the GM.
 - Riders with no save at all (Tongue Grab, Web Trap, Weakening Strike: about ten kinds among creatures of level 4 and below) are named for the GM, not put on.
 - "sickened 2 plus enfeebled 2 for 1 minute" (a sinspawn's critical failure) is left to the GM: the text doesn't say whether the minute covers both.

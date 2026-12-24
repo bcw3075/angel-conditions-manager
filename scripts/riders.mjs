@@ -47,7 +47,7 @@ export function planHit(attacker, weapon, target, { degree = 2, dealt = null } =
       continue;
     }
     const read = readRider(item.system?.description?.value, { type: item.system?.actionType?.value ?? "passive" });
-    if (!read || riderMisses(read, { degree, dealt, living: living(target) })) continue; /* this hit doesn't give it: nothing to do, nothing to say */
+    if (!read || riderMisses(read, { degree, dealt: weapon?.dealsDamage === false ? null : dealt, living: living(target) })) continue; /* this hit doesn't give it: nothing to do, nothing to say */
     if (!read.ask || !otherSavesOn()) out.left.push({ name: item.name, why: read.why ?? "saves that aren't spells are switched off" });
     else {
       out.took.push(item.name);

@@ -8,7 +8,7 @@ export const OWN_ACTIONS = ["grab", "improved-grab", "knockdown", "improved-knoc
 
 const CONDITION = /\b(?:is|becomes?)\s+@UUID\[[^\]]*conditionitems/i;
 /* an ordinary hit gives it too, a critical one only more (a xulgath leader's Weakening Strike) */
-const ANY_HIT = /(?<!critically )\bhit by\b|\b(?:successful|succeeds at an?) (?:[\w'-]+ ){0,3}Strike\b/i;
+const ANY_HIT = /(?<!critically )\b(?:hit by|hits (?:an?|any|the))\b|\b(?:successful|succeeds at an?) (?:[\w'-]+ ){0,3}Strike\b/i;
 /* written as an action, given by the hit all the same (an eremite's Exquisite Pain) */
 const BY_HIT = /^(?![^]*\b(?:Requirements?\b|makes? an? \w+ Strike))[^]*(?:\bcreatures? (?:critically )?hit by\b|\bon a (?:successful|critical) hit\b)/i;
 const HEADING = /<strong>\s*(?:Critical )?(?:Success|Failure)\s*<\/strong>/i;
@@ -33,7 +33,8 @@ export function readRider(html, { type = "passive" } = {}) {
   };
   if (!["passive", "action"].includes(type)) return no("a reaction or free action: its choice");
   if (at < 0) {
-    const gives = sentences(lead).find(x => /\b(?:becomes?|is) (?:[A-Z][\w-]+)(?: \d)?\b/.test(x)); /* its own words, for the GM's line (a boggard's Tongue Grab) */
+    const asks = HEADING.test(raw) || /\bmust (?:attempt|succeed)\b/i.test(lead), /* a save named without a link: its results aren't the hit's */
+      gives = asks ? null : sentences(lead).find(x => /\b(?:becomes?|is) (?:[A-Z][\w-]+)(?: \d)?\b/.test(x) && !/\bif (?:the|a) \w+ is\b/i.test(x)); /* its own words, for the GM's line (a boggard's Tongue Grab) */
     return no(CONDITION.test(raw) && gives ? gives.replace(/[.;,]\s*$/, "") : "no save in its text");
   }
   if (!isSaveText(raw)) return no("its text isn't a plain save");

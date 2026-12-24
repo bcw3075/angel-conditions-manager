@@ -247,6 +247,16 @@ export async function riderTests(root = new URL("../../", import.meta.url).href)
     assert.deepEqual(await call("Weakening Strike", true), [[], ["Weakening Strike"]]);
     assert.deepEqual(await call("Exquisite Pain", true), [["Exquisite Pain"], []]);
     assert.deepEqual(await call("Confounding Lash", true), [[], ["Confounding Lash"]]);
+    assert.deepEqual(await call("Primal Fear", true), [[], ["Primal Fear"]]);
+    assert.deepEqual(await call("Regurgitate", false), [[], ["Regurgitate"]]);
+    const { readRider } = await from("riderlogic.mjs");
+    assert.equal(readRider(TEXTS["Befuddling Visions"].html).why, "no save in its text"); /* its results aren't the hit's */
+    /* a failure whose text gives nothing the reader knows is left to the GM in its own words */
+    const b = being({ saves: [1] });
+    await strike(striker("Radiant Blow"), b);
+    await idle();
+    const { riderLeft } = await from("spellsaves.mjs");
+    assert.match(game.messages.contents.map(m => riderLeft(m)).filter(Boolean).at(-1).left.join(), /can't use any teleportation effects/);
   });
 
   await check("rd-13 a time that is rolled (1d4 rounds) is rolled once for the creature, and the condition goes on for it", async () => {

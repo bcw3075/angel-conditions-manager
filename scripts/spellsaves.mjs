@@ -38,7 +38,7 @@ import { REROLL_WITHIN } from "./commonlogic.mjs";
 import { isSaveText } from "./spellsavelogic.mjs";
 import { readAbilities } from "./triggerlogic.mjs";
 import { fadeRecord } from "./abilitycondlogic.mjs";
-import { RETCH } from "./dclogic.mjs";
+import { RETCH, plainText } from "./dclogic.mjs";
 import { immuneNow, immunityOf, putImmunity, tempImmunityOn } from "./immunity.mjs";
 import { postCard, dcsOn } from "./dcs.mjs";
 import { CARD_LINE } from "./ui.mjs";
@@ -77,6 +77,12 @@ const localized = html => String(html ?? "").replace(/@Localize\[([^\]]+)\]/g, (
 /** A save against a spell was made. saver: its token document (or actor); save: { dc, stat, degree, origin, card, key, reroll };
     message: the card it was read from (the cast card for a Toolbelt row, PF2e's save card otherwise); slot: where its rows go on that
     card (a Toolbelt row's token id, or "save"). */
+/* what a text says a failed save does, in its own words */
+const failWords = (html, degree) => {
+  const text = plainText(html),
+    at = d => new RegExp(`\\bon a ${d ? "" : "critical "}failure,?\\s+([^.]+\\.)`, "i").exec(text)?.[1]?.replace(/^./, c => c.toUpperCase());
+  return at(degree) ?? at(1) ?? "its text says what a failed save does";
+};
 export async function onSpellSave(saver, save, message, slot) {
   if (!(spellSavesOn() || otherSavesOn()) || save?.degree == null || !message) return null;
   const actor = saver?.actor ?? saver,
@@ -206,6 +212,8 @@ export async function onSpellSave(saver, save, message, slot) {
       rows.push({ state: "gm", name, text: `its spell effect: an error, see the console`, hidden: true });
     }
   }
+  /* 0.14.7: a hit's save failed and its text gives nothing this reader knows (a radiant warden's "can't use any teleportation effects"): said, never dropped */
+  if (rider && !r && !still && !basic && save.degree <= 1) rows.push({ state: "gm", name, text: texts[save.degree] || failWords(html, save.degree), hidden: true });
   if (r) {
     const text = texts[save.degree] ?? "";
     if (r.gm) {
