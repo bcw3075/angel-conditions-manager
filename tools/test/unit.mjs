@@ -2913,7 +2913,9 @@ t("0.14.0: saves that aren't spells (A2), the better reader (A1, B2), temporary 
   /* 0.14.2: sickened from anything but a spell ends by Retch, so the failure's Sickened 1 is read now */
   assert.deepEqual(sr[1].conds, [{ slug: "sickened", value: 1, duration: null }]);
   assert.equal(sr[1].gm, false);
-  assert.equal(sr[0].gm, true); /* the critical failure's "plus slowed as long as it's sickened" stays the GM's */
+  /* 0.14.7: the critical failure's "plus slowed as long as it's sickened" is read, and ends with sickened */
+  assert.equal(sr[0].gm, false);
+  assert.deepEqual(sr[0].conds[1], { slug: "slowed", value: 1, duration: { unit: "unlimited" }, while: "sickened" });
   const si = IML.readImmunity(st);
   assert.deepEqual(si[0].degrees, [2, 3]);
   assert.equal(si[0].all, true);
@@ -2921,7 +2923,7 @@ t("0.14.0: saves that aren't spells (A2), the better reader (A1, B2), temporary 
   /* a plain "must succeed ... or fall prone" */
   const pr = `<p>The creature you hit must succeed at a @Check[reflex|dc:20] save or fall ${C("j91X7x0XSomq8d60")}{Prone}.</p>`;
   const pt = degreeTexts(pr);
-  assert.equal(pt[1], "It fall Prone.");
+  assert.equal(pt[1], "It falls Prone.");
   const prr = readResults(pr, {});
   assert.deepEqual(prr[1].conds, [{ slug: "prone", value: null, duration: null }]);
   assert.deepEqual(prr[0].conds, prr[1].conds);
@@ -3405,11 +3407,11 @@ n += await (await import("./features.mjs")).featureTests(); /* 0.14.3: whole fea
 {
   const { execFile } = await import("node:child_process");
   const { fileURLToPath } = await import("node:url");
-  const runs = ["a", "b", "c", "d", "e"].map(
+  const runs = ["sweep-a", "sweep-b", "sweep-c", "sweep-d", "sweep-e", "powers"].map(
     x =>
       new Promise((ok, no) =>
-        execFile(process.execPath, [fileURLToPath(new URL(`./sweep-${x}.mjs`, import.meta.url))], (e, out, err) =>
-          e ? no(new Error(`sweep-${x}: ${err || out || e.message}`)) : ok(Number(/\d+/.exec(out.replace(/sweep-\w+/g, ""))?.[0] ?? 0))
+        execFile(process.execPath, [fileURLToPath(new URL(`./${x}.mjs`, import.meta.url))], (e, out, err) =>
+          e ? no(new Error(`${x}: ${err || out || e.message}`)) : ok(Number(/\d+/.exec(out.replace(/sweep-\w+/g, ""))?.[0] ?? 0))
         )
       )
   );

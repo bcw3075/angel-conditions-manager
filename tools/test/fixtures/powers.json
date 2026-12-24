@@ -1,0 +1,128 @@
+{
+ "Sirocco Breath": {
+  "traits": [
+   "air",
+   "arcane"
+  ],
+  "html": "<p>The air scamp creates cutting winds in a @Template[cone|distance:15] that deal @Damage[2d6[slashing]|options:area-damage] damage to each creature within the area (@Check[reflex|dc:17|basic|options:area-effect] save). A creature that fails its save is also pushed back 10 feet.</p><p>The air scamp can't use Sirocco Breath again for [[/gmr 1d4 #Recharge Sirocco Breath]]{1d4 rounds}.</p>"
+ },
+ "Terrifying Croak": {
+  "traits": [
+   "auditory",
+   "emotion",
+   "fear",
+   "mental"
+  ],
+  "html": "<p>The boggard warrior unleashes a terrifying croak. Any non-boggard within @Template[emanation|distance:30]{30 feet} becomes @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 1} unless they succeed at a @Check[will|dc:18] save; those who critically succeed are temporarily immune for 1 minute.</p>"
+ },
+ "Cast Out": {
+  "traits": [
+   "divine",
+   "sanctified",
+   "spirit"
+  ],
+  "html": "<p>A @Template[emanation|distance:20] of spiritual energy pushes against intruders, as though trying to drive their souls away. Each creature in the area takes @Damage[8d6[spirit]|options:area-damage] damage depending on a @Check[will|dc:29|options:area-effect,damaging-effect] save.</p><p>The clay effigy can't Cast Out again for [[/gmr 1d4 #Recharge Cast Out]]{1d4 rounds}.</p><hr /><p><strong>Critical Success</strong> The creature is unaffected.</p><p><strong>Success</strong> The creature takes half damage.</p><p><strong>Failure</strong> The creature takes full damage and @Damage[3d6[persistent,spirit]] damage. The persistent damage ends if the creature moves over 60 feet from the clay effigy or the effigy is destroyed.</p><p><strong>Critical Failure</strong> As failure, except the persistent damage is increased to @Damage[6d6[persistent,spirit]].</p>"
+ },
+ "Worry": {
+  "traits": [
+   "attack"
+  ],
+  "html": "<p><strong>Requirements</strong> The dire wolf has a creature @UUID[Compendium.pf2e.conditionitems.Item.Grabbed] or @UUID[Compendium.pf2e.conditionitems.Item.Restrained] in its jaws</p><hr /><p><strong>Effect</strong> The dire wolf fiercely shakes the creature with its teeth, dealing @Damage[(1d10+2)[piercing]] damage with a @Check[fortitude|dc:20|basic] save.</p>"
+ },
+ "Flame Breath": {
+  "traits": [
+   "arcane",
+   "fire"
+  ],
+  "html": "<p>The fire scamp breathes flames in a @Template[cone|distance:15] that deals @Damage[2d4[fire]|options:area-damage] damage to each creature within the area (@Check[reflex|dc:17|basic|options:area-effect] save). Creatures that fail the save also take @Damage[1d4[persistent,fire]] damage.</p><p>The fire scamp can't use Flame Breath again for [[/gmr 1d4 #Recharge Flame Breath]]{1d4 rounds}.</p>"
+ },
+ "Chill Breath": {
+  "traits": [
+   "cold",
+   "primal"
+  ],
+  "html": "<p>The frost giant breathes out a @Template[cone|distance:15] of freezing moisture that quickly condenses into ice, dealing @Damage[4d6[cold]|options:area-damage] damage. Each creature in the cone must attempt a @Check[reflex|dc:28|basic|options:area-effect] save. A creature that fails its save is also @UUID[Compendium.pf2e.conditionitems.Item.Immobilized] and takes @Damage[2d6[cold]] damage at the end of each of its turns until it gets free ([[/act escape dc=28]]).</p><p>The giant can't use Chill Breath again for [[/gmr 1d4 #Recharge Chill Breath]]{1d4 rounds}.</p>"
+ },
+ "Tripping Tide": {
+  "traits": [
+   "water"
+  ],
+  "html": "<p>The island oni sweeps their spear in a full circle, releasing waves of seawater. All creatures in a @Template[emanation|distance:20] must succeed a @Check[reflex|dc:37] saving throw or fall @UUID[Compendium.pf2e.conditionitems.Item.Prone].</p>"
+ },
+ "Deafening Blow": {
+  "traits": [],
+  "html": "<p>When a leaf leshy hits with their seedpod Strike, the pod explodes loudly. The target must attempt a @Check[fortitude|dc:16] save.</p><hr /><p><strong>Critical Success</strong> The target is unaffected and temporarily immune for 24 hours.</p><p><strong>Success</strong> The target is unaffected.</p><p><strong>Failure</strong> The target is @UUID[Compendium.pf2e.conditionitems.Item.Deafened] for 1 round.</p><p><strong>Critical Failure</strong> The target is deafened for 1 minute.</p>"
+ },
+ "Swarming Bites": {
+  "traits": [],
+  "html": "<p>Each enemy in the swarm's space takes @Damage[1d6[piercing]|options:area-damage] damage and must attempt a @Check[reflex|dc:17|basic|options:area-effect] save. A creature that fails its save is exposed to putrid plague.</p>"
+ },
+ "Caustic Mucus": {
+  "traits": [
+   "acid",
+   "primal"
+  ],
+  "html": "<p>The river drake spits a ball of caustic mucus up to a range of 50 feet that explodes in a @Template[burst|distance:10]. Creatures within the burst take @Damage[4d6[acid]|options:area-damage] damage (@Check[reflex|dc:19|basic|options:area-effect] save). Those that fail this save also take @Damage[1d6[persistent,acid]] damage and take a –5-foot status penalty to their Speed. This Speed reduction ends with the persistent acid damage.</p><p>The river drake can't use Caustic Mucus again for [[/gmr 1d6 #Recharge Caustic Mucus]]{1d6 rounds}.</p><p>@UUID[Compendium.pf2e.bestiary-effects.Item.Effect: Caustic Mucus]</p>"
+ },
+ "Stench": {
+  "traits": [
+   "aura",
+   "olfactory"
+  ],
+  "html": "<p>30 feet. @Check[fortitude|dc:16|options:area-effect,inflicts:sickened,inflicts:slowed]</p><hr /><p><p>A creature entering the aura or starting its turn in the area must succeed at a Fortitude save or become @UUID[Compendium.pf2e.conditionitems.Item.fesd1n5eVhpCSS18]{Sickened 1} (plus @UUID[Compendium.pf2e.conditionitems.Item.xYTAsEpcJE1Ccni3]{Slowed 1} as long as it's sickened on a critical failure). A creature that succeeds at its save or recovers from being sickened is temporarily immune to all stench auras for 1 minute.</p></p>"
+ },
+ "Cursed Gaze": {
+  "traits": [
+   "concentrate",
+   "curse",
+   "divine",
+   "emotion",
+   "fear",
+   "mental",
+   "visual"
+  ],
+  "html": "<p>The aghash fixes their gaze on one creature they can see within 20 feet. The creature must attempt a @Check[will|dc:21|options:damaging-effect,inflicts:frightened,inflicts:stunned] save.</p><hr /><p><strong>Critical Success</strong> The creature is unaffected.</p><p><strong>Success</strong> The creature takes @Damage[2d6[mental]] damage and becomes @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 1}.</p><p><strong>Failure</strong> The creature takes @Damage[4d6[mental]] damage and becomes either @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 2} or @UUID[Compendium.pf2e.conditionitems.Item.Stunned]{Stunned 1} (the aghash's choice).</p><p><strong>Critical Failure</strong> The creature takes @Damage[8d6[mental]] damage and becomes @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 2} and @UUID[Compendium.pf2e.conditionitems.Item.Stunned]{Stunned 2}.</p>"
+ },
+ "Goblin Breath": {
+  "traits": [
+   "olfactory",
+   "poison"
+  ],
+  "html": "<p>The goblin snake belches a cloud of nauseating vapor in a @Template[type:cone|distance:15]. Non-goblin creatures within the cloud must succeed at a @Check[fortitude|dc:16|options:area-effect,inflicts:sickened,inflicts:slowed] save or become @UUID[Compendium.pf2e.conditionitems.Item.Sickened]{Sickened 1}. On a critical failure, a creature is also @UUID[Compendium.pf2e.conditionitems.Item.Slowed]{Slowed 1} for as long as it is sickened. Creatures that successfully save are immune for 24 hours. The goblin snake can't use Goblin Breath again for [[/gmr 1d4 #Recharge Goblin Breath]]{1d4 rounds}.</p>"
+ },
+ "Invoke Haunter of the Dark": {
+  "traits": [
+   "divine",
+   "mental",
+   "visual"
+  ],
+  "html": "<p><strong>Frequency</strong> once per day</p><hr /><p><strong>Effect</strong> The grioth cultist waves a hand in a complex pattern to invoke dark powers, dealing @Damage[3d8[mental]|options:area-damage] damage. Each non-grioth creature within @Template[emanation|distance:20]{20 feet} must attempt a @Check[will|dc:20|options:area-effect,damaging-effect,inflicts:stupefied] save.</p><hr /><p><strong>Critical Success</strong> The creature is unaffected.</p><p><strong>Success</strong> The creature takes half damage</p><p><strong>Failure</strong> The creature takes full damage and becomes @UUID[Compendium.pf2e.conditionitems.Item.Stupefied]{Stupefied 1} for 1 round</p><p><strong>Critical Failure</strong> The creature takes double damage and becomes stupefied 1 for 1 minute.</p>"
+ },
+ "Shock Mind": {
+  "traits": [
+   "mental",
+   "occult"
+  ],
+  "html": "<p>The grioth cultist makes a Strike with a voidglass weapon.</p><p>If the Strike hits, it deals an additional @Damage[2d6[mental]] damage, and the target must succeed at a @Check[will|dc:20|traits:incapacitation] save (this has the incapacitation trait) or become @UUID[Compendium.pf2e.conditionitems.Item.Confused] for 1 round.</p>"
+ },
+ "Poison Gasp": {
+  "traits": [],
+  "html": "<p>The tatzlwyrm belches a puff of poisonous vapor into the face of an adjacent creature, which must attempt a @Check[fortitude|dc:15] save; the creature takes a –2 circumstance penalty to this save if it's @UUID[Compendium.pf2e.conditionitems.Item.Grabbed] or @UUID[Compendium.pf2e.conditionitems.Item.Off-Guard]. The tatzlwyrm can't use Poison Gasp again for 2 rounds.</p><hr /><p><strong>Critical Success</strong> The target is unaffected.</p><p><strong>Success</strong> The target is @UUID[Compendium.pf2e.conditionitems.Item.Sickened]{Sickened 1}.</p><p><strong>Failure</strong> The target takes @Damage[2d6[poison]] damage and is @UUID[Compendium.pf2e.conditionitems.Item.Enfeebled]{Enfeebled 1} for 1 round.</p><p><strong>Critical Failure</strong> The target takes @Damage[4d6[poison]] damage and is enfeebled 1 for 1 minute.</p>"
+ },
+ "Fireworks Barrage": {
+  "traits": [
+   "manipulate"
+  ],
+  "html": "<p><strong>Requirements</strong> The goblin scavenger has a free hand</p><hr /><p><strong>Effect</strong> The goblin scavenger draws a bundle of fireworks and launches them toward a point within 60 feet, where they explode, dealing @Damage[1d10[fire],1d10[sonic]|options:area-damage] damage in a @Template[type:burst|distance:10]. Every creature in the area must attempt a @Check[reflex|dc:21|options:area-effect,damaging-effect] save.</p><hr /><p><strong>Critical Success</strong> The creature is unaffected. The goblin scavenger realizes that's because a firework fell at their feet and takes @Damage[2[fire]] damage when it explodes in their face.</p><p><strong>Success</strong> The creature takes half damage.</p><p><strong>Failure</strong> The creature takes full damage and is @UUID[Compendium.pf2e.conditionitems.Item.Dazzled] and @UUID[Compendium.pf2e.conditionitems.Item.Deafened] for 1 round.</p><p><strong>Critical Failure</strong> As failure, except the creature is also @UUID[Compendium.pf2e.conditionitems.Item.Stunned]{Stunned 1}.</p>"
+ },
+ "Punchout Bolts": {
+  "traits": [
+   "consumable"
+  ],
+  "html": "<p>The toymaker's crossbow bolts are specially constructed with heavy, sap-like heads instead of piercing tips. Strikes with these bolts deal bludgeoning damage instead of piercing and have the nonlethal trait.</p><p>In addition, a creature hit by one must succeed a @Check[fortitude|dc:20|options:forced-movement] saving throw or be pushed 10 feet back (or 20 feet on a critical failure).</p>"
+ },
+ "Giant Rat Trap": {
+  "traits": [],
+  "html": "<p>The vermin catcher places a rat trap in an adjacent space. Any Small or Medium creature that moves into the space with the trap triggers it and must attempt a @Check[reflex|dc:18|basic] save. On a failure, the creature takes @Damage[1d4[bleed]] damage (@Damage[2d4[bleed]] on a critical failure) and is @UUID[Compendium.pf2e.conditionitems.Item.Immobilized] and @UUID[Compendium.pf2e.conditionitems.Item.Off-Guard] for 1 round.</p>"
+ }
+}

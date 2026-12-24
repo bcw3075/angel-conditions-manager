@@ -4,7 +4,7 @@
    the text says in a way this can't read is left to the GM on a GM-only line. The card says what went on, with the GM's Undo. A hero
    point's reroll of the save takes back what the first result put on. */
 import { ID, immuneTo, notUnderstood, nameHidden, handedOver, escHTML, applyEffect, restoreCopies, effectsFrom } from "./effect.mjs";
-import { askUndo, button, drainCount, giveBack, tokenOf, undoFor, undoOnce, troopOf } from "./shared.mjs";
+import { askUndo, button, drainCount, giveBack, isActiveGM, later, tokenOf, undoFor, undoOnce, troopOf } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { putTimed } from "./timers.mjs";
 import {
@@ -13,6 +13,9 @@ import {
   readResult,
   degreeTexts,
   damagePlan,
+  extraPlan,
+  readSaves,
+  NAKED_DAMAGE,
   otherSave,
   resultsFor,
   refOf,
@@ -38,7 +41,6 @@ import { immuneNow, immunityOf, putImmunity, tempImmunityOn } from "./immunity.m
 import { postCard, dcsOn } from "./dcs.mjs";
 import { CARD_LINE } from "./ui.mjs";
 
-const EB = "lythara-encounter-builder";
 export const spellSavesOn = () => {
   try {
     return game.settings.get(ID, "spellSaves");
@@ -50,14 +52,6 @@ export const spellSavesOn = () => {
 export const otherSavesOn = () => {
   try {
     return game.settings.get(ID, "otherSaves");
-  } catch {
-    return false;
-  }
-};
-const runnerPlays = token => {
-  if (!game.modules.get(EB)?.active) return false;
-  try {
-    return (token?.document ?? token)?.getFlag?.(EB, "run") === true;
   } catch {
     return false;
   }
@@ -121,12 +115,11 @@ export async function onSpellSave(saver, save, message, slot) {
   }
   const caster = spell.actor,
     casterToken = tokenOf(caster);
-  /* cm-1: a card the Runner made, or a monster the Runner plays, is the Runner's, unless it hands this job over (0.13.7: the Runner rolls
-     the save, this puts on what the degree gives and, for a save that isn't basic, its damage: Phantasmal Killer in play, 2026-12-12) */
-  const handed = !!message.flags?.[ID]?.handled && handedOver(message, "spellSaves");
-  if (!handed && (ownedElsewhere(message) || runnerPlays(casterToken))) return null;
-  /* 0.14.0 review F5: the Runner hands over only its save spells; anything else on its cards stays its own */
-  if (!isSpell && (handed || ownedElsewhere(message) || runnerPlays(casterToken))) return null;
+  /* cm-1: a card the Runner made is the Runner's, unless it hands this job over: a save spell's (0.13.7: Phantasmal Killer in play,
+     2026-12-12) or, 0.14.7, a power's ("powerSaves"): the Runner rolls the save and a basic save's damage, this puts on the rest.
+     0.14.7: a monster ticked for the Runner but played by hand is no longer skipped: its card is the GM's own, and nobody else acts on it */
+  const handed = !!message.flags?.[ID]?.handled && handedOver(message, isSpell ? "spellSaves" : "powerSaves");
+  if (!handed && ownedElsewhere(message)) return null;
   const whole = localized(spell.description ?? spell.system?.description?.value),
     main = isSpell ? spell.system?.defense?.save?.statistic : null,
     set = resultsFor(save.stat, whole, main);
@@ -175,6 +168,9 @@ export async function onSpellSave(saver, save, message, slot) {
       await old.update({ [`flags.${ID}.spellSaves.${last.slot}.replaced`]: true }).catch(() => {});
   }
   let r = results[save.degree];
+  /* a basic save by the row, else by the item itself: its damage is never this reader's, only what a failed one adds (0.14.7) */
+  const basic = save.basic ?? isBasic(spell, html, save.stat);
+  let extra = basic ? extraPlan(html, save.degree) : null;
   const hidden =
     !!token?.hidden ||
     nameHidden(token) ||
@@ -185,6 +181,7 @@ export async function onSpellSave(saver, save, message, slot) {
   if (still) {
     rows.push({ state: "immune", name, why: "temporary", source: spell.name, hidden });
     r = null;
+    extra = null;
   }
   /* 0.14.1 (part 2): the spell effect this degree links (by its name, its place, or its own degree choice) goes on, and the conditions it
      grants are not put on again from the text */
@@ -209,11 +206,7 @@ export async function onSpellSave(saver, save, message, slot) {
       if (!(effected && named.length && named.every(c => granted.has(c)))) rows.push({ state: "gm", name, text, hidden: true });
     } else {
       const imm = new Set((actor.attributes?.immunities ?? []).map(x => x.type));
-      /* a spell trait or its "-effects" immunity (fear: "fear-effects", PF2e's immunity names) */
-      const traitImm =
-        immuneTo(actor, spell) ??
-        (spell.system?.traits?.value ?? []).find(t => imm.has(`${t}-effects`)) ??
-        (notUnderstood(caster, actor, spell) ? "linguistic" : null);
+      const traitImm = immuneByTrait(actor, spell, caster);
       /* 0.14.2 (parts 1, 2): a creature already affected gets another condition, or a raised value, instead */
       let conds = r.conds;
       const al = r.already;
@@ -233,6 +226,8 @@ export async function onSpellSave(saver, save, message, slot) {
       } else if (al?.gm && !al.slug) rows.push({ state: "gm", name, text: `if it was already affected: ${al.text}`, hidden: true });
       for (let c of conds) {
         if (granted.has(c.slug)) continue; /* 0.14.1 (part 2): the effect gives it */
+        /* 0.14.7: "Slowed 1 as long as it's sickened", on a creature that didn't become sickened */
+        if (c.while && !actor.hasCondition?.(c.while)) continue;
         /* 0.14.2 (part 2): "its X value increases by 1 instead": what it has plus the number, up to the maximum */
         if (c.raiseBy) {
           const before = valueOf(actor, c.slug),
@@ -315,9 +310,9 @@ export async function onSpellSave(saver, save, message, slot) {
          (that damage is the card's and Toolbelt's, so it is never rolled twice); only the degree text's damage is rolled here */
       const ownDamage = !handed && hasOwnDamage(spell);
       /* 0.13.8 review 4: damage in the degree text on top of the card's own: said to the GM, not dropped without a word */
-      if (ownDamage && !(save.basic ?? false) && !traitImm && damagePlan(html, save.degree))
+      if (ownDamage && !basic && !traitImm && damagePlan(html, save.degree))
         rows.push({ state: "gm", name, text: `its damage in the text, besides the card's own: left to you (${text})`, hidden: true });
-      if (!ownDamage && !(save.basic ?? false) && !spell.system?.defense?.save?.basic && !traitImm) {
+      if (!ownDamage && !basic && !traitImm) {
         try {
           const d = await degreeDamage(actor, token, spell, html, save, { caster, casterToken, name, hidden, message });
           if (d) rows.unshift(d);
@@ -327,8 +322,8 @@ export async function onSpellSave(saver, save, message, slot) {
         }
       }
       /* 0.14.1 (part 2): a degree whose effect went on: the effect carries the rest of its words (a weakness, a penalty) */
-      if (effected) {
-        /* nothing more to say */
+      if (effected || (extra && !r.conds.length)) {
+        /* nothing more to say (0.14.7: or what a basic save adds, said and done below) */
       } else if (r.rest && r.conds.length && (!holds.length || readResult(restText).rest))
         rows.push({ state: "rest", name, text: holds.length ? restText.replace(/\s+/g, " ").trim() : text, hidden: true });
       /* 0.14.4: "As failure, but the weapon becomes broken", "On a critical failure, the duration increases to 2 rounds.": told to the GM
@@ -341,13 +336,20 @@ export async function onSpellSave(saver, save, message, slot) {
         rows.push({ state: "rest", name, text, hidden: true });
       else if (r.rest && !r.conds.length && /Spell Effect:/i.test(text))
         rows.push({ state: "gm", name, text, hidden: true }); /* a linked effect by degree */
+      /* 0.14.7: a power handed over: whatever is left is said, so the Runner can name it ("is pushed 10 feet back") */ else if (
+        handed &&
+        !isSpell &&
+        r.rest &&
+        !r.conds.length &&
+        !rows.some(x => ["gm", "rest"].includes(x.state) && x.text?.includes(text))
+      )
+        rows.push({ state: "rest", name, text, hidden: true });
       /* 0.14.4: "plus the creature takes 1d6 bludgeoning damage", with no roll in its text: said, unless a line above says it already */
       if (
         !ownDamage &&
-        !(save.basic ?? false) &&
-        !spell.system?.defense?.save?.basic &&
+        !basic &&
         !traitImm &&
-        /\b\d*d\d+\b[^.]*\bdamage\b/i.test(text) &&
+        NAKED_DAMAGE.test(text) &&
         !damagePlan(html, save.degree) &&
         !rows.some(x => ["gm", "rest"].includes(x.state) && x.text?.includes(text))
       )
@@ -356,6 +358,23 @@ export async function onSpellSave(saver, save, message, slot) {
       if (r.walkEnd && rows.some(x => x.state === "on" && x.walk))
         rows.push({ state: "gm", name, text: `when it can no longer act: ${r.walkEnd}`, hidden: true });
     }
+  }
+  /* 0.14.7: what a failed basic save adds in a plain sentence ("Creatures that fail the save also take 1d4 persistent fire damage"): its
+     dice are rolled and applied here, once, never doubled; the rest of the sentence is the GM's. A result left to the GM keeps its damage */
+  if (extra && !immuneByTrait(actor, spell, caster)) {
+    const said = t => rows.some(x => ["gm", "rest"].includes(x.state) && x.text?.includes(t));
+    let damage = null;
+    if (extra.html.length && !r?.gm) {
+      try {
+        damage = await degreeDamage(actor, token, spell, html, save, { caster, casterToken, name, hidden, message, plan: extra });
+        if (damage) rows.unshift(damage);
+      } catch (e) {
+        console.error(`${ID} | extra damage`, e);
+        rows.push({ state: "gm", name, text: "its extra damage: an error, see the console", hidden: true });
+      }
+    }
+    if (extra.left && !said(extra.left)) rows.push({ state: damage ? "rest" : "gm", name, text: extra.left, hidden: true });
+    else if (!damage && (extra.gm || extra.html.length) && !rows.some(x => x.state === "gm")) rows.push({ state: "gm", name, text: "its extra damage", hidden: true });
   }
   /* 0.14.0 (C4): the immunity this save gives ("temporarily immune to this monster's Frightful Presence for 1 minute"), at any degree
      its text names, even when nothing else went on */
@@ -386,7 +405,8 @@ export async function onSpellSave(saver, save, message, slot) {
         }
       : {}),
   };
-  const card = rows.length || had ? await keepRows(message, slot, entry) : message.id;
+  /* 0.14.7: a card handed over is always answered, with no line when there is nothing to say: the Runner waits for it (saveSettled) */
+  const card = rows.length || had || handed ? await keepRows(message, slot, entry) : message.id;
   await actor
     .update({
       [`flags.${ID}.lastSpellSave`]: new foundry.data.operators.ForcedReplacement({
@@ -405,6 +425,89 @@ export async function onSpellSave(saver, save, message, slot) {
 
 /** Write a save's rows on its card. 0.14.4: with the card gone meanwhile (deleted), they go on a card of their own for the GMs, so the
     line and the Undo are never lost. Answers the id of the card that holds them. */
+/** The trait of a spell or power a creature is immune to, or its "-effects" immunity (fear: "fear-effects", PF2e's immunity names), or
+    "linguistic" for one it doesn't understand; null when none. */
+function immuneByTrait(actor, spell, caster) {
+  const imm = new Set((actor.attributes?.immunities ?? []).map(x => x.type));
+  return (
+    immuneTo(actor, spell) ??
+    (spell.system?.traits?.value ?? []).find(t => imm.has(`${t}-effects`)) ??
+    (notUnderstood(caster, actor, spell) ? "linguistic" : null)
+  );
+}
+
+/** Is this item's save a basic one: a spell's own word for it, else its save link's (@Check[reflex|dc:17|basic]). */
+function isBasic(item, html, stat = null) {
+  if (item?.type === "spell") return !!item.system?.defense?.save?.basic;
+  const saves = [...String(html ?? "").matchAll(/@Check\[([^\]]*)\]/gi)].map(m => m[1].toLowerCase().split("|"));
+  const mine = saves.filter(p => (stat ? p[0].replace(/^type:/, "") === stat : /^(?:type:)?(?:fortitude|reflex|will)$/.test(p[0])));
+  return mine.length > 0 && mine.every(p => p.some(x => /^basic(?::true)?$/.test(x)));
+}
+
+/** 0.14.7: what this module would do with each result of a save against an item, said beforehand (api.saveReads; readSaves has the shape).
+    null when its text is no save's, or this world's setting for it is off. Reads only. */
+export function saveReads(item) {
+  if (!item) return null;
+  const isSpell = item.type === "spell",
+    html = localized(item.description ?? item.system?.description?.value);
+  if (isSpell ? !spellSavesOn() || !item.system?.defense?.save : !otherSavesOn() || !isSaveText(html)) return null;
+  const stat = isSpell ? (item.system.defense.save.statistic ?? null) : null,
+    set = resultsFor(stat, html, stat);
+  if (set?.none || set?.two) return null;
+  const text = set?.html ?? html;
+  const out = readSaves(text, {
+    basic: isBasic(item, text),
+    immunity: tempImmunityOn() && [0, 1, 2, 3].some(d => !!immunityOf(item, text, d)),
+    durationText: isSpell ? (item.system?.duration?.value ?? "") : "",
+    sustained: isSpell && !!item.system?.duration?.sustained,
+    sustainEnds: spellEndsOn(),
+  });
+  /* an immunity it can't put on is left to the GM as well */
+  for (const d of [0, 1, 2, 3]) {
+    const imm = immunityOf(item, text, d);
+    if (!imm?.gm) continue;
+    const was = (out.degrees[d] ??= { conds: [], damage: "none", base: null, left: "" });
+    if (!was.left.includes(imm.words)) was.left = [was.left, imm.words].filter(Boolean).join("; ");
+  }
+  return out;
+}
+
+/** 0.14.7 (api.saveSettled): what became of one creature's save on a card, once this module has answered it: { degree, on: [the words of what
+    went on], left: [the words left to the GM], undone }, or null when nothing came in `wait` milliseconds. Any GM's page: it reads the
+    card, so it doesn't matter whose page wrote it. */
+export async function saveSettled(messageId, tokenId, { stat = null, wait = 4000 } = {}) {
+  const until = Date.now() + wait;
+  for (;;) {
+    const all = game.messages.get(messageId)?.flags?.[ID]?.spellSaves ?? {},
+      e = (stat ? all[`${tokenId}-${stat}`] : null) ?? all[tokenId] ?? Object.entries(all).find(([k]) => k.startsWith(`${tokenId}-`))?.[1];
+    if (e) {
+      const left = (e.rows ?? []).filter(r => ["gm", "rest"].includes(r.state)).map(r => r.text);
+      return {
+        degree: e.degree ?? null,
+        on: spellSaveWords((e.rows ?? []).filter(r => !["gm", "rest"].includes(r.state)), { undone: false }),
+        left: [...new Set(left)],
+        undone: !!e.undone,
+      };
+    }
+    if (Date.now() >= until) return null;
+    await new Promise(r => setTimeout(r, Math.min(100, Math.max(1, until - Date.now()))));
+  }
+}
+
+/** 0.14.7: a condition that lasts only as long as another one (a stench's Slowed 1 "as long as it's sickened") ends with it (active GM). */
+export function tiedHooks() {
+  Hooks.on("deleteItem", item => {
+    const actor = item?.actor ?? item?.parent;
+    if (item?.type !== "condition" || !actor?.items || !isActiveGM()) return;
+    if (!(actor.itemTypes?.effect ?? []).some(e => e.flags?.[ID]?.tied === item.slug)) return;
+    later(async () => {
+      if (actor.hasCondition?.(item.slug)) return;
+      const ids = (actor.itemTypes?.effect ?? []).filter(e => e.flags?.[ID]?.tied === item.slug).map(e => e.id);
+      if (ids.length) await actor.deleteEmbeddedDocuments("Item", ids);
+    }).catch(e => console.warn(`${ID} | tied`, e));
+  });
+}
+
 async function keepRows(message, slot, entry) {
   try {
     if (!game.messages.has(message.id)) throw new Error("the card is gone");
@@ -485,6 +588,7 @@ async function putOn(actor, token, c, { caster, casterToken, spell, save, name, 
     const eff = await putTimed(token ?? actor, {
       slug: c.slug,
       value: c.value ?? 1,
+      ...(c.while ? { label: `Effect: ${c.slug.charAt(0).toUpperCase()}${c.slug.slice(1).replace(/-/g, " ")} (while ${c.while.replace(/-/g, " ")})` } : {}),
       duration: { value: c.duration.value, unit: c.duration.unit, expiry: c.duration.expiry },
       origin,
       dc: save.dc,
@@ -504,6 +608,10 @@ async function putOn(actor, token, c, { caster, casterToken, spell, save, name, 
       rules: { how: c.how ?? null, dcDrop: c.dcDrop ?? 0, escape: escape?.dc ? escape : null },
     });
     if (!eff) return { ...row, state: "gm", text: `${c.slug}: could not be made`, hidden: true };
+    if (c.while) {
+      await eff.update({ [`flags.${ID}.tied`]: c.while });
+      row.while = c.while;
+    }
     const given = actor.items.find(i => i.type === "condition" && i.slug === c.slug && i.flags?.pf2e?.grantedBy?.id === eff.id);
     if (c.value && given?.value) row.value = Number(given.value); /* 0.14.3: as it arrived */
     return { ...row, effect: eff.id };
@@ -690,9 +798,9 @@ function useCard(message, origin) {
   }
   return null;
 }
-async function degreeDamage(actor, token, base, html, save, { caster, casterToken, name, hidden, message }) {
+async function degreeDamage(actor, token, base, html, save, { caster, casterToken, name, hidden, message, plan: extra = null }) {
   /* 0.14.4: "As failure, but ..." deals the failure's damage as well (damagePlan) */
-  const plan = damagePlan(html, save.degree),
+  const plan = extra ?? damagePlan(html, save.degree),
     words = degreeTexts(html)[save.degree] ?? "";
   if (!plan) return null;
   if (plan.gm) return { state: "gm", name, text: `its damage (${words})`, hidden: true };

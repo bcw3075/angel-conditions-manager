@@ -39,7 +39,7 @@ import {
 import { maneuverKind } from "./maneuverlogic.mjs";
 import { maneuverHooks, maneuverCardKind, handleManeuver, renderManeuver, grip, turnEdge, holdersOf } from "./maneuvers.mjs";
 import { dcHooks, renderDcs, dcsOf, setDC, rollReduce, handleReduce, recordOf } from "./dcs.mjs";
-import { renderSpellSaves, renderAreaSave } from "./spellsaves.mjs";
+import { renderSpellSaves, renderAreaSave, saveReads, saveSettled, tiedHooks } from "./spellsaves.mjs";
 import { spellDamageHooks, stampDamageTargets, renderSpellDamage, handleSpellDamage, spellDamageKind } from "./spelldamage.mjs";
 import { mirrorCard, mirrorHooks, renderMirror, resolveMirror, mirrorOf, mirrorWrap } from "./mirror.mjs";
 import { oneStrikeKind, handleOneStrike, renderOneStrike, undoOneStrike } from "./onestrike.mjs";
@@ -337,6 +337,7 @@ Hooks.once("init", () => {
   loweringHooks();
   abilityHooks(); /* 0.14.2 */
   dcHooks();
+  tiedHooks(); /* 0.14.7 */
   maneuverHooks();
   triggerHooks();
   bardGapHooks();
@@ -606,16 +607,22 @@ Hooks.once("ready", () => {
       const c = (actor?.itemTypes?.condition ?? []).find(x => x.slug === slug);
       return c ? rollReduce(actor, c, recordOf(c)?.how, null, { skipDialog }) : null;
     },
-    /** The jobs a card stamped `handled` may hand over now (0.11.0, cm-7), by this world's settings: "retch" (dcs), "escape" (maneuvers), "poison" (afflictions), "spellSaves" (a save spell's result, 0.13.7), "mirrorImage" (asked through api.mirrorImage, 0.13.7). */
+    /** The jobs a card stamped `handled` may hand over now (0.11.0, cm-7), by this world's settings: "retch" (dcs), "escape" (maneuvers), "poison" (afflictions), "spellSaves" (a save spell's result, 0.13.7), "powerSaves" (the same for a power that is no spell, 0.14.7; api.saveReads and api.saveSettled come with it), "mirrorImage" (asked through api.mirrorImage, 0.13.7). */
     handOvers: () =>
       [
         game.settings.get(ID, "dcs") && "retch",
         game.settings.get(ID, "maneuvers") && "escape",
         game.settings.get(ID, "afflictions") && "poison",
         game.settings.get(ID, "spellSaves") && "spellSaves",
+        game.settings.get(ID, "otherSaves") && "powerSaves" /* 0.14.7 */,
         game.settings.get(ID, "mirrorImage") && "mirrorImage",
         game.settings.get(ID, "abilityConditions") && "abilityConditions" /* 0.14.2 */,
       ].filter(Boolean),
+    /** What this module would do with each result of a save against an item, said beforehand (0.14.7): null when it reads no save there, else
+        { v: 1, degrees: { 0..3: null | { conds, damage: "none" | "own" | "gm", base: null | 0 | 0.5 | 1 | 2, left } }, immunity }. */
+    saveReads: item => saveReads(item),
+    /** What became of one creature's save on a card (0.14.7): { degree, on, left, undone }, or null when nothing answered in `wait` ms. */
+    saveSettled: (messageId, tokenId, opts) => saveSettled(messageId, tokenId, opts ?? {}),
     /** Mirror Image (0.13.7) for a card another module made: before applying an attack's damage, ask whether an image took it.
         mirrorImage({ target: token, degree: 0-3, attacker: actor, item: uuid, card: the attack's message }) answers null (no images)
         or { you: the blow reaches the creature, degree: its degree against it, why, images, left, words }; it changes the images and
@@ -844,6 +851,8 @@ Hooks.once("ready", () => {
     "dyingOf",
     "usesDying",
     "handOvers",
+    "saveReads",
+    "saveSettled",
     "mirrorImage",
     "mirrorOf",
     "holdersOf",

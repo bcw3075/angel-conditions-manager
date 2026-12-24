@@ -22,6 +22,9 @@ export function immunityDuration(words) {
   return m[2].toLowerCase() === "week" ? { value: value * 7, unit: "days" } : { value, unit: `${m[2].toLowerCase()}s` };
 }
 
+const ONLY_CRIT =
+  /^(?:(?:an?|any|each|those|creatures|targets|the)\b[^,;]{0,30}?\b(?:that|who) critically succeeds?(?: (?:at|on) (?:its|their|the|this) (?:save|saving throw)s?)?|on a critical success,? (?:the|an?) \w+) (?:is|are|becomes?) (?:then )?temporarily immune\b[^,;]*$/i;
+
 /** Which degrees a body sentence's immunity follows: "regardless", "once it attempts", or none named: every degree; "that succeeds"
     (or "successfully saves"): success and critical success; "that fails": failure and critical failure. null: one this can't tell
     ("that critically fails ... immune to being blinded by": a part of the result, the GM's). */
@@ -29,7 +32,8 @@ function degreesOf(s) {
   if (/\bregardless\b|\bonce (?:a creature|it|the \w+) attempts\b|\bwhatever the\b/i.test(s)) return { degrees: ALL };
   /* review F8: a part of one degree's result ("that critically fails is also blinded ... and then immune"): that degree, the GM's */
   if (/\bcritical(?:ly)? fail/i.test(s)) return { degrees: [0], gm: true };
-  if (/\bcritical(?:ly)? succe/i.test(s)) return { degrees: [3], gm: true };
+  /* 0.14.7: unless that is all it says ("those who critically succeed are temporarily immune for 1 minute": Terrifying Croak) */
+  if (/\bcritical(?:ly)? succe/i.test(s)) return { degrees: [3], gm: !ONLY_CRIT.test(s) };
   /* review F3: plurals and other forms ("Creatures that succeed at their saves", "on a failed save") */
   const won = /\bsucce(?:ed|eds|eded|ss|ssful|ssfully)\b|\bsaves? successfully\b/i.test(s),
     lost = /\bfail(?:s|ed|ure)?\b/i.test(s);
@@ -62,7 +66,13 @@ export function readImmunity(html) {
       .replace(/<p>\s*<strong>\s*(Critical Success|Success|Failure|Critical Failure|Heightened[^<]*)\s*<\/strong>[\s\S]*?<\/p>/gi, " ")
       .replace(/<p>\s*<strong>\s*(?:Activate|Trigger|Requirements?|Frequency)\b[\s\S]*?<\/p>/gi, " ")
   );
-  for (const x of body.split(/(?<=[.!])\s+/)) if (/temporarily immune/i.test(x)) add(x, degreesOf(x));
+  for (const x of body.split(/(?<=[.!])\s+/)) {
+    if (!/temporarily immune/i.test(x)) continue;
+    /* 0.14.7: said after a semicolon with a "who" of its own, that part is read alone */
+    const part = x.split(/;\s+/).find(y => /temporarily immune/i.test(y));
+    const own = part !== x && /^(?:those|creatures|targets|an?|any|each|on)\b.*\b(?:succe|fail)/i.test(part) ? part : x;
+    add(own, degreesOf(own.trim()));
+  }
   return out;
 }
 
