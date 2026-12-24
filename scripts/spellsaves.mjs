@@ -38,7 +38,7 @@ import { isSaveText } from "./spellsavelogic.mjs";
 import { basicMultiplier, readAbilities } from "./triggerlogic.mjs";
 import { auraText, basicDamage } from "./auralogic.mjs";
 import { fadeRecord } from "./abilitycondlogic.mjs";
-import { RETCH } from "./dclogic.mjs";
+import { RETCH, plainText } from "./dclogic.mjs";
 import { immuneNow, immunityOf, putImmunity, tempImmunityOn } from "./immunity.mjs";
 import { postCard, dcsOn } from "./dcs.mjs";
 import { CARD_LINE } from "./ui.mjs";
@@ -400,6 +400,9 @@ export async function onSpellSave(saver, save, message, slot) {
       rows.push({ state: "gm", name, text: "its damage: an error, see the console", hidden: true });
     }
   }
+  /* 0.14.8: a failed save whose results can't be read at all is said, never passed over */
+  if (asked && !r && !still && !hurt && save.degree <= 1 && !rows.some(x => ["gm", "rest"].includes(x.state)))
+    rows.push({ state: "gm", name, text: `what a ${save.degree ? "" : "critical "}failure does: ${plainText(own)}`, hidden: true });
   /* 0.14.0 (C4): the immunity this save gives ("temporarily immune to this monster's Frightful Presence for 1 minute"), at any degree
      its text names, even when nothing else went on */
   if (!still && tempImmunityOn()) {
@@ -415,10 +418,18 @@ export async function onSpellSave(saver, save, message, slot) {
     for (const r of rows) {
       if (r.state === "on" && r.effect && r.duration?.unit === "unlimited") {
         r.inside = true;
-        await actor.items.get(r.effect)?.update({ [`flags.${ID}.inAura`]: { combat: asked.aura.combat, key: asked.aura.key } }); /* aurasaves.mjs ends it */
+        const same = (actor.itemTypes?.effect ?? []).filter(e => e.id !== r.effect && e.flags?.[ID]?.inAura?.key === asked.aura.key && e.flags[ID].inAura.cond === r.cond).map(e => e.id);
+        if (same.length) await actor.deleteEmbeddedDocuments("Item", same); /* failed again: one copy an aura */
+        await actor.items.get(r.effect)?.update({ [`flags.${ID}.inAura`]: { combat: asked.aura.combat, key: asked.aura.key, cond: r.cond } }); /* aurasaves.mjs ends it */
       }
       if (r.text) r.text = r.text.replace(/ for an unlimited duration/g, " while it stays in the aura"); /* auraText's words */
     }
+  /* rolled once it was out again (it ran through; a late press, a reroll): nothing lasts */
+  if (rows.some(r => r.inside)) {
+    const { sweepInside } = await import("./aurasaves.mjs");
+    await sweepInside(game.combats?.get?.(asked.aura.combat) ?? { id: asked.aura.combat });
+    for (const [i, r] of rows.entries()) if (r.inside && !actor.items.has(r.effect)) rows[i] = { state: "gm", name, text: `${r.cond.replace(/-/g, " ")} only lasts in the aura, and it is out of it: not put on`, hidden: true };
+  }
   /* the card first (review: its line and Undo), as a whole slot (a reroll's rows replace the first ones, not merged) */
   const entry = {
     rows,

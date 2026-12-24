@@ -12,9 +12,10 @@ In a started fight, a creature's aura asks its save by itself (Stench, Frightful
 - **Entering** is either of the two moving, and passing through counts; a teleport over it doesn't. A creature the fight began inside counts as entering at its first turn, for an aura that asks only then.
 - **Who**: the creature's enemies. A text that names a kind it leaves out ("each non-goblin creature", "isn't an animal, gremlin, or kholo") asks everybody else, its own side too; "living creature" leaves out undead and constructs. (The enemies-only default is the coordinator's pick, 2026-12-24, not Rhea's answer.) A text that lets the creature choose, or names a kind its own creature isn't of, stays with its enemies. A hazard has no side, so its aura asks everyone; a hazard is never asked.
 - **Already sickened** by a stench, a creature is asked again each turn it starts there: the text gives no exception (Angel's pick, 2026-12-24).
+- **A failed save it can't read** is a GM-only line with the text, never silence.
 - **What it can't ask** is one GM-only line a fight: "each round", a teleport or a spell cast inside, a passive aura PF2e draws nothing for. A reaction or action with the aura trait and no aura on the map (Petrifying Glance) is nobody's: its use is a choice.
 - **An aura switched off on its sheet** asks nothing: PF2e's own aura on the creature is what counts, its size too.
-- **As long as it stays in the aura** (Aura of Sobs, Heat of the Forge): the condition has no other end, and comes off once it is out, or the aura is gone (its creature dead, hidden or removed, the aura switched off, the fight deleted). Kept on the effect itself (`inAura`), so clearing the chat loses nothing.
+- **As long as it stays in the aura** (Aura of Sobs, Heat of the Forge): the condition has no other end, and comes off once it is out, or the aura is gone (its creature dead, hidden or removed, the fight deleted; an aura switched off on the sheet, at the next move or turn). A save rolled once it is out puts nothing on. Kept on the effect itself (`inAura`), so clearing the chat loses nothing.
 - **A basic save's damage** is rolled here, since no card carries it: anew for each ask, once for everyone a death power catches.
 - **A stench got over**: "or recovers from being sickened" gives the same immunity as a success, when the sickened that aura gave ends. The GM's Undo and a reroll take the condition away without it.
 - **At death** nothing runs until the GM presses: about half have no save (Verdant Burst heals plants), and some catch only part of an area. Regeneration that still works, Ferocity or a reaction that keeps it up (1.5 seconds) say nothing.
@@ -46,6 +47,13 @@ In a started fight, a creature's aura asks its save by itself (Stench, Frightful
 - (au-20) {unit} A hazard, "of its choice", a save the creature hasn't got.
 - (au-21) {unit} The aura switched off, its creature hidden, the fight deleted.
 - (au-22) {unit} The round a turn's end belongs to.
+- (au-23) {unit} A save rolled once it is out; an undone move, a hidden creature.
+- (au-24) {unit} Failing again keeps one copy.
+- (au-25) {unit} An ask that breaks.
+- (au-26) {unit} A stench got over, undone.
+- (au-27) {unit} A kind by name.
+- (au-28) {unit} Immune to every such aura; a critical result the text leaves out; a result it can't read.
+- (au-29) {unit} Up again, down again: said again.
 - (au-17) {live} {player} A xulgath warrior walks up to Test Hero: the Save button (Test Player's click), sickened on a failure; Test Hero's turn starts inside: asked again; a success: the immunity, and no more asks.
 - (au-18) {live} A wall between them: nothing asked. The aura switched off on the sheet: nothing asked.
 - (au-19) {live} A living wildfire dies among creatures: the card names who PF2e's own template would catch, the button asks each once, the damage is one roll.

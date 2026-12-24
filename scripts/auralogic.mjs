@@ -79,7 +79,7 @@ export function askedSave(html) {
 export const auraAside = html =>
   sentences(plainText(html)).filter(s => /\bpenalty to (?:its|their|this|the) saves?\b|\bone degree of success (?:worse|better)\b|\bare immune\b/i.test(s));
 
-const STAYS = /,?\s*(?:for )?(?:as long as|while) (?:it|they|the creature) (?:remains?|stays?|is|are) (?:with)?in the (?:aura(?:'s emanation)?|area|emanation)/gi;
+const STAYS = /,?\s*(?:for )?(?:as long as|while) (?:it's|they're|(?:it|they|the creature) (?:remains?|stays?|is|are)) (?:with)?in the (?:aura(?:'s emanation)?|area|emanation)/gi;
 /** The text as the result reader takes it: { html, inside }. inside: a condition of it lasts only while the creature is in the aura ("for as
     long as they remain within the aura"): the words are taken out, and aurasaves.mjs ends it on the way out. "... and is then temporarily
     immune for 1 minute" becomes a sentence of its own. */

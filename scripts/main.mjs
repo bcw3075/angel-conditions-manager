@@ -651,7 +651,7 @@ Hooks.once("ready", () => {
     strikeHit: opts => strikeHit(opts ?? {}),
     /** The saves auras have asked in a fight that nobody has rolled yet (0.14.8): [{ card, name, source }]. */
     asksOpen: combat => asksOpen(combat ?? game.combat),
-    /** On the active GM's page: once every automatic job started so far is done, so asksOpen lists what a move just asked (0.14.8). */
+    /** Once every automatic job started so far on the active GM's page is done, so asksOpen lists what a move just asked (0.14.8). */
     asksSettled: () => asksSettled(),
     /** What a creature's own texts say it does as it dies (0.14.8): [{ item, power: { ask, feet, hand } }]. */
     deathPowersOf: actor => deathPowersOf(actor),

@@ -61,7 +61,14 @@ export function degreeTexts(html) {
     if (d == null) continue;
     out[d] = plainText(m[2]);
   }
-  if (Object.keys(out).length) return bracketed(out); /* review 3: the body's sentences only when there are no result paragraphs */
+  /* review 3: the body's sentences only when there are no result paragraphs */
+  if (Object.keys(out).length) {
+    const all = bracketed(out);
+    /* 0.14.8, by the rule: a critical result the text doesn't list is the plain one's (Death Umbra, Flashing Runes); never half damage */
+    if (all[1] != null && all[0] == null) all.fail = true;
+    if (all[2] != null && all[3] == null && !/\bhalf\b/i.test(all[2])) all[3] = all[2];
+    return all;
+  }
   /* 0.14.4: two such sentences one after the other are both read (the first one's full stop is the second one's start) */
   const body = plainText(s.replace(/<p>\s*<strong>\s*Heightened[^<]*<\/strong>[\s\S]*?<\/p>/gi, " "));
   for (const m of body.matchAll(

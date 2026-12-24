@@ -108,7 +108,16 @@ export function within(bearer, token, feet, { traits = [], at = placeOf(token), 
 }
 const reaches = (bearer, aura, token, places) => within(bearer, token, aura.feet, { traits: aura.traits, ...places });
 
-const kindOf = actor => [actor.name, docSync(actor._stats?.compendiumSource)?.name].filter(Boolean).join(" ");
+const namesOf = actor => [actor.name, docSync(actor._stats?.compendiumSource)?.name].filter(Boolean).join(" ");
+/** A creature's names as its kind: an NPC's only, and never a word that is a trait of PF2e's (a goblin dog is no goblin; its traits say). */
+const kindOf = actor =>
+  actor.isOfType?.("npc")
+    ? namesOf(actor)
+        .toLowerCase()
+        .split(/[^a-z]+/)
+        .filter(w => w && !(w in (CONFIG.PF2E?.creatureTraits ?? {})))
+        .join(" ")
+    : "";
 const madeOf = (actor, other) => ({ traits: actor.traits ?? [], names: kindOf(actor), living: livingBeing(actor), ally: actor === other || !!actor.isAllyOf?.(other) });
 /** Can this creature be asked that save at all: not hidden or dead, and no hazard. */
 const canSave = (token, stat) => !!token.actor?.isOfType?.("creature") && !!token.actor.saves?.[stat] && !token.hidden && !pastSaving(token.actor);
@@ -128,17 +137,29 @@ async function ask(combat, bearer, aura, token, moment, when) {
     rec = recordOf(combat, key);
   if (rec && rec.r === when.round && (read.moments.once || rec.t === when.turn)) return null;
   const spared = !!(immuneTo(token.actor, item) || immuneNow(token.actor, item));
-  if (spared && rec) return null;
   await combat.update({ [`flags.${ID}.auraAsks.${key}`]: { r: when.round, t: when.turn } }); /* an immune one has entered too: not again at a later turn */
   if (spared) return null;
   const by = nameHidden(bearer) ? null : nameOf(bearer),
     aside = [...read.aside, ...(read.who.choice ? ["Its creature chooses whom it takes in: only its enemies are asked."] : [])];
-  return askSave(token.actor, item, {
+  return tryAsk(token, item, {
     token,
     ask: read.ask,
     words: auraWords({ name: nameOf(token), by, source: item.name, stat: read.ask.stat, basic: read.ask.basic, moment }),
     extra: { aura: { combat: combat.id, key, inside: read.inside }, ...(aside.length ? { aside: aside.join(" ") } : {}) },
   });
+}
+
+/** One ask that breaks never costs the others theirs: the GM is told. */
+async function tryAsk(token, item, data) {
+  try {
+    return await askSave(token.actor, item, data);
+  } catch (e) {
+    console.error(`${ID} | ${item.name}`, e);
+    await ChatMessage.implementation
+      .create({ content: `<p>${esc(nameOf(token))}'s save against ${esc(item.name)} couldn't be asked: it is yours to run.</p>`, whisper: gmIds(), flags: { [ID]: { handled: true, auraNote: true } } })
+      .catch(() => {});
+    return null;
+  }
 }
 
 /** One line to the GMs, once a fight, about an aura whose saves can't be asked. */
@@ -195,31 +216,38 @@ export async function onMove(mover, points, when) {
   };
   for (const other of others) for (const aura of aurasOf(other)) await pair(other, aura, mover, "at");
   for (const aura of aurasOf(mover)) for (const other of others) await pair(mover, aura, other, "from");
-  await sweepInside(combat, { id: mover.id, at: steps.at(-1) });
+  await sweepInside(combat);
 }
 
 /** What lasts "as long as it remains in the aura" (effects marked `inAura` by the save reader) ends once the creature is out of it, or the
-    aura is gone: its creature dead, hidden, removed, the aura switched off, or the fight over. moved: a token's place just reached. */
-async function sweepInside(combat, moved = null) {
+    aura is gone: its creature dead, hidden, removed, the aura switched off, or the fight over. */
+export async function sweepInside(combat) {
   const kept = actorsAround()
     .map(({ actor }) => ({ actor, effects: (actor?.itemTypes?.effect ?? []).filter(e => e.flags?.[ID]?.inAura?.combat === combat.id) }))
     .filter(x => x.effects.length);
   if (!kept.length) return;
   const all = combat.started ? tokensIn(combat) : [],
-    place = t => (moved?.id === t.id ? moved.at : placeOf(t));
-  const still = new Set();
+    still = new Set();
   for (const bearer of all)
     for (const aura of aurasOf(bearer))
       if (aura.feet != null && aura.read.inside)
-        for (const token of all) if (!sameTroop(token, bearer) && reaches(bearer, aura, token, { at: place(token), from: place(bearer) })) still.add(keyOf(bearer, aura.item, token));
+        for (const token of all) if (!sameTroop(token, bearer) && reaches(bearer, aura, token)) still.add(keyOf(bearer, aura.item, token));
   for (const { actor, effects } of kept) {
     const ids = effects.filter(e => !still.has(e.flags[ID].inAura.key)).map(e => e.id);
     if (ids.length) await actor.deleteEmbeddedDocuments("Item", ids).catch(e => console.warn(`${ID} | out of an aura`, e));
   }
 }
 
-/** api.asksSettled: once every automatic job started so far on this page is done (its aura asks are then on their cards). */
-export const asksSettled = () => later(() => true, "the auras' asks");
+/** api.asksSettled: once every automatic job started so far on the active GM's page is done (its aura asks are then on their cards). */
+export const asksSettled = async () => {
+  if (isActiveGM()) return later(() => true, "the auras' asks");
+  const card = game.messages.contents.at(-1);
+  const asked = card ? await askActiveGM(card, "asksSettled") : null;
+  /* that page deletes the request in its queue: gone means everything before it is done */
+  for (let i = 0; asked?.id && game.messages.has(asked.id) && i < 40; i++) await new Promise(r => setTimeout(r, 100));
+  return true;
+};
+onAsk("asksSettled", async () => true);
 
 /** api.asksOpen: the aura saves of a fight nobody has rolled yet, oldest first: [{ card, name, source }]. */
 export const asksOpen = (combat = game.combat) =>
@@ -231,7 +259,9 @@ export const asksOpen = (combat = game.combat) =>
           if (c?.aura?.combat !== combat.id || c.used) return false;
           const actor = docSync(c.actor),
             item = docSync(c.ability);
-          return stillHere(actor) && !(item && immuneNow(actor, item)); /* immune since: its roll would change nothing */
+          /* a creature no player owns rolled at once: a card still open then is one its roll never answered */
+          if (!item || !stillHere(actor) || (!actor.hasPlayerOwner && Date.now() - m.timestamp > 5000)) return false;
+          return !immuneNow(actor, item); /* immune since: its roll would change nothing */
         })
         .map(m => ({ card: m.id, name: m.flags[ID].riderCard.name, source: m.flags[ID].riderCard.source }));
 
@@ -245,7 +275,8 @@ async function recovered(actor, uuid) {
     html = htmlOf(item);
   if (!item || !/\brecovers? from being sickened\b/i.test(plainText(html)) || immuneNow(actor, item)) return;
   const imm = immunityFor(readImmunity(html), 2);
-  if (imm && !imm.gm) await putImmunity(actor, item, imm, { name: actor.name, hidden: true });
+  const row = imm && !imm.gm ? await putImmunity(actor, item, imm, { name: actor.name, hidden: true }) : null;
+  if (row?.effect) await actor.items.get(row.effect)?.update({ [`flags.${ID}.gotOver`]: uuid });
 }
 
 /* ---------- at death ---------- */
@@ -253,7 +284,7 @@ async function recovered(actor, uuid) {
 /** What a creature's own texts say it does as it dies: [{ item, power }]. */
 export const deathPowersOf = actor =>
   (actor?.itemTypes?.action ?? [])
-    .map(item => ({ item, power: deathPower(htmlOf(item), { name: [kindOf(actor), tokenOf(actor)?.name, ...(actor.traits ?? [])].filter(Boolean).join(" "), type: item.system?.actionType?.value ?? "passive" }) }))
+    .map(item => ({ item, power: deathPower(htmlOf(item), { name: [namesOf(actor), tokenOf(actor)?.name, ...(actor.traits ?? [])].filter(Boolean).join(" "), type: item.system?.actionType?.value ?? "passive" }) }))
     .filter(x => x.power);
 
 /** A creature of the fight has died: each of its death powers is said to the GMs, once, with who stands in its area. */
@@ -304,7 +335,7 @@ onAsk("deathSaves", async card => {
       actor = token?.actor;
     if (!actor || units.has(unit) || immuneTo(actor, item) || immuneNow(actor, item)) continue;
     units.add(unit);
-    await askSave(actor, item, {
+    await tryAsk(token, item, {
       token,
       ask: c.ask,
       words: auraWords({ name: nameOf(token), by: null, source: item.name, stat: c.ask.stat, basic: c.ask.basic, moment: "death" }),
@@ -357,8 +388,18 @@ export function auraHooks() {
     const when = { round: endedRound(combat, combatant.id), turn: combatant.id }; /* the fight has gone on by now */
     later(() => onTurn(combatant, "end", when), "auras at a turn's end");
   });
+  Hooks.on("updateToken", (token, ch) => {
+    if (!isActiveGM() || ch?.hidden === undefined) return;
+    const combat = fightOf(token);
+    if (combat) later(() => sweepInside(combat), "an aura hidden");
+  });
   Hooks.on("moveToken", (token, movement) => {
-    if (!isActiveGM() || !auraSavesOn() || movement?.method === "undo" || !movement?.origin || !movement.destination) return;
+    if (isActiveGM() && movement?.method === "undo") {
+      const combat = fightOf(token);
+      if (combat) later(() => sweepInside(combat), "a move undone");
+      return;
+    }
+    if (!isActiveGM() || !auraSavesOn() || !movement?.origin || !movement.destination) return;
     const combat = fightOf(token);
     if (!combat) return;
     const actions = CONFIG.Token?.movement?.actions ?? {},
@@ -369,7 +410,11 @@ export function auraHooks() {
   });
   Hooks.on("updateActor", (actor, ch, options) => {
     if (!isActiveGM() || options?.fromTroop || ch?.system?.attributes?.hp?.value === undefined) return;
-    if ((actor.isOfType?.("npc") || actor.isOfType?.("hazard")) && actor.system.attributes.hp.value <= 0) died(actor);
+    if (!actor.isOfType?.("npc") && !actor.isOfType?.("hazard")) return;
+    if (actor.system.attributes.hp.value <= 0) return void died(actor);
+    /* up again (an Undo, healing, a phoenix): its next death is said again */
+    for (const combat of game.combats ?? [])
+      for (const c of combat.combatants) if (c.actor === actor && c.flags?.[ID]?.deathSaid) later(() => c.update({ [`flags.${ID}.deathSaid`]: false }), "back from the dead");
   });
   Hooks.on("updateCombatant", (c, ch) => {
     if (isActiveGM() && ch?.defeated && c.actor) died(c.actor);
@@ -385,5 +430,16 @@ export function auraHooks() {
     const actor = item?.actor ?? item?.parent,
       from = item?.type === "condition" && item.slug === "sickened" ? item.flags?.[ID]?.dc?.origin : null;
     if (from && actor?.items && isActiveGM() && !options?.[ID]?.raw && !options?.[ID]?.taken) later(() => recovered(actor, from), "a stench got over");
+  });
+  /* a Retch undone: the sickened is back, so what getting over it gave goes */
+  Hooks.on("createItem", item => {
+    const actor = item?.actor ?? item?.parent,
+      gave = () => (actor.itemTypes?.effect ?? []).filter(e => e.flags?.[ID]?.gotOver);
+    if (item?.type !== "condition" || item.slug !== "sickened" || !actor?.items || !isActiveGM() || !gave().length) return;
+    later(async () => {
+      const from = actor.items.get(item.id)?.flags?.[ID]?.dc?.origin,
+        ids = gave().filter(e => e.flags[ID].gotOver === from).map(e => e.id);
+      if (ids.length) await actor.deleteEmbeddedDocuments("Item", ids);
+    }, "a stench back again");
   });
 }

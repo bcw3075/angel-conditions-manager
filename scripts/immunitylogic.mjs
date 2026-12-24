@@ -53,7 +53,7 @@ export function readImmunity(html) {
     const t = words.trim();
     const duration = immunityDuration(t);
     const gm = unsure || !duration || /\b(if|unless|until|while|as long as)\b/i.test(t.replace(/\bonce\b[^,]*,/i, ""));
-    out.push({ degrees, duration, all: /\bimmune to (?:all|any|every)\b/i.test(t), words: t, gm });
+    out.push({ degrees, duration, all: /\bimmune to (?:(?:all|any|every)\b|[^.,;]*\bauras\b)/i.test(t) /* 0.14.8: 'to pugwampi unluck auras' */, words: t, gm });
   };
   /* in a degree's paragraph: that degree only */
   const paras = [...s.matchAll(/<p>\s*<strong>\s*(Critical Success|Success|Failure|Critical Failure)\s*<\/strong>([\s\S]*?)<\/p>/gi)];

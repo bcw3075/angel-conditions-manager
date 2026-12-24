@@ -1,4 +1,4 @@
-/* A creature's aura with a save and what it does as it dies (0.14.8: au-1 to au-16, au-20 to au-22), on PF2e 8.7.2's own texts (fixtures/auras.json), in
+/* A creature's aura with a save and what it does as it dies (0.14.8: au-1 to au-16, au-20 to au-29), on PF2e 8.7.2's own texts (fixtures/auras.json), in
    the stand-in world with a square grid. `node tools/test/auras.mjs <repo>` runs them against another copy of the module. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -407,6 +407,124 @@ export async function auraTests(root = new URL("../../", import.meta.url).href) 
     c.previous = { combatantId: c.combatant.id, round: c.round };
     await next(c);
     assert.equal(Object.values(c.flags[ID].auraAsks)[0].r, 1);
+  });
+  await check("au-23 a save rolled once it is out of the aura puts nothing on that lasts in it, and says so; an undone move and hiding end it at once", async () => {
+    const s = stage(),
+      x = being(s, 0, 0, { powers: ["Aura of Sobs"], hp: 5 }),
+      h = being(s, 1, 0, { side: "party", type: "character", saves: [1] }),
+      c = w.fight(h, x);
+    await starts(c);
+    const [card] = asks(h);
+    assert.equal(h.rolled.length, 0, "a player's save waits");
+    Object.assign(h.token, { x: 3000 });
+    await RD.rollRider(h, card);
+    await idle();
+    assert.equal(conds(h), "");
+    const rows = game.messages.contents.flatMap(m => Object.values(m.flags?.[ID]?.spellSaves ?? {})).flatMap(e => e.rows);
+    assert.ok(rows.some(r => r.state === "gm" && /only lasts in the aura/.test(r.text)), JSON.stringify(rows));
+    for (const how of ["undo", "hide"]) {
+      const s2 = stage(),
+        y = being(s2, 0, 0, { powers: ["Aura of Sobs"], hp: 5 }),
+        g = being(s2, 1, 0, { side: "party", saves: [1] }),
+        c2 = w.fight(g, y);
+      await starts(c2);
+      assert.equal(conds(g), "stupefied 1");
+      if (how === "undo") {
+        g.token.x = 3000;
+        w.call("moveToken", g.token, { method: "undo" });
+      } else {
+        y.token.hidden = true;
+        w.call("updateToken", y.token, { hidden: true });
+      }
+      await idle();
+      assert.equal(conds(g), "", how);
+    }
+  });
+  await check("au-24 failing again in the aura keeps one copy, and it still ends on the way out", async () => {
+    const s = stage(),
+      x = being(s, 0, 0, { powers: ["Aura of Sobs"], hp: 5 }),
+      h = being(s, 1, 0, { side: "party", saves: [1, 1, 1] }),
+      c = w.fight(h, x);
+    await starts(c);
+    await next(c);
+    await next(c);
+    assert.equal(h.rolled.length, 2);
+    assert.equal(h.itemTypes.effect.filter(e => e.flags?.[ID]?.inAura).length, 1);
+    await move(h, [30, 0]);
+    assert.equal(conds(h), "");
+  });
+  await check("au-25 one ask that breaks costs nobody else theirs, and the GM is told", async () => {
+    const s = stage(),
+      x = being(s, 0, 0, { powers: ["Stench"] }),
+      bad = being(s, 1, 0, { side: "party", name: "Broken" }),
+      good = being(s, 2, 0, { side: "party", saves: [1] }),
+      c = w.fight(x, bad, good);
+    bad.rollSave = async () => {
+      throw new Error("no");
+    };
+    const said = console.error;
+    console.error = () => {};
+    await starts(c);
+    x.token.x = 5000;
+    await move(x, [0, 0]);
+    console.error = said;
+    assert.equal(conds(good), "sickened 1");
+    assert.equal(game.messages.contents.filter(m => /Broken's save against Stench couldn't be asked/.test((m.content ?? "").replace(/&#39;/g, "'"))).length, 1);
+  });
+  await check("au-26 a stench got over, then that undone: the sickened is back and the immunity gone", async () => {
+    const s = stage(),
+      x = being(s, 0, 0, { powers: ["Stench"] }),
+      h = being(s, 1, 0, { side: "party", saves: [1] }),
+      c = w.fight(h, x);
+    await starts(c);
+    const was = h.itemTypes.condition[0],
+      kept = { _id: was.id, type: "condition", name: was.name, system: structuredClone(was.system), flags: structuredClone(was.flags) };
+    await h.decreaseCondition("sickened", { forceRemove: true });
+    await idle();
+    assert.equal(immune(h), 1);
+    await h.createEmbeddedDocuments("Item", [kept], { keepId: true });
+    await idle();
+    assert.deepEqual([conds(h), immune(h)], ["sickened 1", 0]);
+  });
+  await check("au-27 a kind by name: an NPC's own kind only (a grothlut), never a trait of PF2e's nor a player's name", async () => {
+    const was = CONFIG.PF2E;
+    CONFIG.PF2E = { ...was, creatureTraits: { goblin: "Goblin", fey: "Fey" } };
+    const s = stage(),
+      x = being(s, 0, 0, { powers: ["Incessant Yammering"], traits: ["goblin"] }),
+      dog = being(s, 1, 0, { side: "party", name: "Goblin Dog", traits: ["animal"], saves: [3] }),
+      c = w.fight(dog, x);
+    await starts(c);
+    CONFIG.PF2E = was;
+    assert.ok(dog.rolled.length, "asked: no goblin trait");
+  });
+  await check("au-28 immune to a kind's auras is immune to every such creature's; a critical failure the text leaves out is a failure; a result that can't be read is said", async () => {
+    const IM = await from("immunitylogic.mjs"),
+      SL = await from("spellsavelogic.mjs");
+    assert.equal(IM.readImmunity(TEXTS["Unluck Aura"].html).some(i => i.all), true);
+    const t = SL.degreeTexts(TEXTS["Mesmerizing Tale"].html);
+    assert.deepEqual([t.fail, t[3] != null], [true, true]);
+    assert.equal(SL.degreeTexts("<p><strong>Success</strong> The creature is unaffected.</p><p><strong>Failure</strong> Prone.</p>")[3], "The creature is unaffected.");
+    assert.equal(SL.degreeTexts("<p><strong>Success</strong> Half damage.</p>")[3], undefined);
+    const s = stage(),
+      x = being(s, 0, 0, { powers: ["Threatening Aura"] }),
+      h = being(s, 1, 0, { side: "party", saves: [1] }),
+      c = w.fight(h, x);
+    await starts(c);
+    const rows = game.messages.contents.flatMap(m => Object.values(m.flags?.[ID]?.spellSaves ?? {})).flatMap(e => e.rows);
+    assert.ok(rows.some(r => r.state === "gm" && /what a failure does: .*Stunned 1/i.test(r.text)), JSON.stringify(rows));
+  });
+  await check("au-29 a creature that is up again and dies again is said again", async () => {
+    const s = stage(),
+      x = being(s, 0, 0, { powers: ["Final Dance"], hp: 5 }),
+      h = being(s, 1, 0, { side: "party" });
+    w.fight(h, x);
+    const cards = () => game.messages.contents.filter(m => m.flags?.[ID]?.deathCard?.ability === [...x.items.values()].find(i => i.name === "Final Dance").uuid).length;
+    for (const [hp, want] of [[0, 1], [0, 1], [5, 1], [0, 2]]) {
+      await x.update({ "system.attributes.hp.value": hp });
+      await new Promise(r => setTimeout(r, 5));
+      await idle();
+      assert.equal(cards(), want);
+    }
   });
   await check("au-16 the reader: moments, who, distance", async () => {
     const m = k => L.auraMoments(TEXTS[k].html),
