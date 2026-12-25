@@ -78,10 +78,11 @@ export function degreeTexts(html) {
     if (all[2] != null && all[3] == null && !/\bhalf\b/i.test(all[2])) all[3] = all[2];
     return all;
   }
-  /* 0.14.4: two such sentences one after the other are both read (the first one's full stop is the second one's start) */
+  /* 0.14.4: two such sentences one after the other are both read (the first one's full stop is the second one's start). 0.14.9: how a
+     fatigue ends belongs to it (a meladaemon's "This fatigue ends when the creature drinks.") */
   const body = plainText(s.replace(/<p>\s*<strong>\s*Heightened[^<]*<\/strong>[\s\S]*?<\/p>/gi, " "));
   for (const m of body.matchAll(
-    /(?<=^|[.!]\s+)(?:On a (critical failure|failure)|If the (?:target|creature) (critically )?fails(?: (?:the|its) save)?),\s*([^.]*\.)/gi
+    /(?<=^|[.!]\s+)(?:On a (critical failure|failure)|If the (?:target|creature) (critically )?fails(?: (?:the|its) save)?),\s*([^.]*\.(?:\s*This fatigue ends[^.]*\.)?)/gi
   )) {
     const d = m[1] ? DEGREES[m[1].toLowerCase()] : m[2] ? 0 : 1;
     out[d] = `${out[d] ? `${out[d]} ` : ""}${m[3].trim()}`;

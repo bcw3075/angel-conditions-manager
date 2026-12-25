@@ -258,6 +258,38 @@ export async function riderTests(root = new URL("../../", import.meta.url).href)
     const { riderLeft } = await from("spellsaves.mjs");
     assert.match(game.messages.contents.map(m => riderLeft(m)).filter(Boolean).at(-1).left.join(), /can't use any teleportation effects/);
   });
+  await check("rd-16 what a failed save against a hit does is said short and whole: a critical failure that is \"also\" something names the failure too, how a fatigue ends is said; a wave's Push or Pull is its own action, a green man's Absorb Magic the hit's", async () => {
+    const { riderLeft } = await from("spellsaves.mjs"),
+      last = () => game.messages.contents.map(m => riderLeft(m)).filter(Boolean).at(-1).left.join(" | ");
+    await strike(striker("Radiant Blow"), being({ saves: [1] }));
+    await idle();
+    assert.match(last(), /The creature can't use any teleportation effects for 1 minute\./);
+    assert.doesNotMatch(last(), /permanently|When a creature is hit/);
+    await strike(striker("Radiant Blow"), being({ saves: [0] }));
+    await idle();
+    assert.match(last(), /The creature can't use any teleportation effects for 1 minute\. The creature is also permanently Blinded\./);
+    const b = being({ saves: [1] });
+    await strike(striker("Withering Touch"), b);
+    await idle();
+    assert.ok(b.hasCondition("fatigued"));
+    assert.match(last(), /This fatigue ends when the creature drinks/);
+    /* a failure named in the middle of a sentence is never cut out of it: the whole text is said */
+    const mid = striker("Radiant Blow");
+    for (const i of mid.items.values())
+      i.system.description.value =
+        "<p>A creature hit must attempt a @Check[will|dc:20] save, being marked on a failure or doomed on a critical failure. On a critical failure, the creature is also permanently Blinded.</p>";
+    await strike(mid, being({ saves: [1] }));
+    await idle();
+    assert.match(last(), /must attempt a .* save, being marked on a failure or doomed/);
+    const left = async name => {
+      const hit = await strike(striker(name), being({ saves: [1] }), 2, "strikeHit"),
+        r = await RD.strikeHit({ card: hit, degree: 2, dealt: true });
+      await idle();
+      return r?.left?.map(l => l.name) ?? [];
+    };
+    assert.deepEqual(await left("Push or Pull 10 feet"), []);
+    assert.deepEqual(await left("Absorb Magic"), ["Absorb Magic"]);
+  });
 
   await check("rd-13 a time that is rolled (1d4 rounds) is rolled once for the creature, and the condition goes on for it", async () => {
     const L = await from("spellsavelogic.mjs");

@@ -112,5 +112,22 @@
     "type": "passive",
     "traits": [],
     "html": "<p>The purple worm can violently regurgitate a creature or boulder it has swallowed to make a ranged Strike. The Strike deals bludgeoning damage depending on the size of the projectile:</p>\n<ul>\n<li>Tiny @Damage[(2d6+13)[bludgeoning]]{2d6+13}</li>\n<li>Small @Damage[(3d6+13)[bludgeoning]]{3d6+13}</li>\n<li>Medium @Damage[(4d6+13)[bludgeoning]]{4d6+13}</li>\n<li>Large @Damage[(5d6+13)[bludgeoning]]{5d6+13}</li>\n<li>Huge @Damage[(6d6+13)[bludgeoning]]{6d6+13}</li>\n</ul>\n<p>A regurgitated creature takes falling damage from the height of the target or from 20 feet, whichever is greater.</p>\n<p>Boulders occupy space in the worm's stomach as a creature of equivalent size, and purple worms often have several boulders swallowed. A purple worm can use a single action to swallow a new boulder.</p>"
+  },
+  "Withering Touch": {
+    "type": "passive",
+    "traits": [
+      "divine"
+    ],
+    "html": "<p>When the meladaemon hits with a claw Strike or a creature begins its turn @UUID[Compendium.pf2e.conditionitems.Item.Grabbed] by the meladaemon, the creature must attempt a @Check[fortitude|dc:30|options:damaging-effect,inflicts:fatigued] save. On a failure, the creature takes @Damage[1d6[void]] damage and becomes @UUID[Compendium.pf2e.conditionitems.Item.Fatigued]. This fatigue ends when the creature drinks.</p>"
+  },
+  "Absorb Magic": {
+    "type": "action",
+    "traits": [],
+    "html": "<p>The green man's vines leach away magic and transform it into life essence for the green man. On a successful vine Strike, the green man attempts to counteract one spell active on the target (typically one vexing the green man, or determined randomly if they aren't aware of specific effects), with a counteract rank of 10 and a modifier of [[/r 1d20+38 #Counteract]]{+38}.</p>\n<p>If the effect is counteracted, the green man gains [[/r 30 #Temporary Hit Points]]{30 temporary Hit Points} that last for 10 minutes.</p>"
+  },
+  "Push or Pull 10 feet": {
+    "type": "action",
+    "traits": [],
+    "html": "<p>The elemental tsunami can choose whether to push or pull the creature on a successful hit.</p>\n<hr />\n<p><strong>Push</strong> <span class=\"action-glyph\">1</span></p>\n<p>@Localize[PF2E.NPC.Abilities.Glossary.Push]</p>\n<hr />\n<p><strong>Pull</strong> <span class=\"action-glyph\">1</span></p>\n<p>@Localize[PF2E.NPC.Abilities.Glossary.Pull]</p>"
   }
 }

@@ -9,7 +9,7 @@ import { otherSavesOn } from "./spellsaves.mjs";
 import { immuneNow } from "./immunity.mjs";
 import { immuneTo } from "./effect.mjs";
 import { mirrorSettled } from "./mirror.mjs";
-import { OWN_ACTIONS, readRider, riderMisses, riderWords } from "./riderlogic.mjs";
+import { isOwnAction, readRider, riderMisses, riderWords } from "./riderlogic.mjs";
 
 export const slugOf = s =>
   String(s ?? "")
@@ -39,7 +39,7 @@ export function planHit(attacker, weapon, target, { degree = 2, dealt = null } =
     else out.took.push(item.name);
   }
   for (const slug of new Set(weapon?.system?.attackEffects?.value ?? [])) {
-    if (OWN_ACTIONS.includes(slug)) continue;
+    if (isOwnAction(slug)) continue;
     const item = attacker?.items?.find(i => i.slug === slug || slugOf(i.name) === slug);
     if (poisons.some(p => p.item === item)) continue;
     if (!item) {

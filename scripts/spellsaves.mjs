@@ -76,12 +76,18 @@ const showDCs = () => {
 };
 export const localized = html => String(html ?? "").replace(/@Localize\[([^\]]+)\]/g, (m, k) => game.i18n.localize(k));
 
-/* what a text says a failed save does, in its own words */
+/* what a text says a failed save does, in its own words: only a sentence that starts with it and is the only one to name it ("becoming
+   Slowed 1 on a failure or Slowed 2 on a critical failure", or two checks in one text, answers null: the caller says it all) */
+const capital = s => s?.replace(/^./, c => c.toUpperCase());
 const failWords = (html, degree) => {
   const text = plainText(html),
-    at = d => new RegExp(`\\bon a ${d ? "" : "critical "}failure,?\\s+([^.]+\\.)`, "i").exec(text)?.[1]?.replace(/^./, c => c.toUpperCase());
-  return at(degree) ?? at(1) ?? "its text says what a failed save does";
+    named = d => text.match(new RegExp(`\\bon a ${d ? "" : "critical "}failure\\b`, "gi"))?.length ?? 0,
+    at = d => (named(d) === 1 ? capital(new RegExp(`(?:^|[.;:]\\s+)on a ${d ? "" : "critical "}failure,?\\s+([^.]+\\.)`, "i").exec(text)?.[1]) ?? null : null);
+  return degree || !named(0) ? at(1) : at(0);
 };
+/* 0.14.9: a hit's critical failure that is "also" something, over a failure the reader has no result for (a radiant warden's "can't use any
+   teleportation effects for 1 minute"): the failure's words, which it includes; else null */
+const alsoFails = (html, texts, degree) => (degree === 0 && texts[1] == null && /\balso\b/i.test(texts[0] ?? "") ? failWords(html, 1) : null);
 /** A save against a spell was made. saver: its token document (or actor); save: { dc, stat, degree, origin, card, key, reroll };
     message: the card it was read from (the cast card for a Toolbelt row, PF2e's save card otherwise); slot: where its rows go on that
     card (a Toolbelt row's token id, or "save"). */
@@ -131,7 +137,8 @@ export async function onSpellSave(saver, save, message, slot) {
   const handed = !!message.flags?.[ID]?.handled && handedOver(message, isSpell ? "spellSaves" : "powerSaves");
   const rider = (message.flags?.pf2e?.context?.options ?? []).some(o => /^acm:rider:/.test(String(o))); /* this module's own save (riders.mjs), from whichever GM's page */
   if (!handed && !rider && ownedElsewhere(message)) return null;
-  const asked = rider ? askOf(message) : null; /* 0.14.8: an aura's or a death power's ask (aurasaves.mjs) */
+  const asked = rider ? askOf(message) : null /* a hit's, or 0.14.8: an aura's or a death power's ask (aurasaves.mjs) */,
+    ofHit = rider && (!asked || !!asked.hit); /* its ask card deleted meanwhile: taken as a hit's, so a failure is still said */
   const own = localized(spell.description ?? spell.system?.description?.value),
     whole = asked?.aura ? auraText(own).html : own,
     main = isSpell ? spell.system?.defense?.save?.statistic : null,
@@ -216,10 +223,11 @@ export async function onSpellSave(saver, save, message, slot) {
       rows.push({ state: "gm", name, text: `its spell effect: an error, see the console`, hidden: true });
     }
   }
-  /* 0.14.7: a hit's save failed and its text gives nothing this reader knows (a radiant warden's "can't use any teleportation effects"): said, never dropped */
-  if (rider && !asked && !r && !still && !basic && save.degree <= 1) rows.push({ state: "gm", name, text: texts[save.degree] || failWords(html, save.degree), hidden: true });
   if (r) {
-    const text = toldAt(texts, save.degree);
+    const plain = ofHit ? alsoFails(html, texts, save.degree) : null,
+      told = toldAt(texts, save.degree),
+      text = plain ? `${plain} ${capital(told)}` : told;
+    if (plain && !r.gm) rows.push({ state: "gm", name, text: plain, hidden: true });
     if (r.gm) {
       /* 0.14.4 (seen live, Synesthesia): the effect that went on gives every condition the words name: nothing is left to the GM */
       const named = conditionsIn(text);
@@ -412,9 +420,9 @@ export async function onSpellSave(saver, save, message, slot) {
       rows.push({ state: "gm", name, text: "its damage: an error, see the console", hidden: true });
     }
   }
-  /* 0.14.8: a failed save whose results can't be read at all is said, never passed over */
-  if (asked && !r && !still && !hurt && save.degree <= 1 && !rows.some(x => ["gm", "rest"].includes(x.state)))
-    rows.push({ state: "gm", name, text: `what a ${save.degree ? "" : "critical "}failure does: ${plainText(own)}`, hidden: true });
+  /* 0.14.8: a failed save whose results can't be read at all is said, never passed over; a hit's in the failure's own words (0.14.9) */
+  if ((asked || (ofHit && !basic)) && !r && !still && !hurt && save.degree <= 1 && !rows.some(x => ["gm", "rest"].includes(x.state)))
+    rows.push({ state: "gm", name, text: (ofHit && (texts[save.degree] || failWords(html, save.degree))) || `what a ${save.degree ? "" : "critical "}failure does: ${plainText(own)}`, hidden: true });
   /* and beside a basic save's damage, what else its text says of those who fail ("those who fail also fall Prone") */
   const beside = asked && !r && !still && hurt && !extra && save.degree <= 1 ? plainText(html).split(/[.;]\s+/).find(x => /\bfail(?:s|ed|ure)?\b/i.test(x) && (!save.degree || !/\bcritical/i.test(x))) : null;
   if (beside) rows.push({ state: "gm", name, text: beside.trim(), hidden: true });

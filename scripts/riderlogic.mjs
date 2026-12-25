@@ -3,14 +3,15 @@
 import { plainText } from "./dclogic.mjs";
 import { isSaveText, readResults } from "./spellsavelogic.mjs";
 
-/** Attack effects that are actions of their own after a Strike (Grab, Knockdown, Push, Pull): never given by the hit itself. */
-export const OWN_ACTIONS = ["grab", "improved-grab", "knockdown", "improved-knockdown", "push", "improved-push", "pull", "improved-pull"];
+/** Attack effects that are actions of their own after a Strike (Grab, Knockdown, Push, Pull; an elemental wave's "Push or Pull 10 feet"):
+    never given by the hit itself. */
+export const isOwnAction = slug => /^(?:(?:improved-)?(?:grab|knockdown|push|pull)|push-or-pull(?:-.*)?)$/.test(slug);
 
 const CONDITION = /\b(?:is|becomes?)\s+@UUID\[[^\]]*conditionitems/i;
 /* an ordinary hit gives it too, a critical one only more (a xulgath leader's Weakening Strike) */
 const ANY_HIT = /(?<!critically )\b(?:hit by|hits (?:an?|any|the))\b|\b(?:successful|succeeds at an?) (?:[\w'-]+ ){0,3}Strike\b/i;
-/* written as an action, given by the hit all the same (an eremite's Exquisite Pain) */
-const BY_HIT = /^(?![^]*\b(?:Requirements?\b|makes? an? \w+ Strike))[^]*(?:\bcreatures? (?:critically )?hit by\b|\bon a (?:successful|critical) hit\b)/i;
+/* written as an action, given by the hit all the same (an eremite's Exquisite Pain, a green man's Absorb Magic) */
+const BY_HIT = /^(?![^]*\b(?:Requirements?\b|makes? an? \w+ Strike))[^]*(?:\bcreatures? (?:critically )?hit by\b|\bon a (?:successful|critical) (?:hit|\w+ Strike)\b)/i;
 const HEADING = /<strong>\s*(?:Critical )?(?:Success|Failure)\s*<\/strong>/i;
 /* what a hit does beside its save and its results: the attacker's own gain, a result shifted by a degree */
 const ASIDE = /(?<!can't )\b(?:regains?|gains?)\b[^.]*\bHit Points\b|\bone degree of success\b/i;
