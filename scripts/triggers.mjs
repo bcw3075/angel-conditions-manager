@@ -22,6 +22,7 @@ import {
   sameTroop,
 } from "./shared.mjs";
 import { readAbilities, setsOff, dealtFromOptions, basicMultiplier, triggerWords, wordsOf, takenTypes } from "./triggerlogic.mjs";
+import { traitOptions } from "./dclogic.mjs";
 import { feetBetween, spaceOf } from "./logic.mjs";
 import { damageWords } from "./dyinglogic.mjs";
 import { degreeOf } from "./afterlogic.mjs";
@@ -470,7 +471,7 @@ export async function rollTriggerSave(card, i, { auto = false } = {}) {
   return save.roll({
     dc: { value: p.save.dc },
     label: `${c.ability}: basic ${p.save.stat.charAt(0).toUpperCase()}${p.save.stat.slice(1)} save`,
-    extraRollOptions: [`acm:trigger:${card.id}:${i}`, "area-effect", ...(p.options ?? []), ...c.traits.map(t => `item:trait:${t}`)],
+    extraRollOptions: [`acm:trigger:${card.id}:${i}`, "area-effect", ...(p.options ?? []), ...traitOptions(c.traits)],
     ...(auto ? { skipDialog: true } : {}),
     /* review 0.12.0, 6: a hidden creature's save, or one against a hidden creature's ability, stays with the GMs */
     ...(auto || r.hidden || c.hidden ? { messageMode: actor.hasPlayerOwner && !r.hidden && !c.hidden ? "public" : "gm" } : {}),

@@ -15,7 +15,7 @@ import { askUndo, button, damageCardAfter, isActiveGM, later, undoFor, undoOnce,
 import { ownedElsewhere } from "./buffs.mjs";
 import { degreeOf, planTarget, missDamage, damageWords, meets, squareCentres, casterCounts } from "./spelldamagelogic.mjs";
 import { otherSave } from "./spellsavelogic.mjs";
-import { saveFacts } from "./dclogic.mjs";
+import { saveFacts, traitOptions } from "./dclogic.mjs";
 import { CARD_LINE } from "./ui.mjs";
 
 const TB = "pf2e-toolbelt",
@@ -266,6 +266,7 @@ async function rollHiddenSave(token, spell, message) {
     dc: { value: dc },
     item: spell,
     origin: message.actor ?? undefined,
+    extraRollOptions: traitOptions(spell.system?.traits?.value),
     skipDialog: true,
     messageMode: "gm",
   }); /* PF2e checks take messageMode, not rollMode (traps; found live in 0.13.11) */

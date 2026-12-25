@@ -9,6 +9,7 @@ import { otherSavesOn } from "./spellsaves.mjs";
 import { immuneNow } from "./immunity.mjs";
 import { immuneTo } from "./effect.mjs";
 import { mirrorSettled } from "./mirror.mjs";
+import { traitOptions } from "./dclogic.mjs";
 import { isOwnAction, readRider, riderMisses, riderWords } from "./riderlogic.mjs";
 
 export const slugOf = s =>
@@ -130,7 +131,7 @@ export async function rollRider(actor, card, { auto = false } = {}) {
     item,
     origin: item.actor,
     label: `${item.name}: ${c.stat} save`,
-    extraRollOptions: [`acm:rider:${card.id}`, ...(item.system?.traits?.value ?? []).map(t => `item:trait:${t}`), ...(c.options ?? [])],
+    extraRollOptions: [`acm:rider:${card.id}`, ...traitOptions(item.system?.traits?.value), ...(c.options ?? [])],
     ...(c.twice ? { rollTwice: "keep-lower" } : {}),
     ...(auto ? { skipDialog: true, messageMode: "gm" } : {}),
   });

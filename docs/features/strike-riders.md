@@ -17,6 +17,7 @@ What a Strike's hit gives beyond its damage: the save an attack effect's ability
 - **A blow that dealt nothing** leaves its poison in `left` with `nothing: true`: said as a fact, never as something for the GM to do.
 - **The DC** is the text's, 2 higher from an elite creature and 2 lower from a weak one (`inlineDc`), as PF2e's inline links roll it; a poisonous Strike's first save too (before 0.14.7 it was the plain number).
 - **Once a card**: the first call marks the attack card (`strikeHit`), so a reload or a second page asks nothing twice.
+- **A save names its source's traits both ways (0.14.10, TF-24; found by the self-playing tester).** PF2e's rules for "against fear", "against emotion" or "against poison" look for the plain trait in the roll's options; this module gave only `item:trait:fear`, so a hero's bonus and a better degree were lost. `traitOptions` (`dclogic.mjs`) gives both, for a rider's save, an exposure, an affliction's stage, a damage ability's save, a hidden creature's spell save and the new save at a turn's end (its spell or ability is remembered in the condition's record). They go in `extraRollOptions`, not in `traits`: PF2e 8.7.2 picks the changes to a degree before it adds `traits`. A Retch names none (Angel's reading: it is the creature's own action).
 
 ## How it works
 - `readRider(html, { type })` (pure): `{ ask, needs, why, also }`, or null for an action of its own. `riderMisses` holds the read against the hit. `planHit` puts poisons and riders together without writing anything; `strikeHit` answers with it at once and sends the asking to the active GM's page (`askActiveGM`); null when the attack card is gone or the asking breaks, so the caller names what the hit carries.
@@ -42,6 +43,8 @@ What a Strike's hit gives beyond its damage: the save an attack effect's ability
 - (rd-17) {live} 0.14.9: a radiant warden's Radiant Blow failed and critically failed: the GM's line has the failure's sentence alone, then both halves.
 - (rd-7) {live} {player} A hand-played leaf leshy's hit on Test Hero: the Save button (Test Player's click), a failure puts deafened on for a round, the GM's Undo takes it off; the same Strike from an Encounter Runner turn asks once.
 - (rd-8) {live} A Runner's viper: a hit whose damage a block takes whole posts no exposure card.
+- (rd-18) {unit} Every save this module asks for names its source's traits both ways; a Retch doesn't (`tools/test/riders.mjs`).
+- (rd-19) {live} A hero with an ability "against emotion" (a success becomes a critical success) saves against a monster's emotion ability asked by this module: the degree goes up.
 
 ## Open items
 - Two riders with a save from one hit: a hero point on the first can take off the second's conditions too. A hit's card deleted before the save is answered leaves that save to the GM.

@@ -3426,4 +3426,21 @@ n += await (await import("./features.mjs")).featureTests(); /* 0.14.3: whole fea
   for (const r of await Promise.all(runs)) n += r;
 }
 
+/* 0.14.10, TF-25: by whom a creature is fascinated, with its time straight after; without a time it stays the GM's */
+{
+  const L = (slug, name) => `@UUID[Compendium.pf2e.conditionitems.Item.${slug}]${name ? `{${name}}` : ""}`,
+    leer = readResults(
+      `<p><strong>Success</strong> The creature is ${L("Frightened", "Frightened 1")}.</p><p><strong>Failure</strong> The creature is ${L("Frightened", "Frightened 2")} and is ${L("Fascinated")} by the scarecrow until the end of its next turn.</p><p><strong>Critical Failure</strong> As failure, but ${L("Frightened", "Frightened 3")}.</p>`
+    ),
+    speech = readResults(
+      `<p><strong>Success</strong> The creature is unaffected.</p><p><strong>Failure</strong> The creature is ${L("Fascinated")} with the upstart for 1 round.</p><p><strong>Critical Failure</strong> The creature is fascinated with the upstart as long as the speech lasts.</p>`
+    ),
+    cloud = readResults(`<p><strong>Success</strong> The creature is unaffected.</p><p><strong>Failure</strong> The creature is ${L("Fascinated")} by the cloud.</p>`);
+  assert.deepEqual(leer[1].conds.map(c => [c.slug, c.value]), [["frightened", 2], ["fascinated", null]]);
+  assert.deepEqual(leer[0].conds.map(c => [c.slug, c.value]), [["frightened", 3], ["fascinated", null]]);
+  assert.deepEqual([leer[1].gm, leer[0].gm, leer[1].conds[1].duration.expiry, leer[1].conds[1].duration.whose], [false, false, "turn-end", "self"]);
+  assert.deepEqual([speech[1].conds[0].slug, speech[1].gm, speech[0].gm, speech[0].conds.length, cloud[1].gm], ["fascinated", false, true, 0, true]);
+  n++;
+}
+
 console.log(`unit: ${n} groups passed`);

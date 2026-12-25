@@ -292,6 +292,9 @@ export function failingSentences(html) {
   return out.map(({ degree, words, twice }) => ({ degree, words: twice ? `If this version of it was used: ${words}` : words }));
 }
 
+/** 0.14.10 (TF-25): whom or what a creature is fascinated by, right before how long. */
+const BY_WHOM = /\b(fascinated) (?:by|with) (?:(?:the|an?|its|their|your) )?[a-z][a-z' -]{0,40}?(?= (?:for (?:\d|one|two|three|four|five|six|ten|an? )|until (?:the )?(?:start|end) of ))/gi;
+
 /** 0.14.4: a failure's words with the critical failure's in the same sentence, no bracket: "is Sickened 3, and on a critical failure the
     creature is also Blinded for 1 minute", "Drained 1, and Paralyzed for 1 round on a critical failure": { fail, crit } or null (then
     the words stay, and the reader leaves them to the GM). */
@@ -938,6 +941,9 @@ export function readResult(words, { base = null, spellDur = null, crit = false }
   const ends = []; /* "As failure, but the duration is 1 hour" */
   let walking = out.conds.find(c => c.walk)?.slug ?? null; /* 0.14.1 (part 6): the condition whose value walks, for its follow-ups */
   for (let s of sentences) {
+    /* 0.14.10 (TF-25): "Fascinated by the scarecrow until the end of its next turn": by whom is part of the condition's own words. Only with its
+       time straight after it: a fascination with no time ("by the cloud") may end some other way, so it stays the GM's */
+    s = s.replace(BY_WHOM, "$1");
     /* 0.14.1 (part 6): a walking save's follow-up sentences ("On a failed save, the slowed condition increases by 1 ...") */
     if (walking) {
       const w = walkPart(s, walking);

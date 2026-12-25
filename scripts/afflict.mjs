@@ -5,6 +5,7 @@
    on the active GM's page. (PF2e 8.7.0's own affliction item throws in a release build.) */
 import { ID, restoreCopies, handedOver } from "./effect.mjs";
 import { mirrorSettled } from "./mirror.mjs";
+import { traitOptions } from "./dclogic.mjs";
 import { usesDying } from "./dying.mjs";
 import { addHolds, dropHolds, holdsOf } from "./sources.mjs";
 import { putTimed } from "./timers.mjs";
@@ -577,7 +578,7 @@ export async function rollStageSave(actor, effect, { auto = false } = {}) {
   return save.roll({
     dc: { value: aff.dc },
     label: `${aff.source}: ${stageWords(aff.stage, aff).replace(/:.*$/, "")}`,
-    extraRollOptions: [`acm:afflict:${effect.id}:${aff.seq}`, ...aff.traits.map(t => `item:trait:${t}`), `item:slug:${slugOf(aff.source)}`],
+    extraRollOptions: [`acm:afflict:${effect.id}:${aff.seq}`, ...traitOptions(aff.traits), `item:slug:${slugOf(aff.source)}`],
     ...(auto ? { skipDialog: true, messageMode: aff.hidden ? "gm" : "public" } : {}) /* PF2e 8.7.0 checks take messageMode, not rollMode */,
   });
 }
@@ -937,7 +938,7 @@ export async function rollExposure(actor, card, { auto = false } = {}) {
   return save.roll({
     dc: { value: c.dc },
     label: `${item?.name ?? "Poison"}: the first save`,
-    extraRollOptions: [`acm:expose:${card.id}`, ...(item?.system?.traits?.value ?? []).map(t => `item:trait:${t}`)],
+    extraRollOptions: [`acm:expose:${card.id}`, ...traitOptions(item?.system?.traits?.value)],
     ...(auto ? { skipDialog: true, messageMode: actor.hasPlayerOwner ? "public" : "gm" } : {}),
   });
 }

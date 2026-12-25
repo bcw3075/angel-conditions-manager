@@ -294,3 +294,8 @@ export function resultWords(res, { gm = true } = {}) {
   if (res.removed || !res.to) return `${res.name} is no longer ${what}.${tail}`;
   return `${res.name} is now ${what} ${res.to} (was ${res.from}).${tail}`;
 }
+
+/** 0.14.10 (TF-24): a source's traits as the roll options of a save against it. PF2e's rules look for both spellings: "item:trait:fear" and
+    plain "fear" (a hero's "+1 to saves against fear", "a success against emotion is a critical success"). They must be among the save's
+    extraRollOptions: PF2e picks the changes to a degree before it adds what `traits` names (statistic.ts). */
+export const traitOptions = traits => (traits ?? []).flatMap(t => [`item:trait:${t}`, t]);

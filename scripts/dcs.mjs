@@ -26,6 +26,7 @@ import {
   resultWords,
   conditionName,
   dcWords,
+  traitOptions,
 } from "./dclogic.mjs";
 import { CARD_LINE, settle } from "./ui.mjs";
 
@@ -289,9 +290,14 @@ export async function rollReduce(actor, item, how = null, card = null, { auto = 
     ui.notifications?.warn(`${actor.name} has no ${stat} save.`);
     return null;
   }
+  /* 0.14.10 (TF-24): a new save is against the same spell or ability, so its traits count; a Retch is an action of the creature's own */
+  const against = how !== "retch" && rec.origin ? await fromUuid(rec.origin).catch(() => null) : null;
   return save.roll({
     dc: { value: rec.dc },
-    extraRollOptions: [`acm:reduce:${item.slug}:${item.id}:${how}${card ? `:${card}` : ""}`, ...(how === "retch" ? ["action:retch"] : [])],
+    extraRollOptions: [
+      `acm:reduce:${item.slug}:${item.id}:${how}${card ? `:${card}` : ""}`,
+      ...(how === "retch" ? ["action:retch"] : traitOptions(against?.system?.traits?.value)),
+    ],
     ...(auto ? { skipDialog: true, messageMode: "gm" } : skipDialog ? { skipDialog: true } : {}),
   }); /* 0.11.0: the Runner's Retch skips the dialog, its card public like its other rolls */ /* 0.9.0: rolled for the GM, privately (traps: messageMode, not rollMode) */
 }

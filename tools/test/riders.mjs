@@ -332,6 +332,29 @@ export async function riderTests(root = new URL("../../", import.meta.url).href)
     assert.equal(got[0].length, 2);
   });
 
+  await check("rd-18 every save this module asks for names its source's traits both ways PF2e's rules look for them (TF-24)", async () => {
+    const TR = await from("triggers.mjs"),
+      kind = { stat: null, roll: o => o },
+      actor = { uuid: "Actor.brave", name: "Brave", hasPlayerOwner: true, saves: { fortitude: kind, will: kind } },
+      src = w.know({ uuid: "Item.scare", type: "spell", name: "Scare", slug: "scare", actor: null, system: { traits: { value: ["emotion", "fear"] } } }),
+      both = (o, ...ts) => ts.every(t => o.extraRollOptions.includes(t) && o.extraRollOptions.includes(`item:trait:${t}`));
+    w.know(actor);
+    const effect = { id: "e1", type: "effect", flags: { [ID]: { affliction: { stage: 1, seq: 2, dc: 17, stat: "fortitude", source: "Venom", traits: ["poison"], stages: [{}] } } } },
+      cond = how => ({ id: "c1", slug: how === "retch" ? "sickened" : "stupefied", name: "Stupefied", flags: { [ID]: { dc: { dc: 18, stat: "will", how, origin: src.uuid } } } }),
+      card = flags => ({ id: "m1", flags: { [ID]: flags } });
+    const rider = await RD.rollRider(actor, card({ riderCard: { stat: "will", dc: 18, ability: src.uuid } })),
+      first = await AF.rollExposure(actor, card({ afflictCard: { kind: "exposed", stat: "fortitude", dc: 17, ability: src.uuid } })),
+      stage = await AF.rollStageSave(actor, effect),
+      burst = await TR.rollTriggerSave(card({ trigger: { ability: "Burst", traits: ["emotion", "fear"], parts: [{ save: { stat: "will", dc: 18 } }], rows: [{ part: 0, state: "waiting", actor: actor.uuid }] } }), 0),
+      retch = await DC.rollReduce(actor, cond("retch"));
+    assert.deepEqual([both(rider, "emotion", "fear"), both(first, "emotion", "fear"), both(stage, "poison"), both(burst, "emotion", "fear")], [true, true, true, true]);
+    assert.equal(retch.extraRollOptions.some(o => o.includes("fear")), false);
+    /* a new save at the turn's end: against the same spell. Its card must stand in the log */
+    const m = await ChatMessage.implementation.create({ flags: { [ID]: { dcCard: { kind: "retry", item: "c1", slug: "stupefied", actor: actor.uuid } } } }),
+      again = await DC.rollReduce(actor, cond("end"), "end", m.id);
+    assert.equal(both(again, "emotion", "fear"), true);
+  });
+
   if (failed.length) throw new Error(`${failed.length} failed\n${failed.join("\n")}`);
   return n;
 }
