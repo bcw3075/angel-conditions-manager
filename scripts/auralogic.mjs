@@ -1,6 +1,6 @@
 /* A creature's aura with a save, and what it does as it dies (0.14.8), read from the ability's own text: pure, no Foundry globals.
    aurasaves.mjs asks the saves; the results are spellsavelogic.mjs's. */
-import { plainText } from "./dclogic.mjs";
+import { plainText, powerOf } from "./dclogic.mjs";
 
 const PLACE = "(?:aura|area|emanation|miasma|there|light)";
 const sentences = s => s.split(/(?<=[.;])\s+(?=[A-Z@])/).map(x => x.trim()).filter(Boolean);
@@ -162,4 +162,4 @@ export function feetApart(a, b, square = 5) {
 const AT = { enter: "enters", start: "starts {turn} turn in", end: "ends {turn} turn in", death: "is caught in" };
 /** The words of the card that asks an aura's save. */
 export const auraWords = r =>
-  `${r.name} ${(AT[r.moment] ?? "is in").replace("{turn}", "their")} ${r.by ? `${r.by}'s ` : ""}${r.source}: a ${r.basic ? "basic " : ""}${r.stat.replace(/^./, c => c.toUpperCase())} save.`;
+  `${r.name} ${(AT[r.moment] ?? "is in").replace("{turn}", "their")} ${powerOf(r.by, r.source)}: a ${r.basic ? "basic " : ""}${r.stat.replace(/^./, c => c.toUpperCase())} save.`;

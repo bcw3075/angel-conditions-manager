@@ -128,12 +128,35 @@ import * as T from "../../scripts/triggerlogic.mjs";
 import * as SRC from "../../scripts/sourcelogic.mjs";
 import * as LOW from "../../scripts/lowerlogic.mjs";
 import { readFileSync, readdirSync } from "node:fs";
+import { inTheDamage } from "../../scripts/riderlogic.mjs";
+import { powerOf } from "../../scripts/dclogic.mjs";
+import { auraWords } from "../../scripts/auralogic.mjs";
 
 let n = 0;
 const t = (name, f) => {
   f();
   n++;
 };
+
+/* 0.14.10 (rd-20): a power PF2e rolls into the Strike's damage is no line for the GM; one with a switch, or with more than damage, is */
+{
+  const more = (predicate, o = {}) => ({ key: "DamageDice", damageType: "mental", diceNumber: 1, dieSize: "d6", selector: "strike-damage", ...(predicate ? { predicate } : {}), ...o }),
+    frightened = "<p>The scarecrow's strikes deal an additional 1d6 mental damage to @UUID[Compendium.pf2e.conditionitems.Item.Frightened] creatures.</p>";
+  assert.equal(inTheDamage(frightened, [{ key: "RollOption", option: "target:condition:frightened" }, more(["target:condition:frightened"])]), true);
+  assert.equal(inTheDamage(frightened, []), false, "no rule of PF2e's: the GM adds it");
+  assert.equal(inTheDamage(frightened, [more(["clawing-fear"])]), false, "a switch somebody ticks");
+  assert.equal(inTheDamage(frightened, [more(null)]), false, "the text names a condition the rule doesn't look at");
+  assert.equal(inTheDamage(frightened, [more(["target:condition:frightened"], { selector: "strike-attack-roll" })]), false, "not in the damage");
+  assert.equal(inTheDamage("<p>On a critical hit, the barbs deal @Damage[3d6[bleed]].</p>", [more([{ or: ["item:slug:barb", "item:slug:hurled-barb"] }], { critical: true })]), true);
+  assert.equal(inTheDamage("<p>It takes @Damage[1d4[persistent,acid]] damage and takes a -5-foot status penalty to its Speeds while the damage persists.</p>", [more(null)]), false, "a penalty too");
+  assert.equal(inTheDamage("<p>The target takes 2d10 void damage and must succeed at a @Check[fortitude|dc:37] save.</p>", [more(null)]), false, "a save too");
+}
+/* 0.14.10 (au-34): a power named after its creature is said once */
+assert.deepEqual(
+  [powerOf("Scarecrow", "Scarecrow's Leer"), powerOf("Sandpoint Devil", "Devil’s Howl"), powerOf("Skunk", "Stench"), powerOf("Old Tom", "Scarecrow's Leer"), powerOf("Imp", "Simp's Gaze"), powerOf(null, "Scarecrow's Leer")],
+  ["Scarecrow's Leer", "Sandpoint Devil's Howl", "Skunk's Stench", "Old Tom's Scarecrow's Leer", "Imp's Simp's Gaze", "Scarecrow's Leer"]
+);
+assert.equal(auraWords({ name: "Ezren", by: "Scarecrow", source: "Scarecrow's Leer", stat: "will", moment: "enter" }), "Ezren enters Scarecrow's Leer: a Will save.");
 
 /* 0.9.0 review: every script must at least parse (the unit tests import only the pure logic; a quote slip in main.mjs once broke the whole module) */
 import { execFileSync } from "node:child_process";

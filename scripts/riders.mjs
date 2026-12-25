@@ -10,7 +10,7 @@ import { immuneNow } from "./immunity.mjs";
 import { immuneTo } from "./effect.mjs";
 import { mirrorSettled } from "./mirror.mjs";
 import { traitOptions } from "./dclogic.mjs";
-import { isOwnAction, readRider, riderMisses, riderWords } from "./riderlogic.mjs";
+import { inTheDamage, isOwnAction, readRider, riderMisses, riderWords } from "./riderlogic.mjs";
 
 export const slugOf = s =>
   String(s ?? "")
@@ -47,6 +47,7 @@ export function planHit(attacker, weapon, target, { degree = 2, dealt = null } =
       out.left.push({ name: wordsOf(slug), why: "not found on its sheet" });
       continue;
     }
+    if (inTheDamage(item.system?.description?.value, item.system?.rules)) continue; /* PF2e rolled it with the Strike: a line would have it added twice */
     const read = readRider(item.system?.description?.value, { type: item.system?.actionType?.value ?? "passive" });
     if (!read || riderMisses(read, { degree, dealt: weapon?.dealsDamage === false ? null : dealt, living: livingBeing(target) })) continue; /* this hit doesn't give it: nothing to do, nothing to say */
     if (!read.ask || !otherSavesOn()) out.left.push({ name: item.name, why: read.why ?? "saves that aren't spells are switched off" });

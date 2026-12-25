@@ -2,6 +2,7 @@
    festrog takes piercing or slashing damage, creatures adjacent to the festrog take 1d4 poison damage (DC 14 basic Reflex save)"),
    deciding whether a blow sets it off, and the card's words. No Foundry globals: run by the unit tests. */
 import { cap } from "./commonlogic.mjs";
+import { powerOf } from "./dclogic.mjs";
 
 export const PHYSICAL = ["bludgeoning", "piercing", "slashing"];
 export const ENERGY = ["acid", "cold", "electricity", "fire", "force", "sonic", "vitality", "void"];
@@ -692,7 +693,7 @@ export const reachWords = feet => (feet === 5 ? "adjacent" : `within ${feet} fee
 /** The card's words. c: { name (the creature), ability, took (types words), parts, rows: [{ name, state, degree, amount, hidden, dc? }],
     done: [words of what went on it], gm: left to the GM, undone }. Players (gm false) see neither hidden rows nor DCs unless showDC. */
 export function triggerWords(c, { gm = true, showDC = gm } = {}) {
-  const out = [`${c.name}'s ${c.ability}${c.took ? `: it took ${c.took} damage` : ""}.`];
+  const out = [`${powerOf(c.name, c.ability)}${c.took ? `: it took ${c.took} damage` : ""}.`];
   for (const p of c.parts ?? []) {
     if (p.kind === "splash") {
       const dmg =

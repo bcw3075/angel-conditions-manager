@@ -61,6 +61,23 @@ export function readRider(html, { type = "passive" } = {}) {
   return { ...out, ask: { stat, dc } };
 }
 
+/* more than damage: a length, a gain, a penalty, a check, a limit PF2e can't see */
+const MORE =
+  /\b(?:until|unless|for \d+ \w+|regains?|gains?|penalty|DC|flat check|(?:first|second) time|once per|reduce[sd]?|takes? the same|Speeds?|already|only if|last round|pushed|pulled|knocked|must)\b/i;
+const atoms = p => (typeof p === "string" ? [p] : Array.isArray(p) ? p.flatMap(atoms) : p && typeof p === "object" ? Object.values(p).flatMap(atoms) : []);
+
+/** Is all this ability gives a hit already in the Strike's damage roll (a scarecrow's Clawing Fear: 1d6 more against a frightened creature)?
+    True when PF2e's own rules on it add damage, by what PF2e sees for itself (the weapon, the target, the result), and its text says nothing
+    else. One with a switch somebody ticks (a herexen's Heretic's Smite) is not: false. rules: the item's rule elements. */
+export function inTheDamage(html, rules = []) {
+  const raw = String(html ?? ""),
+    adds = (rules ?? []).filter(r => ["DamageDice", "FlatModifier"].includes(r?.key) && [r.selector].flat().some(x => /(?:^|-)damage$/.test(String(x ?? ""))));
+  if (!adds.length || /@Check\[/i.test(raw) || MORE.test(plainText(raw))) return false;
+  const seen = adds.flatMap(r => atoms(r.predicate));
+  if (!seen.every(x => /^(?:item|target|check:outcome):?/.test(x))) return false;
+  return [...raw.matchAll(/@UUID\[[^\]]*?\.conditionitems\.Item\.([^\]]+)\]/gi)].every(m => seen.includes(`target:condition:${m[1].trim().toLowerCase().replace(/\s+/g, "-")}`));
+}
+
 /** Does this hit give it? null when it does, else why not: "crit" (it needs a critical hit), "damage" (the blow dealt none), "living" (the
     target is no living creature). dealt: true, false, or null when nobody has said. */
 export function riderMisses(read, { degree = 2, dealt = null, living = true } = {}) {

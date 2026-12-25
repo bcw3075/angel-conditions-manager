@@ -299,3 +299,12 @@ export function resultWords(res, { gm = true } = {}) {
     plain "fear" (a hero's "+1 to saves against fear", "a success against emotion is a critical success"). They must be among the save's
     extraRollOptions: PF2e picks the changes to a degree before it adds what `traits` names (statistic.ts). */
 export const traitOptions = traits => (traits ?? []).flatMap(t => [`item:trait:${t}`, t]);
+
+/** "Scarecrow's Leer", not "Scarecrow's Scarecrow's Leer": a creature's power, said as its own once when the power's name begins with the
+    creature's or a word of it (a Sandpoint Devil's Devil's Howl). */
+export const powerOf = (by, power) => {
+  if (!by) return String(power ?? "");
+  const m = /^(.+?)['’]s\s+(.+)$/.exec(String(power ?? "")),
+    said = ` ${String(by).toLowerCase()} `;
+  return `${by}'s ${m && said.includes(` ${m[1].toLowerCase()} `) ? m[2] : power}`;
+};

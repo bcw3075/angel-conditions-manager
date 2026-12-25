@@ -11,7 +11,7 @@ import { askSave, livingBeing, pastSaving, slugOf } from "./riders.mjs";
 import { isSaveItem, localized, otherSavesOn } from "./spellsaves.mjs";
 import { actorsOfTurn, regenWorks } from "./turns.mjs";
 import { endedRound } from "./spellendlogic.mjs";
-import { plainText } from "./dclogic.mjs";
+import { plainText, powerOf } from "./dclogic.mjs";
 import { askedSave, auraAside, auraFor, auraMoments, auraText, auraWho, auraWords, deathPower, entered, feetApart, stepsOf } from "./auralogic.mjs";
 
 const setting = key => {
@@ -170,7 +170,7 @@ async function note(combat, bearer, aura) {
   await combat.update({ [`flags.${ID}.auraNotes.${key}`]: true });
   const why = aura.feet == null ? "PF2e has no aura on the map for it" : !aura.read.ask ? "its save isn't one that can be read" : "when it asks its save isn't one of entering it or a turn in it";
   await ChatMessage.implementation.create({
-    content: `<p><strong>${esc(nameOf(bearer))}'s ${esc(aura.item.name)}</strong> is yours to run this fight: ${why}. <em>${esc(plainText(aura.read.html))}</em></p>`,
+    content: `<p><strong>${esc(powerOf(nameOf(bearer), aura.item.name))}</strong> is yours to run this fight: ${why}. <em>${esc(plainText(aura.read.html))}</em></p>`,
     whisper: gmIds(),
     flags: { [ID]: { handled: true, auraNote: true } },
   });
