@@ -65,6 +65,13 @@ export function spellDamageKind(message) {
   return true;
 }
 
+/** The Encounter Builder's word on a monster's spell that a GM plays by hand (0.14.10): `flags.lythara-encounter-builder.hand` is
+    { hold: true } while the party's reactions to it are asked, then { hold: false, mine: [token ids] }: those it applies itself. */
+export function partyAsked(message) {
+  const hand = game.modules.get(EB)?.active ? message?.flags?.[EB]?.hand : null;
+  return { hold: hand?.hold === true, mine: new Set(Array.isArray(hand?.mine) ? hand.mine : []) };
+}
+
 /** The roller's targets, kept on a spell's damage card as it is made (the page that rolls it). */
 export function stampDamageTargets(message, data, userId) {
   if (userId !== game.user.id) return;
@@ -193,7 +200,7 @@ function othersOf(token, span) {
       rec = m.flags?.[ID]?.spellDamage;
     if (i === span.at || !rec || rec.undone || m.flags?.pf2e?.origin?.uuid !== span.origin) continue;
     const row = rec.rows?.[token.id];
-    if (row?.state !== "applied" && !(row?.state === "none" && row.degree != null)) continue;
+    if (row?.state !== "applied" && row?.state !== "skip" && !(row?.state === "none" && row.degree != null)) continue;
     if (row.saveCard) out.used.add(row.saveCard);
     if (i < span.at) Object.assign(out, { last: i, world: rec.world ?? null });
     else if (row.saveCard && !game.messages.has(row.saveCard)) out.orphan = true;
@@ -311,8 +318,31 @@ export async function handleSpellDamage(message) {
   const span = spanOf(message);
   const { tokens: found, from, area } = targetsOf(message, span, spell);
   /* 0.14.3: who an area caught is settled once: a creature that walks in later isn't hit by an old roll read again */
+  const asked = partyAsked(message);
   const tokens = from === "area" && rec.area ? found.filter(t => rec.rows[t.id]) : found;
   if (!tokens.length) return null;
+  /* 0.14.10: the party's reactions come before the damage: until they are answered only the save rows of an area are given out */
+  if (asked.hold) {
+    if (from === "area" && !rec.area && toolbeltOn() && message.flags?.[TB]?.targetHelper) {
+      /* each is kept as waiting: once some are Toolbelt's targets, an area forgets the hidden ones it has no row for */
+      const waiting = t => ({
+        name: t.name,
+        token: t.id,
+        actor: t.actor.uuid,
+        hidden: !!t.hidden || nameHidden(t),
+        state: "wait",
+        why: "waiting on its save",
+      });
+      await message.update({
+        [`flags.${TB}.targetHelper.targets`]: tokens.filter(t => !t.hidden).map(t => t.uuid),
+        [`flags.${ID}.spellDamage`]: {
+          rows: Object.fromEntries(tokens.map(t => [t.id, waiting(t)])),
+          area: area.id,
+        },
+      });
+    }
+    return null;
+  }
   const save = spell.system?.defense?.save ?? null;
   const attack = (spell.system?.traits?.value ?? []).includes("attack") || spell.system?.defense?.passive?.statistic === "ac";
   const lasting = !!spell.system?.duration?.sustained || !!String(spell.system?.duration?.value ?? "").trim();
@@ -368,6 +398,13 @@ export async function handleSpellDamage(message) {
     const needsSave = nature === "harm" && !!save?.basic;
     const others = othersOf(t, span);
     let saveRes = needsSave ? saveOf(message, t, span, others, old) : null;
+    /* 0.14.10: a reaction was used for this one, so the Encounter Builder applies it; the save it answered is kept, so a later round's
+       damage doesn't read it again */
+    if (asked.mine.has(t.id)) {
+      if (old?.state !== "skip")
+        await write(t.id, { ...base, state: "skip", why: "", degree: saveRes?.degree ?? null, saveCard: saveRes?.card ?? null });
+      continue;
+    }
     /* a hero point's reroll of the save after this module applied: the first application is taken back, then the new result applied
        (review 15: the same Toolbelt row rewritten, or PF2e's reroll card) */
     let redo = false;
@@ -538,6 +575,11 @@ export function spellDamageHooks() {
   });
   Hooks.on("updateChatMessage", (message, change) => {
     if (!isActiveGM() || !spellDamageOn()) return;
+    /* 0.14.10: the party's reactions are answered */
+    if (foundry.utils.getProperty(change, `flags.${EB}.hand`)?.hold === false && spellDamageKind(message)) {
+      later(() => handleSpellDamage(message), "spell damage (the party's reactions are in)");
+      return;
+    }
     const tb = foundry.utils.getProperty(change, `flags.${TB}.targetHelper`);
     if (!tb || !(tb.saveVariants || tb.targets)) return;
     if (spellDamageKind(message)) later(() => handleSpellDamage(message), "spell damage (a save row)");

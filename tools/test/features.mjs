@@ -443,6 +443,33 @@ export async function featureTests(root = new URL("../../", import.meta.url).hre
     assert.deepEqual([hp(foe), row(one, foe).state], [60, "applied"]);
     w.peace();
   });
+  await check("0.14.10: damage waits while the party's reactions to a monster's spell are asked, then the rest is applied", async () => {
+    const EB = "lythara-encounter-builder";
+    const [me, one, two, s] = [w.actor({}), big(), big(), spell({ duration: { value: "1 minute", sustained: true } })];
+    const modules = game.modules;
+    game.modules = { get: id => (id === EB ? { active: true } : modules.get(id)) };
+    try {
+      w.fight(me, one, two);
+      await cast(me, s, one, two);
+      await save(one, s, 1);
+      const m = await post(me, s, { type: "damage-roll", options: [] }, { rolls: [new w.DamageRoll("4d6", 20)], flags: { [EB]: { hand: { hold: true } } } });
+      await save(two, s, 2);
+      assert.deepEqual([hp(one), hp(two)], [100, 100], "held");
+      await m.update({ [`flags.${EB}.hand`]: { hold: false, mine: [one.token.id] } });
+      await idle();
+      assert.deepEqual([hp(one), hp(two), row(m, one).state], [100, 90, "skip"], "the Encounter Builder applies its own");
+      await w.pass(6);
+      await damage(me, s, 10); /* the next round, no new save: the old one isn't read again */
+      assert.deepEqual([hp(one), hp(two)], [100, 90], "an old save");
+      const free = await post(me, spell(), { type: "damage-roll", options: [], target: { token: one.token.uuid } }, { rolls: [new w.DamageRoll("4d6", 20)], flags: { [EB]: { hand: { hold: true } } } });
+      await free.update({ [`flags.${EB}.hand`]: { hold: false, mine: [] } });
+      await idle();
+      assert.equal(row(free, one).state, "wait", "nobody reacted: as ever");
+    } finally {
+      game.modules = modules;
+      w.peace();
+    }
+  });
   await check("a second roll by mistake never takes the next round's save", async () => {
     const [me, foe, s] = [w.actor({}), big(), spell({ duration: { value: "1 minute", sustained: true } })];
     w.fight(me, foe);
