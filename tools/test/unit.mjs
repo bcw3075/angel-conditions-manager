@@ -143,6 +143,7 @@ const t = (name, f) => {
   const more = (predicate, o = {}) => ({ key: "DamageDice", damageType: "mental", diceNumber: 1, dieSize: "d6", selector: "strike-damage", ...(predicate ? { predicate } : {}), ...o }),
     frightened = "<p>The scarecrow's strikes deal an additional 1d6 mental damage to @UUID[Compendium.pf2e.conditionitems.Item.Frightened] creatures.</p>";
   assert.equal(inTheDamage(frightened, [{ key: "RollOption", option: "target:condition:frightened" }, more(["target:condition:frightened"])]), true);
+  assert.equal(inTheDamage(frightened.replace("Item.Frightened]", "Item.TBSHQspnbcqxsmjL]{Frightened}"), [more(["target:condition:frightened"], { selector: ["strike-damage"] })]), true, "as a world holds it: the id, the name behind it");
   assert.equal(inTheDamage(frightened, []), false, "no rule of PF2e's: the GM adds it");
   assert.equal(inTheDamage(frightened, [more(["clawing-fear"])]), false, "a switch somebody ticks");
   assert.equal(inTheDamage(frightened, [more(null)]), false, "the text names a condition the rule doesn't look at");

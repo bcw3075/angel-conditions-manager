@@ -75,7 +75,16 @@ export function inTheDamage(html, rules = []) {
   if (!adds.length || /@Check\[/i.test(raw) || MORE.test(plainText(raw))) return false;
   const seen = adds.flatMap(r => atoms(r.predicate));
   if (!seen.every(x => /^(?:item|target|check:outcome):?/.test(x))) return false;
-  return [...raw.matchAll(/@UUID\[[^\]]*?\.conditionitems\.Item\.([^\]]+)\]/gi)].every(m => seen.includes(`target:condition:${m[1].trim().toLowerCase().replace(/\s+/g, "-")}`));
+  /* in a world the link holds the condition's id and its name stands behind it: @UUID[...Item.TBSHQspnbcqxsmjL]{Frightened} */
+  return [...raw.matchAll(/@UUID\[[^\]]*?\.conditionitems\.Item\.([^\]]+)\](?:\{([^}]*)\})?/gi)].every(m =>
+    seen.includes(
+      `target:condition:${(m[2] ?? m[1])
+        .trim()
+        .toLowerCase()
+        .replace(/ \d+$/, "")
+        .replace(/\s+/g, "-")}`
+    )
+  );
 }
 
 /** Does this hit give it? null when it does, else why not: "crit" (it needs a critical hit), "damage" (the blow dealt none), "living" (the
