@@ -118,13 +118,15 @@ export function turnEdgeEnds(ends, edge) {
 
 /** Who loses fascinated after a hostile action (Player Core: it ends "if a creature uses a hostile action against you or any of your
     allies"). act: { by: the actor's id, against: [{ id, alliance }] } (each creature acted against, never the actor itself);
-    creatures: [{ id, alliance (PF2e's "party" | "opposition" | null), fascinated }]. Answers the ids that lose it. */
+    creatures: [{ id, alliance (PF2e's "party" | "opposition" | null), fascinated, from }]. Answers the ids that lose it.
+    0.14.10 (TF-28): act.of, the spell or ability a save was against, doesn't end the fascination it gave itself (from): neither the
+    creature's own failed save nor the next one's, asked by the same casting. */
 export function fascinationEnds(act, creatures) {
   const against = (act?.against ?? []).filter(c => c?.id && c.id !== act?.by);
   if (!against.length) return [];
   const ids = new Set(against.map(c => c.id)),
     sides = new Set(against.map(c => c.alliance).filter(Boolean));
-  return (creatures ?? []).filter(c => c.fascinated && (ids.has(c.id) || (c.alliance && sides.has(c.alliance)))).map(c => c.id);
+  return (creatures ?? []).filter(c => c.fascinated && !(act.of && c.from === act.of) && (ids.has(c.id) || (c.alliance && sides.has(c.alliance)))).map(c => c.id);
 }
 
 /** Is a check card a hostile action against its target? A basic action that works on a foe (Grapple, Trip, Shove, Disarm, Feint),

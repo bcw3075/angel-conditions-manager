@@ -836,9 +836,22 @@ export async function hostileAct(message) {
   }
   if (ctx.type === "saving-throw" && ctx.origin?.actor && message.actor) {
     const o = await fromUuid(ctx.origin.actor).catch(() => null);
-    if (o && o.uuid !== message.actor.uuid && o.alliance !== message.actor.alliance) return { by: o.uuid, against: [who(message.actor)] };
+    const of = message.flags.pf2e.origin?.uuid ?? null;
+    if (o && o.uuid !== message.actor.uuid && o.alliance !== message.actor.alliance) {
+      /* 0.14.10 (TF-28): what a creature merely is (a scarecrow's Leer, at each turn's start) is no action, so no hostile one */
+      const item = of ? await fromUuid(of).catch(() => null) : null;
+      if (item?.system?.actionType?.value === "passive") return null;
+      return { by: o.uuid, against: [who(message.actor)], of };
+    }
   }
   return null;
+}
+
+/** The spell or ability this module knows a creature is fascinated by (its uuid), or null. */
+function fascinatedBy(actor) {
+  const c = actor.getCondition?.("fascinated"),
+    giver = c?.flags?.pf2e?.grantedBy?.id ? actor.items.get(c.flags.pf2e.grantedBy.id) : null;
+  return giver?.flags?.[ID]?.timed?.item ?? c?.flags?.[ID]?.dc?.origin ?? null;
 }
 
 /** Fascinated ends on a hostile action against the creature or its allies (every creature, whoever made the card). */
@@ -852,7 +865,7 @@ export async function fascinationCheck(message) {
   const ids = new Set(
     fascinationEnds(
       act,
-      fasc.map(x => ({ id: x.actor.uuid, alliance: x.actor.alliance ?? null, fascinated: true }))
+      fasc.map(x => ({ id: x.actor.uuid, alliance: x.actor.alliance ?? null, fascinated: true, from: fascinatedBy(x.actor) }))
     )
   );
   if (!ids.size) return [];

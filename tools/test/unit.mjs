@@ -1726,6 +1726,12 @@ t("fascinated ends on a hostile action against you or an ally", () => {
   assert.deepEqual(M.fascinationEnds({ by: "p1", against: [{ id: "n1", alliance: null }] }, cs), ["n1"]); /* a neutral: only itself */
   assert.deepEqual(M.fascinationEnds({ by: "p1", against: [{ id: "p1", alliance: "party" }] }, cs), []); /* never its own doing */
   assert.deepEqual(M.fascinationEnds({ by: null, against: [] }, cs), []);
+  /* 0.14.10 (TF-28): the save that fascinated it, and an ally's save against the same casting, don't end it; another ability's does */
+  const leer = [{ id: "p1", alliance: "party", fascinated: true, from: "Leer" }, { id: "p2", alliance: "party", fascinated: true, from: null }];
+  assert.deepEqual(M.fascinationEnds({ by: "m1", against: [{ id: "p1", alliance: "party" }], of: "Leer" }, leer), ["p2"]);
+  assert.deepEqual(M.fascinationEnds({ by: "m1", against: [{ id: "p3", alliance: "party" }], of: "Leer" }, leer), ["p2"]);
+  assert.deepEqual(M.fascinationEnds({ by: "m1", against: [{ id: "p1", alliance: "party" }], of: "Breath" }, leer), ["p1", "p2"]);
+  assert.deepEqual(M.fascinationEnds({ by: "m1", against: [{ id: "p1", alliance: "party" }] }, leer), ["p1", "p2"]);
   assert.equal(M.hostileCheck(["action:trip"]), true);
   assert.equal(M.hostileCheck(["action:demoralize"]), true);
   assert.equal(M.hostileCheck(["action:treat-wounds"]), false);
