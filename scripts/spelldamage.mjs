@@ -534,8 +534,13 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
   };
   /* 0.14.4: a troop is up to four tokens that share their hit points: the first whose result is known takes it for all of them */
   const twinDone = t =>
-    troopOf(t) != null &&
-    Object.values(rows).some(r => r.token !== t.id && !r.twin && ANSWERED.has(r.state) && sameTroop(t, t.parent?.tokens?.get?.(r.token)));
+    Object.values(rows).some(
+      r =>
+        r.token !== t.id &&
+        !r.twin &&
+        ANSWERED.has(r.state) &&
+        (r.actor === t.actor.uuid /* 0.14.14: two tokens of one linked actor */ || (troopOf(t) != null && sameTroop(t, t.parent?.tokens?.get?.(r.token))))
+    );
   const settleTwin = t =>
     rows[t.id]?.twin
       ? null
@@ -547,7 +552,7 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
             actor: t.actor.uuid,
             hidden: !!t.hidden || nameHidden(t),
             state: "none",
-            why: "part of the same troop",
+            why: troopOf(t) != null ? "part of the same troop" : "the same creature as another token",
             twin: true,
           },
           tbCard ? { [`flags.${TB}.targetHelper.applied.${t.id}.0`]: true } : {}
@@ -564,13 +569,16 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
       spell.type !== "spell" || !rollFacts.healing || spell.system?.area || !["toolbelt", "roller", "cast"].includes(from)
         ? null
         : targetLimit(line, textOf(spell), Number(message.flags?.pf2e?.origin?.castRank ?? spell.rank) || 1);
-  const healed = t => meets(rollFacts, natureOf(t.actor)) === "heal" && !(casterToo(line) && t.actor === message.actor) && !corpse(t.actor),
+  const healed = t => meets(rollFacts, natureOf(t.actor)) === "heal" && !(casterToo(line) && t.actor === message.actor),
     mine = t => t.actor === message.actor || !message.actor || !!t.actor.isAllyOf?.(message.actor),
     count = list => new Set(list.map(t => t.actor.uuid)).size;
-  /* an enemy left targeted beside the ones it is for isn't counted, nor healed by itself */
-  const friends = tokens.filter(t => healed(t) && mine(t) && !untouched(t.actor)),
-    crowd = limit != null && count(tokens.filter(healed)) > limit,
-    tooMany = t => crowd && healed(t) && (count(friends) > limit || (friends.length > 0 && !mine(t)));
+  /* an enemy or a dead creature left targeted beside the ones it is for isn't counted, nor healed by itself; one healed already and then
+     taken off the card's targets still counts */
+  const friends = tokens.filter(t => healed(t) && mine(t) && !corpse(t.actor) && !untouched(t.actor)),
+    used = Object.values(rows).filter(r => !r.twin && !tokens.some(t => t.id === r.token) && (["applied", "hand"].includes(r.state) || applied[r.token]?.[0])).length,
+    fits = limit == null || count(friends) + used <= limit,
+    crowd = limit != null && count(tokens.filter(healed)) + used > limit,
+    tooMany = t => crowd && healed(t) && (!fits || !friends.includes(t));
   for (const t of tokens) {
     if (twinDone(t)) {
       await settleTwin(t);
@@ -635,7 +643,7 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
       continue;
     }
     if (tooMany(t) && !applied?.[t.id]?.[0]) {
-      const why = !mine(t) && count(friends) <= limit ? "not an ally, and more are targeted than it heals: left to you" : `it heals ${limit === 1 ? "one creature" : `${limit} creatures`} and more are targeted: left to you`;
+      const why = fits ? `${corpse(actor) ? "dead" : "not an ally"}, and more are targeted than it heals: left to you` : `it heals ${limit === 1 ? "one creature" : `${limit} creatures`} and more are targeted: left to you`;
       if (now?.why !== why) await write(t.id, { ...base, state: "gm", why });
       continue;
     }

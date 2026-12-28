@@ -646,6 +646,57 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     const n = await damage(me, s, 8, [foe, a]);
     assert.deepEqual([hurt(a), hurt(foe)], [46, had]);
     assert.ok(Object.values(n.flags[ID].spellDamage.rows).some(r => r.state === "gm" && /not an ally/.test(r.why)));
+    /* two enemies and no ally: neither; one alone is healed, as whoever cast it meant */
+    const foe2 = goblin();
+    s = item("Heal", me);
+    await cast(me, s, foe, foe2);
+    await damage(me, s, 8, [foe, foe2]);
+    assert.deepEqual([hurt(foe), hurt(foe2)], [had, 50]);
+  });
+  await check("he-49 Lay on Hands on the champion and an ally: the AC waits for the GM as the healing does; a pick with no fitting weapon leaves it to the other; targets that are gone never mean the caster", async () => {
+    const a = actor({ name: "Fighter" }),
+      b = actor({ name: "Rogue" }),
+      states = m => m.flags[ID].buff.rows.map(r => `${r.name} ${r.state}`).join(", ");
+    const lay = await cast(me, item("Lay on Hands", me), me, a);
+    assert.equal(states(lay), "Caster notself, Fighter pick");
+    assert.equal(fx(a), "");
+    usable(b);
+    const m = await cast(me, item("Runic Weapon", me), a, b);
+    await later(() => BU.handleCast(m, { only: [a.token.uuid], picked: true }));
+    assert.equal(states(m), "Rogue pick, Fighter choice");
+    await later(() => BU.handleCast(m, { only: [b.token.uuid], picked: true }));
+    assert.equal(fx(b), "Spell Effect: Runic Weapon");
+    const twice = await post(me, item("Runic Weapon", me), null, { flags: { [ID]: { targets: ["Scene.s.Token.gone1", "Scene.s.Token.gone2"] } } });
+    assert.equal(states(twice), "Caster gm");
+  });
+  await check("he-47 Heal beside a dead creature leaves the dead one; two tokens of one actor are healed once", async () => {
+    const hurt = x => x.system.attributes.hp.value,
+      a = actor({ name: "Fighter", hp: 30 }),
+      dead = goblin();
+    dead.system.attributes.hp.value = 0;
+    dead.dead = true;
+    let s = item("Heal", me);
+    await cast(me, s, a, dead);
+    await damage(me, s, 8, [dead, a]);
+    assert.deepEqual([hurt(a), hurt(dead)], [38, 0]);
+    const twin = w.know({ ...a.token, uuid: `${a.token.uuid}b`, id: `${a.token.id}b`, actor: a });
+    s = item("Heal", me);
+    await cast(me, s, a);
+    const m = await damage(me, s, 8, [a], { [TB]: { targetHelper: { targets: [a.token.uuid, twin.uuid] } } });
+    assert.equal(hurt(a), 46);
+    assert.equal(Object.keys(m.flags[ID].spellDamage.rows).length, 2);
+  });
+  await check("he-48 Percussive Impact's deafness is longer at higher ranks; a reroll that an image took takes the first hit's effect off", async () => {
+    const html = BOOK.spells["Percussive Impact"].system.description.value;
+    for (const [rank, want] of [[3, "for 1 round."], [4, "for 1 round."], [5, "for 3 rounds."], [7, "for 5 rounds."], [9, "for 7 rounds."]])
+      assert.ok(LO.longerConditions(html, 3, rank).includes(`{Deafened} ${want}`), `rank ${rank}`);
+    const g = goblin(),
+      s = item("Tangle Vine", me);
+    await cast(me, s, g);
+    await (await attack(me, s, g, 2)).delete();
+    assert.equal(fx(g), "Spell Effect: Tangle Vine");
+    await post(me, s, { type: "attack-roll", outcome: "success", isReroll: true, target: { token: g.token.uuid, actor: g.uuid } }, { flags: { [ID]: { mirror: { why: "image" } } } });
+    assert.equal(fx(g), "");
   });
   await check("he-44 Tangle Vine lasts a round at 1st rank, two from 2nd, a minute from 4th", async () => {
     for (const [rank, value, unit] of [

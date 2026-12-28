@@ -38,6 +38,7 @@ What an action leaves behind, put on by itself: Treat Wounds and Battle Medicine
 - **Two creatures with one name are two creatures** (0.14.11): a second Bandit may Demoralize the hero the first one did. The name only speaks for an effect that doesn't say whose it is.
 - **Demoralize is auditory, so a deafened creature isn't frightened by it** (0.14.14), unless the one who does it has Intimidating Glare, which needs no words.
 - **A Demoralize or Battle Medicine immunity that has run out blocks nothing** (0.14.14), where a world keeps such effects on the sheet.
+- **A glare is visual** (0.14.14): with Intimidating Glare a creature immune to visual effects (a blinded one) isn't frightened, in place of the auditory test.
 
 ## How it works
 - Cards (`afterKind`, pure): `medicine` is PF2e's own Treat Wounds check (a check with `action:treat-wounds` and the action's healing trait; the healing roll that follows copies that context but points back at the check, and Workbench's own check is a bare Medicine roll with no traits); `workbench` is Workbench's result card (`flags.treat_wounds_battle_medicine` `{ id: the patient's token id, healerId, dos }`, Battle Medicine when its flavor says so); `treat-poison`, `treat-disease`, `demoralize` by their roll options; `damage` a damage-taken card.

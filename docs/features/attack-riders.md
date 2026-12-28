@@ -18,6 +18,8 @@ What a spell attack's hit gives beyond its damage goes on the target by itself: 
 - **A linked effect goes on the target** only when the words give the target something (a penalty, a weakness); the caster's own gain is never put on the target.
 - **The Runner's attacks are the Runner's** (cm-1). Part of the spell saves setting.
 - **A critical that a mirror image took gives a hit's rider** (0.14.14): the image turns it into a hit, for the rider as for the damage. The same for a Strike's riders that need a critical hit (riders.mjs) and for an ability used after the Strike (abilityconds.mjs).
+- **A reroll that a mirror image took is a miss** (0.14.14): what the first hit gave comes off.
+- **A condition's longer time at a higher rank** (0.14.14; `longerConditions`): "the duration of the deafened condition increases by 2 rounds" for each step (Percussive Impact). Only spell attacks: the one official save spell that says so keeps its text's own time.
 
 ## How it works
 `attackRider` (main.mjs) queues `onSpellAttack` once the card's flat checks and the target's Mirror Image are queued. It gets the words of the attack's degree (`attackWords`, `attackResult`) and hands them to the save reader, `onSpellSave`, in the slot "attack", so the line, the Undo and the reroll are the save reader's own.

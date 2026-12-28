@@ -7,6 +7,7 @@ import { ownedElsewhere } from "./buffs.mjs";
 import { mirrorSettled } from "./mirror.mjs";
 import { targetOf } from "./riders.mjs";
 import { localized, onSpellSave, spellSavesOn } from "./spellsaves.mjs";
+import { longerConditions } from "./logic.mjs";
 import { effectLinks } from "./spellsavelogic.mjs";
 import { attackResult } from "./attacklogic.mjs";
 
@@ -29,9 +30,14 @@ export async function onSpellAttack(message) {
     actor = await targetOf(message);
   if (!spell || !actor || spell.system?.ritual || spell.system?.defense?.save) return null; /* one with a save as well: its results are the save's */
   const image = (await mirrorSettled(message, actor, { wait: 0 }).catch(() => null))?.why;
-  if (image === "image") return null;
-  const degree = image === "crit" ? Math.min(rolled, 2) : rolled; /* 0.14.14: a critical an image took is a hit */
-  const html = localized(spell.description ?? spell.system?.description?.value),
+  if (image === "image" && !ctx.isReroll) return null;
+  /* 0.14.14: a critical an image took is a hit; a reroll an image took is a miss, so the first hit's comes off */
+  const degree = image === "image" ? Math.min(rolled, 1) : image === "crit" ? Math.min(rolled, 2) : rolled;
+  const html = longerConditions(
+      localized(spell.description ?? spell.system?.description?.value),
+      spell.system?.level?.value ?? spell.rank,
+      Number(message.flags.pf2e.origin.castRank) || spell.rank
+    ),
     result = attackResult(html, degree, { links: effectLinks(html), own: Object.values(spell.system?.damage ?? {}) });
   if (!result && !ctx.isReroll) return null;
   const token = (ctx.target?.token ? await fromUuid(ctx.target.token).catch(() => null) : null) ?? tokenOf(actor);

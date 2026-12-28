@@ -207,8 +207,8 @@ export function anyLine(a, b, blocked) {
   return own(a).some(p => to.some(q => !blocked(p, q)));
 }
 
-/** 0.14.14: how many the GM's picks have used up: one who turned out immune, or had died, leaves the pick to another. */
-export const pickedCount = rows => rows.filter(r => r.picked && ["on", "renewed", "already", "choice", "missing", "error"].includes(r.state)).length;
+/** 0.14.14: how many got it by the GM's picks: one it couldn't go on (immune, no fitting weapon) leaves the pick to another. */
+export const pickedCount = rows => rows.filter(r => r.picked && ["on", "renewed", "already"].includes(r.state)).length;
 
 /** The card's words. rows: [{ name, state, immune?, hidden? }]; states: on, renewed, already, immune, choice, missing, error,
     foe (not an ally: left to the GM), gm (no target picked), notself (the spell is only for others),
@@ -290,6 +290,19 @@ function heightenedAt(html, rank) {
   for (const m of s.matchAll(/<strong>\s*Heightened\s*\((\d+)(?:st|nd|rd|th)\)\s*<\/strong>([\s\S]*?)(?=<strong>\s*Heightened|<\/p>|<hr|$)/gi))
     if (Number(m[1]) <= Number(rank)) out.push({ from: Number(m[1]), text: m[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() });
   return out.sort((a, b) => b.from - a.from);
+}
+
+/** "Heightened (+2) ... the duration of the deafened condition increases by 2 rounds": the text with that condition's time as it is at this
+    rank (Percussive Impact). base: the spell's own rank. */
+export function longerConditions(html, base, rank) {
+  let s = String(html ?? "");
+  for (const m of [...s.matchAll(/<strong>\s*Heightened\s*\(\+(\d+)\)\s*<\/strong>([\s\S]*?)(?=<strong>\s*Heightened|<\/p>|<hr|$)/gi)]) {
+    const steps = Math.floor((Number(rank) - Number(base)) / Number(m[1])),
+      more = /\bduration of the ([a-z-]+) condition increases by (\d+) rounds?\b/i.exec(m[2].replace(/<[^>]+>/g, " "));
+    if (!(steps > 0) || !more) continue;
+    s = s.replace(new RegExp(`(\\{${more[1]}(?: \\d+)?\\} for )(\\d+) rounds?\\b`, "gi"), (_, lead, n) => `${lead}${Number(n) + steps * Number(more[2])} rounds`);
+  }
+  return s;
 }
 
 const COUNT = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };

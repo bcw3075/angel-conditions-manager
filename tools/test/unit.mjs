@@ -797,6 +797,8 @@ t("after: durations and results", () => {
   assert.equal(frightenedImmunity(["fire"]), null);
   assert.equal(frightenedImmunity(["auditory"]), "auditory", "Demoralize is auditory (0.14.14)");
   assert.equal(frightenedImmunity(["auditory"], { seen: true }), null, "a glare isn't");
+  assert.equal(frightenedImmunity(["visual"], { seen: true }), "visual", "a glare is seen");
+  assert.equal(frightenedImmunity(["visual"]), null);
   assert.deepEqual(["criticalFailure", "failure", "success", "criticalSuccess", "x", 2].map(degreeOf), [0, 1, 2, 3, null, 2]);
   assert.equal(durationWords({ value: 1, unit: "hours" }), "1 hour");
   assert.equal(durationWords({ value: 10, unit: "minutes" }), "10 minutes");

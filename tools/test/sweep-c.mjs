@@ -386,6 +386,29 @@ export async function sweepC(root = new URL("../../", import.meta.url).href) {
     assert.match(cardWords("Haste", [...["A", "B", "C", "D"].map(x => row(x, "on", { picked: true })), ...["E", "F", "G"].map(x => row(x, "pick"))]).join(" "), /2 more can get it: pick from E, F and G/);
     assert.equal(rows(await cast(me, spell(me, "Heroism", { target: "1 creature", duration: "10 minutes" }), foe, one)), "Bandit foe, Fighter on");
   });
+  await check("0.14.14: a pick stays used when a voided check comes later; one it can't go on leaves the pick; the Undo takes the picks off first", async () => {
+    const [me, one, two] = scene(someone("Cleric"), someone("Fighter", { at: 1 }), someone("Rogue", { at: 2 })),
+      s = (target = "1 creature") => spell(me, "Heroism", { target, duration: "10 minutes" }),
+      pick = (m, a) => later(() => B.handleCast(m, { only: [a.token.uuid], picked: true }));
+    let m = await cast(me, s(), one, two);
+    await m.update({ [`flags.${ID}.flat`]: { blocked: [two.token.uuid], secret: [] } });
+    await pick(m, one);
+    one.dead = true;
+    await m.update({ [`flags.${ID}.flat`]: { blocked: [], secret: [] } });
+    await later(() => B.handleCast(m, { only: [two.token.uuid] }));
+    assert.equal(effects(two), "");
+    one.dead = false;
+    /* the caster always has it: the first Undo asks the pick again, the second ends it */
+    const [cleric, a, b, c] = scene(someone("Cleric"), someone("A", { at: 1 }), someone("B", { at: 2 }), someone("C", { at: 3 })),
+      herd = spell(cleric, "Heroism", { target: "you and up to 2 willing creatures", duration: "10 minutes" });
+    m = await cast(cleric, herd, a, b, c);
+    assert.equal(rows(m), "Cleric on, A pick, B pick, C pick");
+    await pick(m, a);
+    await later(() => B.undo(m));
+    assert.deepEqual([rows(m), effects(a), effects(cleric) !== "", m.flags[ID].buff.undone], ["Cleric on, B pick, C pick, A pick", "", true, false]);
+    await later(() => B.undo(m));
+    assert.deepEqual([effects(cleric), m.flags[ID].buff.undone], ["", true]);
+  });
   await check("0.14.14: a spell that takes three, with four targeted: the GM picks three, then nobody is asked about", async () => {
     const [me, ...four] = scene(someone("Cleric"), ...["A", "B", "C", "D"].map((x, i) => someone(x, { at: i + 1 }))),
       s = () => spell(me, "Infuse Vitality", { target: "1 to 3 willing creatures", duration: "1 minute" });

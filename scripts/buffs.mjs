@@ -184,14 +184,16 @@ export async function handleCast(message, { blocked = [], secret = [], lost = fa
     } else {
       const tb = message.flags?.["pf2e-toolbelt"]?.targetHelper?.targets ?? [];
       const uuids = [...new Set([...(message.flags?.[ID]?.targets ?? []), ...tb])];
-      const toks = (await Promise.all(uuids.map(u => fromUuid(u).catch(() => null)))).filter(
+      const docs = await Promise.all(uuids.map(u => fromUuid(u).catch(() => null)));
+      const toks = docs.filter(
         t => t?.actor && (!shape.loose || t.actor === caster || t.actor.isAllyOf?.(caster))
       ); /* 0.14.11: an enemy still targeted from the last action isn't who carries the light */
       const notSelf = onlyForOthers(spell.system?.description?.value),
         line = spell.system?.target?.value,
         odd = actor => wrongKind(line, !!actor.traits?.has?.("undead"));
-      if (!toks.length && only) {
+      if (!toks.length && (only || (docs.length && !docs.some(Boolean)))) {
         /* 0.14.14: whoever was meant is gone: never the caster instead */
+        if (!only) rows.push({ name: caster.name, state: "gm" });
       } else if (!toks.length) {
         if (shape.loose || (!notSelf && noTargetFallback(line, spell.system?.area) === "caster" && !odd(caster))) await put(token, caster, true);
         else rows.push({ name: caster.name, state: "gm" });
@@ -202,12 +204,15 @@ export async function handleCast(message, { blocked = [], secret = [], lost = fa
          gets it by itself and the GM picks. Who can't have it anyway isn't counted; an area takes whoever is in it. */
       const able = t =>
         !(t.actor !== caster && t.id !== token?.id && !t.actor.isAllyOf?.(caster)) &&
-        !((t.actor === caster || t.id === token?.id) && (notSelf || casterToo(line))) &&
+        /* Lay on Hands on the champion too: healed, if not given the effect, so it may be the one meant */
+        !((t.actor === caster || t.id === token?.id) && ((notSelf && !(spell.system?.traits?.value ?? []).includes("healing")) || casterToo(line))) &&
         !odd(t.actor) &&
         !isDead(t.actor) &&
         !cooling(t.actor);
       const limit = shape.loose ? 1 : spell.system?.area ? null : targetLimit(line, spell.system?.description?.value, rank);
-      const many = !picked && limit != null && new Set(toks.filter(able).map(t => t.actor.uuid)).size > limit;
+      /* the GM was asked on this card before: a voided check's target is asked about too, whatever became of the others since */
+      const asked = (message.flags?.[ID]?.buff?.rows ?? []).some(r => r.limit != null);
+      const many = !picked && limit != null && (asked || new Set(toks.filter(able).map(t => t.actor.uuid)).size > limit);
       for (const t of toks) {
         if (keep && !keep.has(t.uuid)) continue;
         if (skip.has(t.uuid)) {
@@ -233,7 +238,8 @@ export async function handleCast(message, { blocked = [], secret = [], lost = fa
           continue;
         } /* 0.6.1: a dead ally is no creature to buff, as in an area */
         if (many && !(self && casterToo(line))) {
-          rows.push({ name: t.name, state: "pick", hidden: true, token: t.uuid, actor: t.actor.uuid, limit });
+          if (!rows.some(r => r.state === "pick" && r.actor === t.actor.uuid)) /* two tokens of one actor: one button */
+            rows.push({ name: t.name, state: "pick", hidden: true, token: t.uuid, actor: t.actor.uuid, limit });
           continue;
         }
         await put(t, t.actor, self);
@@ -276,8 +282,10 @@ export async function undo(message) {
   return undoOnce(message, "buff", async buff => {
     let found = 0,
       gone = 0;
+    /* 0.14.14: the GM's picks come off first and are asked again, so a wrong press is put right on the card; the rest with the next Undo */
+    const repick = (buff.rows ?? []).some(r => r.picked && (r.effect || r.imm));
     for (const r of buff.rows ?? []) {
-      if (!r.effect && !r.imm) continue;
+      if ((!r.effect && !r.imm) || (repick && !r.picked)) continue;
       /* 0.14.4: the token may be off the scene by now: the creature itself, then (an unlinked token's went with it, and the effect too) */
       const doc = (r.token ? await fromUuid(r.token).catch(() => null) : null) ?? (await fromUuid(r.actor).catch(() => null)),
         actor = doc?.actor ?? doc;
@@ -294,9 +302,8 @@ export async function undo(message) {
       tellAsker(`${effectWords(buff.effect)}: whoever has it can't be found, so nothing was undone.`);
       return false; /* 0.14.4: not "undone" when nothing was */
     }
-    /* 0.14.14: all it took off were the GM's picks: they are asked again, so a wrong press is put right on the card */
     const rows = buff.rows ?? [];
-    if (rows.some(r => r.picked) && rows.every(r => r.picked || !(r.effect || r.imm)))
+    if (repick)
       return {
         [`flags.${ID}.buff.rows`]: rows.map(r =>
           r.picked || r.state === "spare" ? { name: r.name, state: "pick", hidden: true, token: r.token, actor: r.actor, limit: r.limit } : r

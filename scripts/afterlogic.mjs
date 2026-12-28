@@ -122,11 +122,11 @@ export function demoralizeImmunity({ degree = null, own = [], theirs = [], elf =
 export const treatBonus = degree => (degree === 3 ? 4 : degree === 2 ? 2 : degree === 0 ? -2 : null);
 
 /** Which immunity types stop Demoralize's frightened (its traits: auditory, concentrate, emotion, fear, mental). immunities: the
-    target's immunity types; seen: it was a glare, not words (Intimidating Glare: no auditory trait). Answers the one found, or null. */
+    target's immunity types; seen: it was a glare, not words (Intimidating Glare: visual instead of auditory). Answers the one found, or null. */
 export function frightenedImmunity(immunities, { seen = false } = {}) {
   const im = new Set(immunities ?? []);
-  /* 0.14.14: a deafened creature is immune to auditory effects */
-  return ["frightened", "fear-effects", "emotion", "mental", ...(seen ? [] : ["auditory"])].find(x => im.has(x)) ?? null;
+  /* 0.14.14: a deafened creature is immune to auditory effects, a blinded one to visual */
+  return ["frightened", "fear-effects", "emotion", "mental", seen ? "visual" : "auditory"].find(x => im.has(x)) ?? null;
 }
 
 /** "1 hour", "10 minutes", "1 day". */
