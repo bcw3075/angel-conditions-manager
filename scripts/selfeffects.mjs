@@ -2,7 +2,7 @@
    "Apply effect" button; the effect goes on as the card arrives (the buffs setting), with the GM's Undo, and a creature in one stance
    leaves the other. What can't last while its bearer is unconscious (a stance, the kinetic aura, Rage) ends then, and the kinetic
    aura ends with an overflow impulse. Runs on the active GM's page. */
-import { ID, applyEffect, nameHidden } from "./effect.mjs";
+import { ID, applyEffect, nameHidden, switchOn } from "./effect.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { itemOf } from "./counteract.mjs";
 import { docSync, esc, gmIds, isActiveGM, later, tokenOf } from "./shared.mjs";
@@ -117,6 +117,11 @@ export function selfEffectHooks() {
   });
   Hooks.on("createItem", (item, options) => {
     if (!isActiveGM() || !on() || options?.[ID]?.raw || !item.actor) return;
+    /* live test 0.14.11: PF2e Toolbelt's "Actionable" (and PF2e's button) put an action's own effect on from the player's page: its switch
+       (Channeler's Stance's bonus) goes on there too, as it does when this module puts it on */
+    const by = item.type === "effect" && !item.flags?.[ID] ? docSync(item.system?.context?.origin?.item) : null;
+    if (by?.system?.selfEffect && by.actor === item.actor && by.system.selfEffect.uuid === sourceOf(item))
+      later(() => (item.actor.items.has(item.id) ? switchOn(item.actor, item) : null), "an action's own effect, switched on");
     /* a stance put on with PF2e's own button (its effect asks a choice), or dragged on: the one before it ends all the same */
     if (item.type === "effect" && !item.flags?.[ID] && isStance(factsOf(item)))
       later(() => endThem(item.actor, item.actor.items.has(item.id) ? item.actor.itemTypes.effect.filter(e => e.id !== item.id && isStance(factsOf(e))) : [], "stance"), "a stance's end");

@@ -177,7 +177,7 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
       ...context,
     });
   const attack = (who, it, t, d, more = {}) =>
-    post(who, it, { type: "spell-attack-roll", outcome: DEGREES[d], target: { token: t.token.uuid, actor: t.uuid }, ...more });
+    post(who, it, { type: "attack-roll", outcome: DEGREES[d], target: { token: t.token.uuid, actor: t.uuid }, ...more });
   const damage = (who, it, total, t = [], flags = at(t)) => {
     const parts = Object.values(it.system.damage ?? {}),
       r = new w.DamageRoll("1d8", total);
@@ -281,6 +281,36 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
       assert.equal(lost(g), -18);
     }
   );
+  await check("he-33 a Toolbelt save row that moves to the damage card is the same save: its persistent damage goes on once, a reroll there replaces it, the next round's save counts anew", async () => {
+    const s = item("Earth's Bile", me),
+      row = (d, die) => ({ null: { dc: 17, basic: true, statistic: "reflex", saves: { [g.token.id]: { die, value: die + 7, success: ["criticalFailure", "failure", "success", "criticalSuccess"][d], statistic: "reflex", roll: `r${die}` } } } }),
+      g = goblin(),
+      write = async (m, saveVariants) => {
+        await m.update({ [`flags.${TB}.targetHelper`]: { item: s.uuid, targets: [`Scene.s.Token.${g.token.id}`], saveVariants } });
+        await idle();
+      },
+      clear = async m => {
+        delete m.flags[TB];
+        await idle();
+      };
+    canvas.scene = { tokens: { get: id => (id === g.token.id ? g.token : null) } };
+    const known = globalThis.fromUuid;
+    globalThis.fromUuid = async u => (u.endsWith(`.Token.${g.token.id}`) ? g.token : known(u));
+    const c = await cast(me, s, g);
+    await write(c, row(1, 5));
+    assert.equal(lost(g), -10);
+    await clear(c);
+    const d = await damage(me, s, 8, [g]);
+    await write(d, row(1, 5));
+    assert.equal(lost(g), -18, "moved, not saved again");
+    await write(d, row(2, 12));
+    assert.equal(lost(g), -4, "rerolled into a success");
+    await write(d, row(1, 6));
+    const d2 = await damage(me, s, 8, [g]);
+    await write(d2, row(1, 6));
+    assert.equal(lost(g), -36, "a second round's save with the same die");
+    globalThis.fromUuid = known;
+  });
   await check("he-6 Force Barrage: three shards rolled one by one at one target all count", async () => {
     const g = goblin(),
       s = item("Force Barrage", me);
@@ -443,6 +473,28 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     Object.assign(a.token, { x: 2000, y: 1000 });
     await damage(a, s, 3, [], picks(c));
     assert.deepEqual([lost(b), lost(c)], [3, 3]);
+  });
+  await check("he-34 Garden of Healing as PF2e plays it (an aura spell has no area to place): each creature within 10 feet of the caster now, whoever is targeted; a dead goblin stays dead", async () => {
+    const a = actor({ name: "Healer", max: 100, at: [10, 10] }),
+      b = actor({ name: "Near", max: 100, at: [11, 10] }),
+      c = actor({ name: "Far", max: 100, at: [21, 10] }),
+      g = goblin({ max: 100, at: [10, 11] }),
+      dead = goblin({ max: 100, hp: 0, at: [9, 10] }),
+      s = item("Garden of Healing", a);
+    Object.defineProperty(dead, "isDead", { value: true });
+    table(a, b, c, g, dead);
+    const was = lost(dead);
+    await cast(a, s);
+    await damage(a, s, 3, [], at([g]));
+    assert.deepEqual([a, b, c, g].map(lost), [3, 3, 0, 3]);
+    assert.equal(lost(dead), was);
+    await w.pass(6);
+    Object.assign(a.token, { x: 2000, y: 1000 });
+    await damage(a, s, 3);
+    assert.deepEqual([a, b, c, g].map(lost), [6, 3, 3, 3]);
+    for (const [n, want] of [["Garden of Healing", true], ["Heal", false], ["Earth's Bile", false]])
+      assert.equal(LG.pulses(BOOK.spells[n].system.description.value, BOOK.spells[n].system.traits.value), want, n);
+    assert.equal(LG.pulses("<p>A creature other than you that enters the area or ends its turn within the area takes 2d6 cold damage.</p>", ["aura"]), false);
   });
   await check("he-14 a sustained burst aimed anew each round (Earth's Bile) strikes who is in the new burst, not the old one", async () => {
     const a = actor({ name: "Caster", at: [10, 10] }),
@@ -687,6 +739,45 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     await SE.undoSpellEnd(w.cards("spellEnd").at(-1));
     await idle();
     assert.match(fx(a), /Wolf Stance/);
+  });
+  await check("he-35 a stance PF2e Toolbelt's Use button put on (from the player's page): its own switch goes on too", async () => {
+    const a = actor({ name: "Animist" }),
+      uuid = BOOK.actions["Channeler's Stance"].system.selfEffect.uuid,
+      act = item("Channeler's Stance", a),
+      flips = [];
+    a.toggleRollOption = async (...x) => flips.push(x);
+    const known = globalThis.fromUuidSync;
+    globalThis.fromUuidSync = u => (u === "its-action" ? { ...act, actor: a, system: act.system } : known?.(u));
+    const [e] = await a.createEmbeddedDocuments("Item", [
+      { type: "effect", name: BOOK.effects[uuid].name, flags: {}, _stats: { compendiumSource: uuid }, system: { ...structuredClone(BOOK.effects[uuid].system), context: { origin: { item: "its-action" } } } },
+    ]);
+    await idle();
+    globalThis.fromUuidSync = known;
+    assert.deepEqual(flips, [["all", "channelers-stance", e.id, true]]);
+  });
+  await check("he-36 Grease as PF2e 8.7.2 prints it (no links to tell its saves apart): prone when it stands in the grease, else both results go to the GM", async () => {
+    const printed =
+      "<p>You conjure grease, choosing an area or target.</p><ul><li><p><strong>Area</strong> <strong>[4 contiguous @Template[square|distance:5]{5-foot squares}]</strong> All solid ground in the area is covered with grease. Each creature standing on the greasy surface must succeed at a Reflex save or an Acrobatics check against your spell DC or fall @UUID[Compendium.pf2e.conditionitems.Item.j91X7x0XSomq8d60]{Prone}. Creatures using an action to move onto the greasy surface during the spell's duration must attempt either a Reflex save or an Acrobatics check to @UUID[Compendium.pf2e.actionspf2e.Item.M76ycLAqHoAgbcej]{Balance}. A creature that Steps or Crawls doesn't have to attempt a check or save.</p></li><li><p><strong>Target</strong> <strong>[1 object of Bulk 1 or less]</strong> If you Cast the Spell on an unattended object, anyone trying to pick up the object must succeed at an Acrobatics check or Reflex save against your spell DC to do so. If you target an attended object, the creature that has the object must attempt an Acrobatics check or Reflex save. On a failure, the holder or wielder takes a –2 circumstance penalty to all checks that involve using the object; on a critical failure, the holder or wielder releases the item. The object lands in an adjacent square of the GM's choice.</p></li></ul>";
+    for (const [inside, d, want] of [
+      [true, 2, ""],
+      [true, 1, "prone"],
+      [true, 0, "prone"],
+      [false, 1, ""],
+    ]) {
+      const wizard = actor({ name: "Wizard", at: [2, 2] }),
+        g = goblin({ at: [10, 10] }),
+        scene = table(wizard, g),
+        s = item("Grease", wizard);
+      s.description = s.system.description.value = printed;
+      s.system.defense = { save: { statistic: "reflex", basic: false } };
+      const m = await cast(wizard, s, g);
+      area(scene, m, s, "square", inside ? 10.5 : 20.5, 10.5, 2);
+      const c = await save(g, s, d);
+      assert.equal(conds(g), want, `${inside ? "in" : "out of"} the grease, ${DEGREES[d]}`);
+      const rows = c.flags[ID]?.spellSaves?.save?.rows ?? [];
+      if (inside) assert.ok(!rows.some(r => r.state !== "on"), JSON.stringify(rows));
+      else assert.match(rows[0].text, /in the area: It falls Prone.*for an object: .*–2 circumstance penalty/);
+    }
   });
   await check("he-32 an overflow impulse with an effect of its own (Lava Leap) ends the kinetic aura; its own effect, beside a save, stays on its button", async () => {
     const a = actor({ name: "Kineticist" });

@@ -68,7 +68,7 @@ export function factsOf(spell, rank = null) {
 
 /** Is the line from one token's centre to another's free of walls that block movement (line of effect)? Only checked when this page
     has that scene drawn; otherwise true. */
-function lineOfEffect(scene, a, b) {
+export function lineOfEffect(scene, a, b) {
   if (canvas?.scene?.id !== scene.id || !a.object || !b.object) return true;
   try {
     return !CONFIG.Canvas.polygonBackends.move.testCollision(a.object.center, b.object.center, { type: "move", mode: "any" });

@@ -375,7 +375,7 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
       const a = goblin(),
         s = item(name);
       await cast(s, a);
-      await post(s, { type: "spell-attack-roll", outcome: DEGREES[degree], target: { token: a.token.uuid }, options: [] });
+      await post(s, { type: "attack-roll", outcome: DEGREES[degree], target: { token: a.token.uuid }, options: [] });
       const m = await damage(s, 20);
       assert.deepEqual([name, degree, hurt(a), m.flags[ID].spellDamage.rows[a.token.id].state], [name, degree, 0, state]);
     }

@@ -200,7 +200,12 @@ export async function applyEffect(
       "Item",
       mine.map(e => e.id).filter(id => actor.items.has(id))
     );
-  /* a toggle the effect itself carries starts off when made by script (tools repo traps): switch on the plain ones */
+  await switchOn(actor, eff);
+  return { state: old.length ? "renewed" : "on", effect: eff, old };
+}
+
+/** A toggle an effect itself carries starts off when made by script (tools repo traps): switch on the plain ones. */
+export async function switchOn(actor, eff) {
   for (const r of eff?.system?.rules ?? [])
     if (
       r.key === "RollOption" &&
@@ -212,5 +217,4 @@ export async function applyEffect(
       !String(r.option).includes("{")
     )
       await actor.toggleRollOption(r.domain ?? "all", r.option, eff.id, true).catch(e => console.warn(`${ID} | toggle`, e));
-  return { state: old.length ? "renewed" : "on", effect: eff, old };
 }

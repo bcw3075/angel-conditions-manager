@@ -405,7 +405,7 @@ export async function featureTests(root = new URL("../../", import.meta.url).hre
   const cast = (caster, item, ...targets) => post(caster, item, null, { flags: { [ID]: { targets: targets.map(t => t.token.uuid) } } });
   const save = (who, item, degree, more = {}) => post(who, item, { type: "saving-throw", outcome: DEGREES[degree], ...more });
   const attackAt = (caster, item, target, degree) =>
-    post(caster, item, { type: "spell-attack-roll", outcome: DEGREES[degree], target: { token: target.token.uuid } });
+    post(caster, item, { type: "attack-roll", outcome: DEGREES[degree], target: { token: target.token.uuid } });
   const damage = (caster, item, total) => post(caster, item, { type: "damage-roll", options: [] }, { rolls: [new w.DamageRoll("4d6", total)] });
   const hp = a => a.system.attributes.hp.value;
   const row = (m, a) => m.flags[ID].spellDamage.rows[a.token.id];

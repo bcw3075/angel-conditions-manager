@@ -148,6 +148,22 @@ export function healsItsCaster(html) {
   return !/\ball(?:y|ies|ied)\b/i.test(t) || /\byou (?:and|or)\b|\b(?:and|or) you\b|\bincluding you(?:rself)?\b/i.test(t);
 }
 
+/** 0.14.11 live test: does a spell with the aura trait strike or heal everyone around its caster at once ("a pulse of renewing energy that heals
+    each creature within the emanation": Garden of Healing)? PF2e gives such a spell no area to place. An aura that acts as a creature enters,
+    starts or ends its turn in it (Diamond Dust) doesn't, nor one whose caster chooses the creatures. */
+export function pulses(html, traits = []) {
+  return (
+    traits.includes("aura") &&
+    plainText(html)
+      .split(/(?<=[.!])\s+/)
+      .some(
+        x =>
+          /\b(?:heals?|damages?|deals? [^.]*damage to) (?:each|all) (?:living )?creatures? (?:with)?in (?:the|its|your|this) (?:emanation|area|aura)\b|\beach creature (?:with)?in (?:the|its|your|this) (?:emanation|area|aura) (?:takes|regains)\b/i.test(x) &&
+          !/\b(?:enters?|(?:starts?|ends?) (?:its|their) turns?|of your choice|you choose)\b/i.test(x)
+      )
+  );
+}
+
 /** 0.14.11: how many damage rolls of one cast may strike the same creature: 1, or for a volley whose shots are aimed one by one ("You
     choose the target for each shard individually") the most it can fire: one for each action, up to three, and one more for each when
     heightened ("Heightened (+2) You fire one additional shard with each action you spend"). */

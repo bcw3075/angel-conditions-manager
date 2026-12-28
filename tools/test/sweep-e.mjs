@@ -713,7 +713,7 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
       b = w.mk("Goblin", "opposition", 1),
       bite = outcome =>
         w.post(a, {
-          context: { type: "spell-attack-roll", outcome, options: ["item:slug:gluttons-jaws", "item:rank:3"], target: { actor: b.uuid, token: b.token.uuid } },
+          context: { type: "attack-roll", outcome, options: ["item:slug:gluttons-jaws", "item:rank:3"], target: { actor: b.uuid, token: b.token.uuid } },
           origin: { actor: a.uuid, uuid: `${a.uuid}.Item.gj`, type: "spell" },
         });
     await bite("failure");

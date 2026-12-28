@@ -1620,6 +1620,22 @@ export function askedFor(html, stat, options) {
 }
 const SAVES = new Set(["fortitude", "reflex", "will"]);
 
+/** 0.14.11: a spell cast in one of two ways, an area or an object, whose text names the same save for both with nothing in the roll to tell
+    them apart (Grease as PF2e 8.7.2 prints it; its later text has links, read by askedFor). Answers { area, object }: the area's save as one
+    sentence, the object's whole text; or null for any other text. */
+export function twoWays(html, stat) {
+  const s = String(html ?? "");
+  if (!SAVES.has(stat) || /@Check\[/.test(s)) return null;
+  const way = name => new RegExp(`<li>\\s*(?:<p>)?\\s*<strong>\\s*${name}\\s*</strong>([\\s\\S]*?)</li>`, "i").exec(s)?.[1];
+  const area = way("Area"),
+    object = way("Target");
+  if (!area || !object || !new RegExp(`\\b${stat} save\\b`, "i").test(object)) return null;
+  const said = new RegExp(`\\bmust succeed at an? ${stat} save\\b[^.]*\\bor (?:[^.@]|@UUID\\[[^\\]]*\\])*`, "i").exec(area)?.[0];
+  if (!said) return null;
+  const one = `<p>${said.replace(/ or an? [A-Z][a-z]+ check\b/, "")}.</p>`;
+  return Object.keys(degreeTexts(one)).length ? { area: one, object: `<p>${object}</p>` } : null;
+}
+
 /** The save's own words for a handed-over row (0.13.7: the table couldn't tell what a monster's spell save came to): "Test Hero: 19 vs DC 27, failure." */
 export function saveHead(name, save) {
   const deg = ["critical failure", "failure", "success", "critical success"][save?.degree] ?? "rolled";

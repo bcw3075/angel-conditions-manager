@@ -25,7 +25,8 @@ import {
   damageKept,
   tellAsker,
 } from "./shared.mjs";
-import { ownedElsewhere } from "./buffs.mjs";
+import { lineOfEffect, ownedElsewhere } from "./buffs.mjs";
+import { feetBetween, spaceOf } from "./logic.mjs";
 import {
   degreeOf,
   planTarget,
@@ -40,6 +41,7 @@ import {
   lingeringOnly,
   AFTER_HEALING,
   aimedAnew,
+  pulses,
 } from "./spelldamagelogic.mjs";
 import { otherSave } from "./spellsavelogic.mjs";
 import { effectImmunity } from "./immunitylogic.mjs";
@@ -213,10 +215,42 @@ function tokensIn(region, message, { withCaster = false, moved = null } = {}) {
   return out;
 }
 
+/** 0.14.11: does this creature stand in an area placed from that spell (its uuid)? For a spell whose text asks who is in it (Grease). */
+export const standsIn = (token, uuid) =>
+  !!uuid &&
+  (token?.parent?.regions ?? []).some(
+    r =>
+      r.flags?.pf2e?.origin?.uuid === uuid &&
+      squareCentres(token.x, token.y, token.width, token.height, token.parent.grid?.size ?? 100).some(p =>
+        r.testPoint({ ...p, elevation: token.elevation ?? 0 })
+      )
+  );
+
 const natureOf = actor => ({ undeadHealing: !!actor?.attributes?.hp?.negativeHealing, mode: actor?.modeOfBeing ?? null });
 /** Did an earlier damage card of this cast already read this area? */
 const earlierIn = (span, area) =>
   span.all.slice(span.from, span.at).some(m => m.flags?.pf2e?.origin?.uuid === span.origin && m.flags?.[ID]?.spellDamage?.area === area);
+
+/** A dead creature no player owns: an area's healing doesn't raise it. */
+const corpse = actor => !!actor?.isDead && !actor.hasPlayerOwner;
+/** 0.14.11: the creatures a spell's pulse reaches now, its caster at the middle: "each creature", so whoever is targeted narrows nothing. Settled
+    once, like an area's. */
+function around(message, spell, rollFacts) {
+  const caster = casterToken(message),
+    scene = caster?.parent,
+    rec = message.flags?.[ID]?.spellDamage;
+  if (!scene) return [];
+  if (rec?.from === "pulse") return Object.keys(rec.rows ?? {}).map(id => scene.tokens.get(id)).filter(t => t?.actor);
+  const size = scene.grid?.size ?? 100,
+    here = spaceOf(caster, size),
+    reach = Number(spell.area?.value ?? spell.system?.area?.value) || 0,
+    own = healsItsCaster(textOf(spell)) && meets(rollFacts, natureOf(caster.actor)) === "heal";
+  return [...scene.tokens].filter(t =>
+    t.id === caster.id
+      ? own
+      : t.actor?.isOfType?.("creature") && !(rollFacts.healing && corpse(t.actor)) && feetBetween(here, spaceOf(t, size), scene.grid?.distance ?? 5) <= reach && lineOfEffect(scene, caster, t)
+  );
+}
 
 /** The damage card's targets, as token documents, and where they came from. An area spell whose area was placed takes the creatures in
     it (review 6: a target left over from an earlier turn is not the Fireball's), narrowed to the card's Toolbelt targets inside it when
@@ -239,7 +273,7 @@ function targetsOf(message, span, spell, rollFacts) {
     /* 0.14.11: an emanation that heals each creature heals its creator too (Heal, Garden of Healing) */
     const withCaster =
       !!caster?.actor && healsItsCaster(textOf(spell)) && meets(rollFacts, natureOf(caster.actor)) === "heal";
-    const inside = tokensIn(area, message, { withCaster, moved });
+    const inside = tokensIn(area, message, { withCaster, moved }).filter(t => !(rollFacts.healing && corpse(t.actor)));
     const ids = new Set(inside.map(t => t.id));
     /* a caster picked by name in their own emanation chose to be in it */
     const own = shape === "emanation" && caster ? tb.find(t => t.id === caster.id) : null;
@@ -259,6 +293,10 @@ function targetsOf(message, span, spell, rollFacts) {
     const settled = !!message.flags?.[ID]?.spellDamage?.area; /* the area was read before */
     const hiddenIn = inside.filter(t => t.hidden && !pickedIds.has(t.id) && (rows[t.id] || (byPlayer && !settled)));
     return { tokens: [...picked, ...hiddenIn], from: "toolbelt", area };
+  }
+  if (spell?.type === "spell" && pulses(textOf(spell), spell.system?.traits?.value)) {
+    const tokens = around(message, spell, rollFacts);
+    if (tokens.length) return { tokens, from: "pulse" };
   }
   if (tb.length) return { tokens: tb, from: "toolbelt" };
   const kept = fromList(message.flags?.[ID]?.targets ?? []);
@@ -644,7 +682,7 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
   }
   for (const t of tokens) if (twinDone(t)) await settleTwin(t); /* those that were still waiting */
   /* an area's creatures become Toolbelt's targets, so each gets its save row (no picking by hand); hidden ones stay off (review 7) */
-  if (from === "area" && tbCard) {
+  if (["area", "pulse"].includes(from) && tbCard) {
     const want = tokens.filter(t => !t.hidden).map(t => t.uuid);
     const have = message.flags[TB].targetHelper.targets ?? [];
     if (want.join() !== have.join()) tail[`flags.${TB}.targetHelper.targets`] = want;

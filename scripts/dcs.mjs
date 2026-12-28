@@ -690,6 +690,31 @@ async function onTurnOf(actor, when, combatant) {
 
 /* Toolbelt's Target Helper rolls a save with no card of its own: the result is written on the spell's or ability's card */
 const seen = new Set();
+/* 0.14.11 live test: rolling the damage from a cast card, Toolbelt takes the save rows off that card and writes them on the damage card.
+   Such a row is the save already made, not a second one (Earth's Bile's persistent damage went on twice): it keeps the card and key it
+   was made on, so a later reroll of it on the damage card takes the first result back. Print of a row -> { card, variant: where it stands
+   now; home, key: where it was made } */
+const homes = new Map();
+const rowOf = (card, variant, tokenId) => game.messages.get(card)?.flags?.[TOOLBELT]?.targetHelper?.saveVariants?.[variant]?.saves?.[tokenId];
+function homeOf(message, variant, tokenId, s, origin) {
+  const own = `${message.id}:${variant}:${tokenId}`,
+    print = `${origin}|${tokenId}|${s.statistic ?? ""}|${s.roll ?? `${s.die}:${s.value}:${s.success}`}`,
+    was = homes.get(print);
+  const moved = was && was.card !== message.id && !rowOf(was.card, was.variant, tokenId);
+  const at = homes.get(own) ?? { card: message.id, variant, home: moved ? was.home : message.id, key: moved ? was.key : own };
+  homes.set(print, at);
+  homes.set(own, at);
+  while (homes.size > 2000) homes.delete(homes.keys().next().value);
+  return at;
+}
+/** After a reload: the rows the recent cards carry, so one moved from now on is still known. */
+function learnHomes() {
+  for (const m of game.messages.contents.slice(-100)) {
+    const th = m.flags?.[TOOLBELT]?.targetHelper,
+      origin = th?.item ?? m.flags?.pf2e?.origin?.uuid;
+    if (origin) for (const [v, sv] of Object.entries(th?.saveVariants ?? {})) for (const [t, s] of Object.entries(sv?.saves ?? {})) homeOf(m, v, t, s, origin);
+  }
+}
 /** A card's Toolbelt save rows: keep each new save on its bearer. */
 export async function onToolbeltSaves(message) {
   const th = message?.flags?.[TOOLBELT]?.targetHelper;
@@ -698,7 +723,8 @@ export async function onToolbeltSaves(message) {
   if (!origin) return;
   for (const [variant, sv] of Object.entries(th.saveVariants)) {
     for (const [tokenId, s] of Object.entries(sv?.saves ?? {})) {
-      const key = `${message.id}:${variant}:${tokenId}`,
+      const { key, home } = homeOf(message, variant, tokenId, s, origin),
+        card = game.messages.get(home) ?? message,
         mark = `${key}:${s.value}:${s.success}`;
       if (seen.has(mark)) continue;
       seen.add(mark);
@@ -706,7 +732,7 @@ export async function onToolbeltSaves(message) {
       const uuid = (th.targets ?? []).find(u => u.endsWith(`.Token.${tokenId}`));
       const tok = uuid ? await fromUuid(uuid).catch(() => null) : canvas?.scene?.tokens.get(tokenId);
       if (!tok?.actor) continue;
-      const save = { dc: Number(sv.dc), stat: s.statistic ?? sv.statistic, degree: degreeOf(s.success), origin, card: message.id, key };
+      const save = { dc: Number(sv.dc), stat: s.statistic ?? sv.statistic, degree: degreeOf(s.success), origin, card: card.id, key };
       const spellSave = {
         ...save,
         value: s.value ?? null,
@@ -716,7 +742,7 @@ export async function onToolbeltSaves(message) {
       }; /* 0.12.1: the row's total and privacy, for spell results */
       if (on()) await recordSave(tok.actor, save);
       await afflictFromSave(tok.actor, save); /* 0.6.0: a failed save against a poison or disease */
-      await onSpellSave(tok, spellSave, message, tokenId).catch(e =>
+      await onSpellSave(tok, spellSave, card, tokenId).catch(e =>
         console.error(`${ID} | spell save`, e)
       ); /* 0.12.1: the spell's result */
     }
@@ -763,6 +789,7 @@ export async function onSaveCard(message) {
 
 /** Wire the hooks (called from main.mjs at init). */
 export function dcHooks() {
+  Hooks.once("ready", learnHomes);
   Hooks.on("createChatMessage", message => {
     if (!isActiveGM() || !(on() || afflictOn() || spellSavesOn() || otherSavesOn()) || message.flags?.[ID]?.dcCard || message.flags?.[ID]?.afflictCard || message.flags?.[ID]?.riderCard)
       return;

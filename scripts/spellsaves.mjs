@@ -45,6 +45,7 @@ import {
   areaSaveLine,
   effectLinks,
   askedFor,
+  twoWays,
   degreeChoiceOf,
 } from "./spellsavelogic.mjs";
 import { readHolds } from "./sourcelogic.mjs";
@@ -60,6 +61,7 @@ import { fadeRecord } from "./abilitycondlogic.mjs";
 import { RETCH, plainText } from "./dclogic.mjs";
 import { immuneNow, immunityOf, putImmunity, tempImmunityOn } from "./immunity.mjs";
 import { postCard, dcsOn } from "./dcs.mjs";
+import { standsIn } from "./spelldamage.mjs";
 import { CARD_LINE } from "./ui.mjs";
 
 export const spellSavesOn = () => {
@@ -163,9 +165,12 @@ export async function onSpellSave(saver, save, message, slot) {
     main = isSpell ? spell.system?.defense?.save?.statistic : null,
     options = message.flags?.pf2e?.context?.options ?? [],
     one = attack || main || slot !== "save" ? null : askedFor(whole, save.stat, options), /* 0.14.11: Grease */
-    set = attack ? null : one ?? resultsFor(save.stat, whole, main);
+    /* 0.14.11: nothing in the roll says which: the area's when it stands in the spell's area, else both results are said to the GM */
+    ways = one || attack || !isSpell ? null : twoWays(whole, save.stat),
+    onIt = !!ways && standsIn(token, save.origin ?? spell.uuid),
+    set = attack ? null : one ?? (ways ? { html: onIt ? ways.area : "<p></p>" } : resultsFor(save.stat, whole, main));
   if (set?.none) return null; /* 0.14.4: the results are its other save's */
-  if (set?.html && !one)
+  if (set?.html && !one && !ways)
     slot = `${slot}-${save.stat}`; /* two saves of one text on one cast card (Incarnate Wild Rose): each keeps its own rows and Undo */
   /* review 6: a row this card already answered for this key and result (a reload, a new active GM, a later Toolbelt write) */
   const had = message.flags?.[ID]?.spellSaves?.[slot];
@@ -197,7 +202,7 @@ export async function onSpellSave(saver, save, message, slot) {
   const last = actor.flags?.[ID]?.lastSpellSave ?? null;
   /* 0.14.11 review: PF2e deletes the card it rolls again, so a result whose own roll card is still there is an earlier cast's, not this one's */
   const lastCard = last?.key !== save.key ? game.messages.get(last?.card) : null,
-    stands = ["saving-throw", "spell-attack-roll"].includes(lastCard?.flags?.pf2e?.context?.type);
+    stands = ["saving-throw", "attack-roll", "spell-attack-roll"].includes(lastCard?.flags?.pf2e?.context?.type);
   if (
     last &&
     !stands &&
@@ -233,6 +238,10 @@ export async function onSpellSave(saver, save, message, slot) {
     /* code review CM-1 (0.13.4) */ !!save.private; /* review 9: a name or a private save players can't see */
   /* 0.14.0 (C4): still temporarily immune to this source (an earlier save against it): nothing goes on, and the card says why */
   /* review F7: a hero point's reroll is never blocked by an immunity (the first result's comes off with it, or is its own) */
+  if (ways && !onIt && save.degree <= 1) {
+    const said = [ways.area, ways.object].map(x => toldAt(degreeTexts(x), save.degree));
+    rows.push({ state: "gm", name, text: `in the area: ${said[0]}; for an object: ${said[1]}`, hidden: true });
+  }
   const still = save.reroll ? null : immuneNow(actor, spell, { card: message.id });
   if (still) {
     rows.push({ state: "immune", name, why: "temporary", source: spell.name, hidden });

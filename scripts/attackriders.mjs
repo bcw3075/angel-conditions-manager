@@ -16,7 +16,7 @@ const DEGREE = { criticalFailure: 0, failure: 1, success: 2, criticalSuccess: 3 
 export function attackRiderKind(message) {
   const f = message?.flags?.pf2e;
   return (
-    f?.context?.type === "spell-attack-roll" && f.origin?.type === "spell" && DEGREE[f.context.outcome] != null && spellSavesOn() && !ownedElsewhere(message)
+    /^(?:spell-)?attack-roll$/.test(f?.context?.type ?? "") /* PF2e 8.7.2 types a spell attack "attack-roll" */ && f.origin?.type === "spell" && DEGREE[f.context.outcome] != null && spellSavesOn() && !ownedElsewhere(message)
   );
 }
 
