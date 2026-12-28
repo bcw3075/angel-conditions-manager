@@ -9,6 +9,7 @@ What a spell attack's hit gives beyond its damage goes on the target by itself: 
 
 ## Decisions
 - **Read from the spell's own words, by degree** (0.14.11): result paragraphs, or plain sentences ("On a critical success, the target is also deafened for 1 round"). A critical hit with nothing of its own gets what a hit gives.
+- **PF2e 8.7.2's spell attack card has the type "attack-roll"** (0.14.11, found live), as a Strike's does; "spell-attack-roll" is only one of its domains. Read as that alone, no rider ever fired.
 - **The spell's damage isn't read here**: it belongs to [spell-damage.md](spell-damage.md), and a doubling "on a critical hit" is the damage's too.
 - **A spell that also asks for a save is left alone**: its results are the save's, read by [spell-saves.md](spell-saves.md).
 - **A hit that didn't land gives nothing**: one lost to a flat check, or one that struck a Mirror Image.

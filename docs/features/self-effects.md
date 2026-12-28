@@ -9,6 +9,7 @@ An action's own effect goes on by itself when the action is used (a stance, Chan
 
 ## Decisions
 - **An action's own effect goes on at once** (0.14.11; Rhea, 2026-12-27: the Conditions Manager should handle "all the partys powers, buffs, abilitys"). PF2e's card only offers an "Apply effect" button. A stance's effect always goes on; another action's only when its text asks for no roll and no hit first ("If you hit", "Attempt a check"), since those may not have happened. PF2e's button is hidden while the effect is on, so nobody puts on a second one.
+- **An effect someone else puts on gets its switch too** (0.14.11, found live): Toolbelt's "Actionable" and PF2e's own button make the effect from the player's page; the roll option it needs (Channeler's Stance's bonus damage) is turned on by this module then, as when it makes the effect itself.
 - **One stance at a time**: entering a stance takes the old stance off; the Undo puts the old one back.
 - **What ends unconscious**: a stance ("until you get knocked out"), the kinetic aura ("deactivates if you're knocked out") and Rage ("until you fall unconscious"), on one card with one Undo.
 - **An overflow impulse ends the kinetic aura**, and the stance impulses linked to it.
@@ -26,7 +27,7 @@ An action's own effect goes on by itself when the action is used (a stance, Chan
 - (sfx-2) {live} {player} Channel Elements puts the kinetic aura on once (with Kineticist's Companion on); an overflow impulse ends it, and the Undo brings it back.
 - (sfx-3) {live} A raging or stance-holding hero falls unconscious: the effects end on one card; the Undo brings them back.
 - (sfx-4) {live} {player} An Elixir of Life drunk, and one fed to an adjacent targeted ally: the effect lands on the drinker each time; PF2e's healing button still heals.
-- (sfx-5) {unit} Stances, Channel Elements with overflow, unconscious, drinks, Hunt Prey left to its button, a stance put on by the button (`tools/test/heroes.mjs`).
+- (sfx-5) {unit} Stances, Channel Elements with overflow, unconscious, drinks, Hunt Prey left to its button, a stance put on by the button, its switch turned on (he-35) (`tools/test/heroes.mjs`).
 - (sfx-6) {live} {player} Hunt Prey from a player's sheet with a target: nothing goes on from the GM's page, no question opens there; the player's own button marks the target.
 
 ## Traps
