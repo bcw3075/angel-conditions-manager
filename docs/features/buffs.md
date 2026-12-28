@@ -35,6 +35,9 @@ Buffs from the party's and the GM's own casts: a spell with no damage, save or a
 - **Undead** (0.14.4): a spell for undead only (Malignant Sustenance) goes on undead, and a living target is left to the GM; a spell for "living or undead" goes on both.
 - **One of several versions, or an effect that comes later, is the GM's** (0.14.4): an effect named for a version the spell's own name doesn't have (Variable Gravity's "High Gravity") is not guessed at; Inside Ropes' effect goes on only from the rank it names. Euphoric Renewal and Garden of Healing give theirs later, which no data says, so they are a short list in the code (`COMES_LATER`).
 - **Undo finds the creature without its token** (0.14.4): when the token is gone from the scene the actor itself is used; when nobody can be found the GM is told and the card is not marked undone.
+- **Light goes on whoever carries it** (0.14.11): a spell with no target line whose text attaches it to a willing creature goes on the one ally targeted, else the caster; an enemy still targeted from the last action is no carrier.
+- **PF2e's "Apply effect" button is hidden while an action's own effect is on** (0.14.11, [self-effects.md](self-effects.md)), and comes back with the Undo.
+- **Runic Weapon cast with nobody targeted goes on the caster's own weapon** (looked at again 0.14.11, kept): the caster may be its target, and the line has the Undo.
 
 ## How it works
 `stampTargets` (preCreateChatMessage, the casting page) writes the targets (token uuids, under the module's flag `targets`) on a cast card (PF2e's casting flag and an origin of type spell). `handleCast` (active GM, queued) reads the spell from the card (`message.item`), `factsOf` → `buffShape` decides, `applyEffect` puts it on each creature, and the result goes on the card under the module's flag `buff` `{ effect, uuid, mode, aura, rows, undone, at }` (each row: name, state, token, actor, the effect made, the copy it replaced). `renderLine` draws `cardWords(...)` under the card's content. `undo` deletes what the card made and puts back what it replaced. Distances use PF2e's grid rule on the tokens' spaces (`feetBetween`, every second diagonal 10 ft).
@@ -64,6 +67,8 @@ Bard Helper's gaps (`bardgaps.mjs`, `bardgaplogic.mjs`): `bardCardKind` knows Ba
 - (bf-20) {live} 0.14.4: Spirit Sense with an ally beside the caster: on the caster only. Frenzied Revelry at 4th rank: the ally in the emanation gets it.
 - (bf-21) {live} 0.14.4: Heroism on an ally whose token is then deleted from the scene: Undo takes the effect off the ally's sheet.
 - (bf-22) {unit} 0.14.4: who gets a buff, on PF2e's own target lines and texts (`tools/test/sweep-c.mjs`).
+- (bf-23) {unit} 0.14.11: Runic Weapon on an ally with one weapon and with two, Lay on Hands on an ally and on oneself (`tools/test/heroes.mjs`, `tools/test/sweep-f.mjs`).
+- (bf-24) {live} {player} 0.14.11: Light cast with an ally targeted lands on the ally; with an enemy targeted, on the caster.
 
 ## Traps
 - A spell only posted to chat looks like a cast on its flags (above). Seen in test build 1, where showing Haste put it on.

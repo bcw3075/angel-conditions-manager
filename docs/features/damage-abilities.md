@@ -21,6 +21,7 @@ Abilities that fire when their creature takes damage: a monster's passive abilit
 - **When only the GM can tell** (0.14.4): a trigger that rests on what no card says (what a weapon is made of, "the first time each round") posts the GM's reminder and puts nothing on by itself; an "only if" is not read as a trigger. That reminder comes once for each ability and weapon, not at every hit, and one blow brings one reminder however many readings it sets off. Beside a linked effect the GM also hears what the effect doesn't do ("recharges", "ends if"). The card names the effect that went on.
 - **A troop is splashed once** (0.14.4), and never by its own ability.
 - **Rounds are counted on the attacker's turns** (0.14.3): "for 1 round" from a creature's own ability set off by a blow counts on whoever dealt it (the damage's origin, else the creature whose turn it is); "until the end of its next turn" is its own. A condition with no time goes on beside a timed one, and the card says the value that arrived.
+- **The Undo puts a condition back only while it is as this left it** (0.14.11): one lowered or raised since is left alone.
 
 ## How it works
 - `wrapApplyDamage` (ready, every page): PF2e's `applyDamage` is wrapped (libWrapper when on, else a plain wrap; Mirror Image's part goes round it in the same wrapper, 0.14.5) to note what the blow deals now, `dealtOf`: the types of the instances taken now (persistent damage only starting is not taken yet; its end-of-turn roll is), each type's amount, a critical (the `outcome`, the roll's degree, or `check:outcome:critical-success`), the item's traits, a Strike. `stampDealt` (preCreateChatMessage, the same page) writes it on PF2e's damage-taken card as the module flag `dealt`. With no stamp (a page without this module), `dealtFromOptions` reads the card's roll options.
@@ -45,6 +46,7 @@ Abilities that fire when their creature takes damage: a monster's passive abilit
 
 - (da-11) {unit} 0.14.4: the new wordings, both triggers of one text and an area's damage, by whole blows (`tools/test/sweep-e.mjs`).
 - (da-12) {live} 0.14.4: a tallow ooze takes a fire blow, then a cold one: quickened for 1 round, then slowed 1; a crystal dragon that takes a physical critical rolls its Shimmering Armor splash.
+- (da-13) {unit} 0.14.11: the Undo after the condition changed (`tools/test/sweep-f.mjs`).
 
 ## Traps
 - `tokenOf` read `getActiveTokens(false, true)[0].document`, which is undefined (the call already answers documents): a linked creature (a PC, a linked NPC) had no token, so its splash had no center and its name came from the actor. Fixed in 0.13.0's review; not re-run live (u-15).

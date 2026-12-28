@@ -20,6 +20,7 @@ Flat checks for the party's and the GM's own actions, rolled by themselves on th
 - **Persistent damage, frightened, stunned and dying stay Workbench's** (the design's conflicts list).
 - **Confused put back whole** (0.13.6, code review CM-15): a passed recovery check keeps the confused condition it took off; the GM's Void puts that same condition back (its duration and source), and nothing when the creature is confused again already.
 - **A Void brings everything back** (0.14.4): besides buffs, relief and after-effects, a counteract and an area's fear that the lost check had stopped, a Strike's hit boons and one-Strike effects, and the mirror images' chance.
+- **Void is done on the active GM's page, whoever pressed it** (0.14.11): from a second GM's page what the check had held back was lost.
 
 ## How it works
 `flatCardKind` (logic `flatKind`) picks the card: a real cast, an attack roll that isn't a reroll, a check with the attack, manipulate or auditory trait, or a damage-taken card; skips cards stamped `handled` and, except damage-taken, the Runner's. On the active GM's page, in the module's queue, `handleFlat` rolls `1d20` for each check (`actionFlats`, then `rollTargets`: `flatToTarget` = logic `targetFlat` over Visioner's `getVisibility(attacker token id, target token id)` and the conditions), posts one card with the rolls (`postRows`; flag `flatCard`: source card, kind, rows; stamped `handled`), and writes `flat` `{ lost, skipped, blocked: [target token uuids], secret: [those rolled in secret], card, cards }` on the source card. For a cast card, `handleCast` then runs and reads `flat` from the card (main.mjs); an error in the flat checks still lets the buff go on. A Void's buff work goes through the same queue (`useQueue`). `renderFlat` draws the flat card's lines and Void buttons (GM), and the source card's failure line. `voidFlat` marks a row void and undoes what it caused. API: `flatCheck(attackerToken, targetToken)`, `voidFlat(cardId, index)`.
@@ -38,6 +39,7 @@ Flat checks for the party's and the GM's own actions, rolled by themselves on th
 - (fc-12) {live} Weapon Surge cast with a concealed foe targeted: no targeting flat check, and the effect goes on the caster.
 - (fc-11) {unit} The pure logic: targetFlat, actionFlats, flatKind, damageFromAttackOrSpell, flatWords.
 - (fc-13) {live} 0.14.4: Nettleskin or Consecrate Flesh cast with a concealed foe targeted rolls no targeting check (and in `tools/test/sweep-d.mjs`).
+- (fc-14) {unit} 0.14.11: Void from a second GM's page (`tools/test/sweep-f.mjs`).
 
 ## Traps
 - Every feature that acts on a cast card's targets must read this feature's result on the card (`flat.lost` for the whole spell, `flat.blocked` for each target the check failed against), and a feature that held back must be run again from `voidFlat`. Spell save results and the relief spells didn't in the first 0.12.1 test build; the live test found it only because the test scene had every creature undetected.

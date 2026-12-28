@@ -28,35 +28,35 @@ Since 0.13.6 a GitHub Action runs the unit tests (and doccheck) on every push to
 | Feature | Doc | Owns | Checks |
 |---|---|---|---|
 | ability-conditions | `docs/features/ability-conditions.md` | scripts/abilityconds.mjs, scripts/abilitycondlogic.mjs | 8 |
-| afflictions | `docs/features/afflictions.md` | scripts/afflict.mjs, scripts/afflictlogic.mjs | 20 |
-| after-effects | `docs/features/after-effects.md` | scripts/after.mjs, scripts/afterlogic.mjs | 15 |
+| afflictions | `docs/features/afflictions.md` | scripts/afflict.mjs, scripts/afflictlogic.mjs | 21 |
+| after-effects | `docs/features/after-effects.md` | scripts/after.mjs, scripts/afterlogic.mjs | 16 |
 | attack-riders | `docs/features/attack-riders.md` | scripts/attackriders.mjs, scripts/attacklogic.mjs | 3 |
-| aura-saves | `docs/features/aura-saves.md` | scripts/aurasaves.mjs, scripts/auralogic.mjs | 35 |
-| buffs | `docs/features/buffs.md` | scripts/buffs.mjs, scripts/logic.mjs, scripts/bardgaps.mjs, scripts/bardgaplogic.mjs | 22 |
+| aura-saves | `docs/features/aura-saves.md` | scripts/aurasaves.mjs, scripts/auralogic.mjs | 36 |
+| buffs | `docs/features/buffs.md` | scripts/buffs.mjs, scripts/logic.mjs, scripts/bardgaps.mjs, scripts/bardgaplogic.mjs | 24 |
 | champion | `docs/features/champion.md` | scripts/champion.mjs, scripts/championlogic.mjs | 5 |
 | counteract | `docs/features/counteract.md` | scripts/counteract.mjs, scripts/counteractlogic.mjs | 14 |
-| damage-abilities | `docs/features/damage-abilities.md` | scripts/triggers.mjs, scripts/triggerlogic.mjs, tools/test/fixtures/damage-triggers.json | 12 |
-| dcs | `docs/features/dcs.md` | scripts/dcs.mjs, scripts/dclogic.mjs | 20 |
-| dying | `docs/features/dying.md` | scripts/dying.mjs, scripts/dyinglogic.mjs | 25 |
+| damage-abilities | `docs/features/damage-abilities.md` | scripts/triggers.mjs, scripts/triggerlogic.mjs, tools/test/fixtures/damage-triggers.json | 13 |
+| dcs | `docs/features/dcs.md` | scripts/dcs.mjs, scripts/dclogic.mjs | 21 |
+| dying | `docs/features/dying.md` | scripts/dying.mjs, scripts/dyinglogic.mjs | 26 |
 | effects | `docs/features/effects.md` | scripts/effect.mjs | 11 |
-| flat-checks | `docs/features/flat-checks.md` | scripts/flat.mjs, scripts/flatlogic.mjs | 13 |
-| helps | `docs/features/helps.md` | scripts/helps.mjs, scripts/helplogic.mjs | 6 |
+| flat-checks | `docs/features/flat-checks.md` | scripts/flat.mjs, scripts/flatlogic.mjs | 14 |
+| helps | `docs/features/helps.md` | scripts/helps.mjs, scripts/helplogic.mjs | 7 |
 | hit-boons | `docs/features/hit-boons.md` | scripts/hitboons.mjs, scripts/hitboonlogic.mjs | 7 |
 | look | `docs/features/look.md` | scripts/ui.mjs, scripts/uilogic.mjs | 8 |
 | lowering | `docs/features/lowering.md` | scripts/lowering.mjs, scripts/lowerlogic.mjs | 15 |
-| maneuvers | `docs/features/maneuvers.md` | scripts/maneuvers.mjs, scripts/maneuverlogic.mjs | 16 |
+| maneuvers | `docs/features/maneuvers.md` | scripts/maneuvers.mjs, scripts/maneuverlogic.mjs | 17 |
 | mirror-image | `docs/features/mirror-image.md` | scripts/mirror.mjs, scripts/mirrorlogic.mjs | 9 |
-| module | `docs/features/module.md` | scripts/main.mjs, scripts/clock.mjs, scripts/guardlogic.mjs, scripts/guard.mjs, scripts/shared.mjs, scripts/commonlogic.mjs, scripts/outside.mjs, scripts/outsidelogic.mjs, module.json, tools/test/unit.mjs, tools/test/fakes.mjs, tools/test/features.mjs, tools/test/world.mjs, tools/test/sweep-a.mjs, tools/test/sweep-b.mjs, tools/test/sweep-c.mjs, tools/test/sweep-d.mjs, tools/test/sweep-e.mjs, .github/workflows/tests.yml, tools/setup/calendar-off.js | 13 |
+| module | `docs/features/module.md` | scripts/main.mjs, scripts/clock.mjs, scripts/guardlogic.mjs, scripts/guard.mjs, scripts/shared.mjs, scripts/commonlogic.mjs, scripts/outside.mjs, scripts/outsidelogic.mjs, module.json, tools/test/unit.mjs, tools/test/fakes.mjs, tools/test/features.mjs, tools/test/world.mjs, tools/test/sweep-a.mjs, tools/test/sweep-b.mjs, tools/test/sweep-c.mjs, tools/test/sweep-d.mjs, tools/test/sweep-e.mjs, .github/workflows/tests.yml, tools/setup/calendar-off.js | 14 |
 | one-strike | `docs/features/one-strike.md` | scripts/onestrike.mjs, scripts/onestrikelogic.mjs | 6 |
 | restoration | `docs/features/restoration.md` | scripts/relief.mjs, scripts/relieflogic.mjs | 8 |
 | self-effects | `docs/features/self-effects.md` | scripts/selfeffects.mjs, scripts/selfeffectlogic.mjs | 4 |
 | smite | `docs/features/smite.md` | scripts/smite.mjs, scripts/smitelogic.mjs | 9 |
 | sources | `docs/features/sources.md` | scripts/sources.mjs, scripts/sourcelogic.mjs | 13 |
-| spell-damage | `docs/features/spell-damage.md` | scripts/spelldamage.mjs, scripts/spelldamagelogic.mjs | 16 |
-| spell-ending | `docs/features/spell-ending.md` | scripts/spellend.mjs, scripts/spellendlogic.mjs | 11 |
-| spell-saves | `docs/features/spell-saves.md` | scripts/spellsaves.mjs, scripts/spellsavelogic.mjs | 53 |
+| spell-damage | `docs/features/spell-damage.md` | scripts/spelldamage.mjs, scripts/spelldamagelogic.mjs | 18 |
+| spell-ending | `docs/features/spell-ending.md` | scripts/spellend.mjs, scripts/spellendlogic.mjs | 12 |
+| spell-saves | `docs/features/spell-saves.md` | scripts/spellsaves.mjs, scripts/spellsavelogic.mjs | 55 |
 | strike-riders | `docs/features/strike-riders.md` | scripts/riders.mjs, scripts/riderlogic.mjs | 21 |
 | temp-immunity | `docs/features/temp-immunity.md` | scripts/immunity.mjs, scripts/immunitylogic.mjs | 4 |
 | timers | `docs/features/timers.md` | scripts/timers.mjs, scripts/timerlogic.mjs | 23 |
-| turns | `docs/features/turns.md` | scripts/turns.mjs, scripts/turnlogic.mjs, scripts/takeover.mjs | 19 |
+| turns | `docs/features/turns.md` | scripts/turns.mjs, scripts/turnlogic.mjs, scripts/takeover.mjs | 20 |
 <!-- feature-index:end -->

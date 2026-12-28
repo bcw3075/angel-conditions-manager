@@ -31,6 +31,8 @@ Basic actions' results and fascinated: Grapple, Trip, Shove, Disarm, Feint and E
 - **Fascination's check on cards that can be hostile only** (0.13.6, code review CM-11): a card with no check, damage or save context is not looked at (it could never be a hostile act).
 
 - **Who a damage-taken card's blow came from** (0.13.11, code review CM-18): `hostileAct` takes the card's `origin.actor` as who did it when PF2e names one (applied from a card); fascination and Smite both read it.
+- **A creature immune to mental effects isn't fooled by a Feint** (0.14.11: Feint has the mental trait): the line says so.
+- **The GM's pick after a critically failed Grapple belongs to that roll** (0.14.11): a hero point's reroll takes it back with the rest.
 
 ## How it works
 - **Which creatures it looks through** (0.13.5, code review CM-10, kept on purpose): grips, Feint's off-guard and fascinated are found among every started fight's combatants and the viewed scene's tokens, not shared.mjs's `actorsAround`: they are about who is in the fight or on the scene, and the fascination check runs on every chat card.
@@ -59,6 +61,7 @@ Basic actions' results and fascinated: Grapple, Trip, Shove, Disarm, Feint and E
 - (mv-13) {live} 0.14.4: the grappler is dropped to 0 HP, or its token deleted: the grabbed creature is free, with one card.
 - (mv-14) {live} 0.14.4: a critical Trip, 10 more damage, then the GM's Undo: only the fall's damage comes back. Disarm on a wolf says there is nothing to Disarm; on an orc it picks the linked weapon.
 - (mv-15) {unit} 0.14.4: `tools/test/sweep-b.mjs`: all of the above in the stand-in world.
+- (mv-17) {unit} 0.14.11: seven basic actions, every degree undone and rerolled into every other; the GM's pick taken back; a mindless target (`tools/test/sweep-f.mjs`).
 
 ## Traps
 - PF2e's action cards (Grapple, Trip, Shove, Disarm, Feint, Escape) are `skill-check` cards with `action:<slug>` options; Escape's target (the creature escaped from) is the card's context target but has no `target:signature` option (read live, PF2e 8.7.2).

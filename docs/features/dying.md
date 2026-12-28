@@ -31,6 +31,8 @@ Dying, wounded and unconscious by the rules: knocked out at 0 HP, damage while d
 - **A recovery check that comes too late changes nothing** (0.14.4): on a creature above 0 HP, no longer dying or dead, a GM-only line says so. A hero point's reroll still replaces the first result.
 - **The time of effects moves with the initiative** (0.14.4): this module's timed effects that end on a knocked-out creature's turn keep ending on it; when its turn this round is skipped by the move, they wait for the one it still gets. The card's Undo puts their times back.
 - **A step that fails doesn't cost the rest** (0.14.4): an item that can't be dropped or an initiative that can't be moved leaves the card, its Undo and the other steps in place, and a GM-only line names what to do by hand.
+- **An undone recovery check can be rolled again the same turn** (0.14.11).
+- **The marks hold in a fight that hasn't begun** (0.14.11): a monster's Ferocity or a nonlethal blow takes PF2e's defeated mark off there too, once, without the red "does not exist" error. A knocked-out hero's place in the turn order moves in the fight that is running, whichever scene the GM looks at.
 
 ## How it works
 - `dyingHooks()` (main.mjs, at init). All jobs run on the active GM's page in the module's queue.
@@ -74,6 +76,7 @@ Dying, wounded and unconscious by the rules: knocked out at 0 HP, damage while d
 - (dy-23) {unit} 0.14.4: Ferocity, regeneration, the late recovery check, failed calls and the moved times (`tools/test/sweep-d.mjs`).
 - (dy-24) {unit} 0.14.8: Ferocity once until its next turn starts (before, on and after its own turn, an order that moves, another fight, PF2e's undo), and the Encounter Builder's `reactionReady` (`tools/test/sweep-d.mjs`).
 - (dy-25) {live} 0.14.8: a monster with Ferocity the GM plays, hit to 0 twice before its turn: up at 1 HP, then dead, with the GM's line; hit again after its turn started: up. One the Encounter Builder plays (0.75.0 or later), its reaction used on something else: dead at the first blow.
+- (dy-26) {unit} 0.14.11: a recovery check undone and rolled again, Ferocity and a nonlethal blow before and in a fight, a knockout with the GM on another scene (`tools/test/sweep-f.mjs`).
 
 ## Traps
 - **Toolbelt's save rows don't pass the target's save result** (read 2026-12-06 in PF2e Toolbelt 3.62.0's `applyDamageFromMessage` and PF2e's actor applyDamage): a row applies the damage with the damage card's own roll options, and PF2e writes exactly those on the damage-taken card, so `check:outcome:critical-failure` is never there for a creature that critically failed its basic save. Since 0.13.2 `ownCritFail` reads the row from the card instead (dying 2, as the rules say).

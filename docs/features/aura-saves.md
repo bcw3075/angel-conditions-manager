@@ -20,6 +20,7 @@ In a started fight, a creature's aura asks its save by itself (Stench, Frightful
 - **A stench got over**: "or recovers from being sickened" gives the same immunity as a success, when the sickened that aura gave ends. The GM's Undo and a reroll take the condition away without it.
 - **At death** nothing runs until the GM presses: about half have no save (Verdant Burst heals plants), and some catch only part of an area. Regeneration that still works, Ferocity or a reaction that keeps it up (1.5 seconds) say nothing.
 - **A power named after its creature is said once (0.14.10; the self-playing tester).** "Ezren enters Scarecrow's Scarecrow's Leer" is now "Ezren enters Scarecrow's Leer" (`powerOf`, dclogic.mjs; the damage abilities' card uses it too). A creature the GM renamed keeps both: "Old Tom's Scarecrow's Leer".
+- **A power at death is read however it is worded** (0.14.11): "When killed, a tooth fairy bursts", and "each adjacent creature" is within 5 feet.
 
 ## How it works
 - `auralogic.mjs` is pure: `auraMoments`, `auraWho`, `auraFor`, `askedSave`, `auraText` (the text as the result reader takes it), `basicDamage`, `deathPower`, `entered`, `stepsOf`, `feetApart`.
@@ -64,6 +65,7 @@ In a started fight, a creature's aura asks its save by itself (Stench, Frightful
 - (au-17) {live} {player} A xulgath warrior walks up to Test Hero: the Save button (Test Player's click), sickened on a failure; Test Hero's turn starts inside: asked again; a success: the immunity, and no more asks.
 - (au-18) {live} A wall between them: nothing asked. The aura switched off on the sheet: nothing asked.
 - (au-19) {live} A living wildfire dies among creatures: the card names who PF2e's own template would catch, the button asks each once, the damage is one roll.
+- (au-36) {unit} 0.14.11: two powers at death worded in other ways (`tools/test/heroes.mjs`).
 
 ## Open items
 - Words beside the save are shown to the GM, not applied: a penalty for some creatures, "can't reduce its frightened below 1 in the aura" (Scarecrow's Leer).

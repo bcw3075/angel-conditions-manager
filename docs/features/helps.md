@@ -15,6 +15,7 @@ Help from others and the creature's own hands: Administer First Aid's results, e
 - **Not built here**: the 8 spells, 43 feats and 47 items that change the recovery DC or grant a check (Stanching and Quenching runes, Blood Booster, Cauterize Wounds) and the Interact clauses of non-spell saves and attacks (0.14.0's saves that aren't spells will reuse `readInteract`).
 - **Setting** "First aid, help with persistent damage, and Interact to end" (on by default).
 - **The assisted recovery cards are the module's own** (0.13.4, code review CM-7): its roll card and its result card carry `flags.angel-conditions-manager.handled`, so no other feature acts on them.
+- **First Aid lost to its flat check does nothing** (0.14.11: "or the action is lost"): a grabbed healer's stabilize no longer counts; the GM's Void of the flat check does it after all.
 
 ## How it works
 `helplogic.mjs` is pure: `readInteract(text)` ([{ slug, n, to, by, endsSpell }]), `interactLabel`, `assistDC`, `flatPassed`, `firstAidKind` (from the check's roll options), `helpWords`.
@@ -27,6 +28,7 @@ Help from others and the creature's own hands: Administer First Aid's results, e
 - (hp-4) {live} {player} A persistent damage card's help buttons: Test Player presses Help (DC 15) and the GM sees Fitting help (DC 10) too (review B6: whether help is fitting is the GM's call); a flat check is rolled; the buttons go for the rest of the round; the GM's Undo puts the condition back.
 - (hp-5) {live} {player} Dazzling Flash fails on a creature Test Player owns: its save row shows "Interact: end blinded" to Test Player; pressing it ends the blinded copy only (dazzled stays); the GM's Undo.
 - (hp-6) {live} With the setting off nothing happens.
+- (hp-7) {unit} 0.14.11: a grabbed healer's First Aid with the flat check lost and passed, and rerolls (`tools/test/sweep-f.mjs`).
 
 ## Traps
 - A damage roll typed `[bleed]` alone is persistent by its type in PF2e: `applyDamage` puts on a new persistent bleed instead of dealing it. Deal a bleed at once as `(formula)[persistent,bleed]` with `{ evaluatePersistent: true }` (PF2e's own turn-end roll; found live in 0.13.2).

@@ -28,6 +28,7 @@ Turn start and end: stunned lowers the actions a creature regains, frightened go
 - **Dwarven Doughtiness and Calm and Centered count by name when an NPC's copy has no slug** (0.14.4; Dwarf Warrior).
 - **The Undo of a stunned card says what came back** (0.14.4): when the stunned value has changed since, it stays as it is and the card says only the actions are back.
 - **An aura that keeps fear from going below 1 is read in its other wordings** (0.14.4): "a creature in the aura can't reduce its frightened condition below 1" (Scarecrow's Leer: anyone in it), living creatures only, and "your enemies who end their turn within the aura"; and an NPC champion's "At the end of the champion's turn, each ally in the aura reduces its frightened value by 1". Only passive abilities count, and only when the words name everyone in the aura.
+- **The round that ended is read at once** (0.14.11): with Next Turn pressed fast over the end of a round, frightened sometimes didn't go down.
 
 ## How it works
 - `pf2e.startTurn` (active GM): `reduceStunned` for the combatant and its minions: `stunPlan`, `updateConditionValue` or remove, `flags.<id>.stunReduction` `{ combat, round, reducedBy }` (and Workbench's while active), a card with `flags.<id>.stunCard` and an Undo (`undoStun`: `increaseCondition` by the amount lost, the flags cleared).
@@ -59,6 +60,7 @@ Turn start and end: stunned lowers the actions a creature regains, frightened go
 - (tn-17) {live} 0.14.4: an eidolon the summoner's player owns, frightened 2 and stunned 1: both go down on the summoner's turn.
 - (tn-18) {live} 0.14.4: frightened 2 on a creature within 40 feet of a scarecrow: its turn end stops at 1; further off it goes to 0.
 - (tn-19) {unit} 0.14.4: regeneration switched off, the dead not healed, eidolons, auras' wordings (`tools/test/sweep-d.mjs`).
+- (tn-20) {unit} 0.14.11: Next Turn pressed fast across a round, with the queue free and busy (`tools/test/sweep-f.mjs`).
 
 ## Traps
 - When the last turn of a round ends, `pf2e.endTurn` fires after the combat has moved on, so `combat.round` is already the next round; the round the turn belonged to is `combat.previous.round` (seen live, 0.7.0).

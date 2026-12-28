@@ -19,6 +19,8 @@ A spell's conditions end when the spell does: a sustained spell not Sustained by
 - **Setting** "End a spell's conditions when the spell ends" (on by default).
 - **Two casts of one spell are told apart** (0.14.4): the Sustain card and the Dismiss pick name who has each ("Ghostly Shift (X)").
 - **An effect that won't come off is said** (0.14.4): the ending goes on with the rest, and the GM's line names what is still there and on whom.
+- **A spell that leaves something on those it healed** (0.14.11: Garden of Healing's 10 minutes of immunity): who it healed is read from its damage cards, and the effect goes on them as it ends, by its time too, on one card with one Undo.
+- **Two more reasons an effect ends** (0.14.11): "overflow" and "unconscious", written by [self-effects.md](self-effects.md).
 
 ## How it works
 - **Which creatures it looks through** (0.13.5, code review CM-10): what hangs on a running spell is searched on the caster, its targets and shared.mjs's `actorsAround` (the world's creatures and every scene's tokens), not only the encounter's and the viewed and active scenes'.
@@ -38,6 +40,7 @@ A spell's conditions end when the spell does: a sustained spell not Sustained by
 - (se-9) {live} 0.14.4: the same sustained buff cast on two allies in two turns: two rows on the Sustain card, each with its ally's name; the one not Sustained ends and the other stays.
 - (se-10) {live} 0.14.4: Light on an ally, then Dismiss: the effect comes off (the GM's card may ask first when other spells run).
 - (se-11) {unit} 0.14.4: Dismiss, two casts, the cooldown left on and a refused removal, in the stand-in world (`tools/test/sweep-c.mjs`).
+- (se-12) {unit} 0.14.11: Garden of Healing's end after a minute, a second cast inside the 10 minutes, the Undo; a stance, the aura and Rage ended and brought back (`tools/test/heroes.mjs`, `tools/test/sweep-f.mjs`).
 
 ## Traps
 - PF2e 8.7.2 has no Sustain record of its own; `game.pf2e.actions.get("sustain").use()` posts a card with empty `flags.pf2e` (only the flavor names it).

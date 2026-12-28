@@ -27,6 +27,7 @@ Feats, actions and items that lower conditions: a creature's own abilities as a 
 - **A use with a save joined on** (0.14.4, Shake it Off: "Reduce your frightened condition value by 1, and attempt a Fortitude save ..."): the plain part is done, the save's part is named on the GM's line.
 - **Reduced as it arrives means its own value** (0.14.4): a text that only has "reduce" somewhere after "become" (a Hardness, a value that goes down each day) is no Bravery.
 - **A Void on the flat check gives an area's fear back** (0.14.4, Dirge of Doom lost to stupefied): the enemies gain it then, once.
+- **A creature that is gone is told of** (0.14.11): the Undo puts the others back and tells whoever pressed it. A familiar or minion's end of turn counts for turn-end auras.
 
 ## How it works
 `lowerlogic.mjs` is pure: `readOnGain` ("whenever you would become X, reduce it by N"), `readWouldGain` ("attempt a DC N flat check; on a success you don't gain it"), `readTurnAura` (allies' extra decline, enemies' floor, the aura's feet; a champion's aura is 15 feet), `readUse` (a use's rows: self, target, allies, with the slugs, amount and any choice), `lowerWords`.

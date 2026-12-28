@@ -42,6 +42,9 @@ Poisons and diseases run by themselves: a failed save against one puts it on as 
 - **An Undo never lifts a creature that another blow brought down** (0.14.4): its hit points stay and the GM is told.
 - **One dose is enough** (0.14.4): a poison whose text says further exposure needs no save (lethargy, stupor) asks none and doesn't rise.
 - **A stage that can't be put on whole** (0.14.4): when a write fails, the card still comes, with a GM-only line for what is left by hand.
+- **Only a poison asks a new save while it lasts** (0.14.11): "Multiple exposures to the same curse or disease currently affecting you have no effect", so three hits from a plague zombie ask once.
+- **"Can't heal damage it takes from" the affliction is said to the GM** as it starts (0.14.11); the hit points stay the GM's to keep track of.
+- **A familiar's or minion's stage saves come on its master's turn** (0.14.11).
 
 ## How it works
 - 0.14.4: `parseAffliction` also gives `holds`, `lasting`, `floor`, `start`, `onceOnly`, and on a stage `waits`, `repeats`, `timed` and `holds` (`readLocks`, `readLasting`, `readFloor`, `readStart`, `splitDamage`); `rank` works out dice such as "max(8, rank + 3)" from the cast's rank (the save's card, else the newest cast card), and with no rank the card says "rank-based" and the GM rolls it. A Saving Throw with a DC and no save named is read as Fortitude for a poison or disease (the GM's line says so); with no Saving Throw line, the one save asked for before stage 1 counts.
@@ -77,6 +80,7 @@ Restoration (restoration feature, 0.12.1) lessens a poison through `lowerStage` 
 - (af-18) {live} 0.14.4: Yellow Mold's drained stays on the sheet as a plain condition when the poison ends and drops by a night's rest; Goliath Spider Venom's paralyzed shows its hours in the Timers list.
 - (af-19) {live} 0.14.4: a poisonous hit on a skeleton posts one GM-only card and no save; Curse of Death cast at rank 5 rolls its own dice (4d6, then 8d6).
 - (af-20) {unit} 0.14.4: `tools/test/sweep-b.mjs`: all of the above in the stand-in world, on PF2e's own texts.
+- (af-21) {live} 0.14.11: a hero with zombie rot is hit again: no second save card; the GM's line says the damage can't be healed.
 
 ## Traps
 - PF2e's drained takes its hit points in a write nobody waits for when the condition is made (and in one it does wait for when the value rises): `drainedTook` waits for it, or the stage's damage counts from the old hit points.
