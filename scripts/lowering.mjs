@@ -19,6 +19,7 @@ import {
   trusted,
   undoFor,
   undoOnce,
+  tellAsker,
   oncePerTroop,
   sameTroop,
 } from "./shared.mjs";
@@ -548,10 +549,13 @@ export async function pickLowering(message, p, key) {
 export async function undoLowering(message) {
   /* code review CM-2 (0.13.5): the one Undo ("undoing" on the card, in the active GM's queue; review A3's "undone once the restores are done") */
   return undoOnce(message, "lowering", async rec => {
+    let gone = 0;
     for (const c of rec.changes ?? []) {
       const a = await fromUuid(c.actor).catch(() => null);
       if (a) await asRaw(a, () => restoreLowered(a, c.changes));
+      else gone++;
     }
+    if (gone) tellAsker(`${gone === 1 ? "One creature on this card is" : `${gone} creatures on this card are`} no longer there, so nothing was put back on ${gone === 1 ? "it" : "them"}.`); /* 0.14.11 */
     for (const m of rec.made ?? []) {
       /* an area spell's conditions and holds */
       const a = await fromUuid(m.actor).catch(() => null);

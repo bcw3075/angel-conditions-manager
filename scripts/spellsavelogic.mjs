@@ -483,11 +483,12 @@ export function damagePlan(html, degree, from = []) {
     here does }, with gm: true when its damage hangs on more than the save; null when there is nothing. A sentence that names a condition
     is the reader's (degreeTexts), so only its damage is taken from here. The dice said before the save (a breath's own) are never in it. */
 export function extraPlan(html, degree) {
-  if (degree !== 0 && degree !== 1) return null;
+  if (degree !== 0 && degree !== 1 && degree !== 2) return null;
   const s = String(html ?? "").replace(/&#39;|&rsquo;|\u2019/g, "'");
   if (Object.keys(degreeHtml(s)).length) return null;
   const out = { html: [], left: "" },
-    left = [];
+    left = withDamage(s);
+  if (degree === 2) return left.length ? { html: [], left: left.join("; ") } : null;
   /* 0.14.11: "takes 1d4 fire damage and 1 persistent fire damage (the persistent fire damage is negated on a successful save)" (Earth's
      Bile): part of the basic save's damage, so a critical failure doubles it */
   const kept = [...s.matchAll(/(@Damage\[[^[\]]*\[persistent\b[^\]]*\]\](?:\{[^}]*\})?)[^@.]*\((?:the )?persistent (?:[a-z]+ )?damage is negated on a successful save\)/gi)];
@@ -541,6 +542,36 @@ export function extraPlan(html, degree) {
   const plain = x => x.replace(/\s*\([^()]*\)/g, "");
   out.left = left.filter((x, i) => left.findIndex(y => plain(y) === plain(x)) === i).join("; ");
   return out;
+}
+/** What comes with the damage of a basic save, whatever the save's result short of a critical success (0.14.11): "(DC 20 basic Reflex) plus
+    centipede swarm venom", "and is exposed to pyrexic malaria", "A creature that takes any damage ... is drained 1 until ...", "any
+    creature with the frightened condition takes additional sonic damage ...". Words for the GM. */
+const withDamage = html => {
+  const t = plainText(String(html).replace(/<\/?(?:p|li|ul|ol|hr|br)\b[^>]*>/gi, "\n")).replace(/\s+/g, " "),
+    out = [];
+  const plus = /\bsave\)? (?:(plus [a-z][^.;]{2,80})|and ((?:is|are) (?:also )?exposed to [^.;]{3,80}))[.;]/i.exec(t);
+  if (plus && !/\d/.test(plus[1] ?? "")) out.push((plus[1] ?? plus[2]).trim());
+  for (const s of t.split(/(?<=[.;])\s+/)) {
+    const m =
+      /^(?:a|any|each|the) (?:creature|target)s? (?:that|who) takes? (?:any )?damage\b(?! equal)[^.;]*? (?:(?:is|are|becomes?|must|can't|falls?) .+)$/i.exec(s) ??
+      /\bany creature with the [a-z-]+ condition takes additional .+$/i.exec(s);
+    if (m) out.push(m[0].replace(/[.;]$/, ""));
+  }
+  return out;
+};
+/** What else a text gives a creature while it has one of these conditions from it (0.14.11): "While a creature is frightened by this ability, it is
+    off-guard to the gorilla." Words for the GM; a hold on the condition itself is lowering's (readLocks). */
+export function whileIt(html, slugs) {
+  if (!slugs?.length) return [];
+  const t = plainText(String(html ?? "").replace(/<\/?(?:p|li|ul|ol|hr|br)\b[^>]*>/gi, " \n ")),
+    has = `\\b(?:${slugs.join("|")})\\b`,
+    whiles = new RegExp(`^(?:While|As long as) (?:a|an|the|it|they|creatures?|targets?)\\b[^,.]{0,60}?${has}[^,.]{0,60}, .+`, "i"),
+    whos = new RegExp(`^A creature ${has} (?:by|in|from) (?:this|the|your)\\b[^.]*? (?!(?:doesn't need|doesn't attempt)\\b).+`, "i");
+  return t
+    .split(/\n|(?<=[.;])\s+/)
+    .map(s => s.replace(/\s+/g, " ").trim())
+    .filter(s => (whiles.test(s) || whos.test(s)) && !/\bcan't (?:be )?(?:reduce|decrease|recover)|\bbelow\b|\b(?:new|additional) sav/i.test(s))
+    .map(s => s.replace(/[.;]$/, ""));
 }
 const FAIL_WHO = new RegExp(
   `^(?<who>.{0,80}?) (?:that|who) (?<crit>critically )?fails?(?: ${THE_SAVE})?(?: against this [a-z]+)?,? (?<what>(?:also |additionally )?[a-z']+ .*)$`,
@@ -1467,6 +1498,7 @@ export function readSaves(html, { basic = false, immunity = false, ...how } = {}
     const left = [];
     if (r && (r.gm || r.rest || (damage === "gm" && !basic))) left.push(text);
     if (extra?.left) left.push(extra.left);
+    if (r && !r.gm) for (const x of whileIt(html, r.conds.map(c => c.slug))) if (!left.some(y => y.includes(x))) left.push(x); /* 0.14.11 */
     if (extra?.gm && !extra.left) left.push("its extra damage");
     const base = baseShare(html, d) ?? (d === 0 && texts.fail && texts[0] == null ? baseShare(html, 1) : null);
     degrees[d] = {

@@ -372,7 +372,22 @@ Hooks.once("init", () => {
   selfEffectHooks(); /* 0.14.11 */
 });
 
+/* 0.14.11: a card rolled again (a hero point) is a new card without the old one's module data: whose card it was goes with it. PF2e deletes the
+   first and makes the second on the same page, one straight after the other. */
+let rolledFrom = null;
+Hooks.on("deleteChatMessage", message => {
+  const { handled, handOver, handBase } = message.flags?.[ID] ?? {};
+  if (handled && message.flags?.pf2e?.context) rolledFrom = { at: Date.now(), type: message.flags.pf2e.context.type, by: message.speaker?.token ?? message.speaker?.actor, stamp: { handled, handOver, handBase } };
+});
+function keepOwner(message) {
+  const ctx = message.flags?.pf2e?.context,
+    was = rolledFrom;
+  if (!ctx?.isReroll || !was || Date.now() - was.at > 10000 || was.type !== ctx.type || was.by !== (message.speaker?.token ?? message.speaker?.actor)) return;
+  rolledFrom = null;
+  for (const [k, v] of Object.entries(was.stamp)) if (v !== undefined && message.flags?.[ID]?.[k] === undefined) message.updateSource({ [`flags.${ID}.${k}`]: v });
+}
 Hooks.on("preCreateChatMessage", (message, data, options, userId) => {
+  if (userId === game.user.id) keepOwner(message);
   stampTargets(message, data, userId);
   stampDamageTargets(message, data, userId); /* 0.13.11: a spell's damage card keeps the roller's targets */
   stampDealt(message, data); /* 0.12.0: a damage-taken card gets what its blow dealt, on the page that applied it */
@@ -438,8 +453,19 @@ Hooks.on("createChatMessage", message => {
       } catch (e) {
         console.error(`${ID} | flat checks`, e);
       } /* review 4: the buff still goes on */
-    if (buffs) await handleCast(message, { blocked: f?.blocked ?? [], secret: f?.secret ?? [], lost: !!f?.lost });
-    if (after) await handleAfter(message, after, { lost: !!f?.lost });
+    /* 0.14.11: each on its own: a card deleted meanwhile fails its own part and stops no other */
+    if (buffs)
+      try {
+        await handleCast(message, { blocked: f?.blocked ?? [], secret: f?.secret ?? [], lost: !!f?.lost });
+      } catch (e) {
+        console.error(`${ID} | buffs`, e);
+      }
+    if (after)
+      try {
+        await handleAfter(message, after, { lost: !!f?.lost });
+      } catch (e) {
+        console.error(`${ID} | after-effects`, e);
+      }
     if (relief && !f?.lost && !message.flags?.[ID]?.flat?.lost)
       try {
         await handleRelief(message, relief);
@@ -448,7 +474,7 @@ Hooks.on("createChatMessage", message => {
       }
     /* 0.14.4: a Strike is lost to its attacker's flat check, or to the one against its target (concealed, hidden) */
     const lost = !!f?.lost || lostToFlat(message);
-    if (lost && isHit(message)) await message.update({ [`flags.${ID}.strikeLost`]: true });
+    if (lost && isHit(message)) await message.update({ [`flags.${ID}.strikeLost`]: true }).catch(e => console.warn(`${ID} | strike lost`, e));
     if (strike)
       try {
         await handleOneStrike(message, strike, { lost });

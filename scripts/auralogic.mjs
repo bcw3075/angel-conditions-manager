@@ -115,20 +115,23 @@ export function deathPower(html, { name = "", type = "passive" } = {}) {
   const
  words = String(name).toLowerCase().split(/[^a-z]+/).filter(w => w.length > 2);
   const mine = sentences(text).find(s => {
-    const m = /(?:^|\bTrigger )(?:(?:When|If|Once) )?(?:the|a|an)?\s*([\w' -]{2,40}?) (?:dies|is destroyed|is killed|is slain|is reduced to 0 Hit Points)\b/i.exec(s);
+    const m =
+      /(?:^|\bTrigger )(?:(?:When|If|Once) )?(?:the|a|an)?\s*([\w' -]{2,40}?) (?:dies|is destroyed|is killed|is slain|is reduced to 0 Hit Points)\b/i.exec(s) ??
+      /^(?:When|If|Once|After being) (?:killed|slain|destroyed|reduced to 0 Hit Points), (?:the|a|an) ([\w' -]{2,40}?) (?:bursts?|explodes?|erupts?|releases?|collapses?|shatters?|ruptures?|detonates?|deals?|falls?)\b/i.exec(s); /* 0.14.11 */
     const last = m?.[1].toLowerCase().split(/[^a-z']+/).at(-1); /* "the revenant's murderer" is somebody else */
     return !!last && (words.includes(last) || last === "elemental");
   });
   if (!mine || /\b\d+(?:d\d+)? days\b|\bdays\b/i.test(mine)) return null;
   const area = /@Template\[(?:type:)?(?:emanation|burst)\|distance:(\d+)/i.exec(String(html ?? "")),
     ask = askedSave(html);
-  const no = hand => ({ ask: null, feet: area ? Number(area[1]) : null, hand });
+  const feet = area ? Number(area[1]) : /\b(?:each|every|all) adjacent creatures?\b/i.test(text) ? 5 : null; /* 0.14.11: adjacent is within 5 feet */
+  const no = hand => ({ ask: null, feet, hand });
   if (!ask) return no("no save in its text");
-  if (!area) return no("its area can't be read");
+  if (!feet) return no("its area can't be read");
   if (/\bcreatures? (?:in|within) [^.,]{0,40}\bthat (?:have|has|had|are|is)\b|\bif (?:the|it|they)\b[^.]*\bstill\b|\bwhile they have\b/i.test(text)) return no("not everyone in its area");
   if (/\bwhat would have been (?:its|their) next turn\b/i.test(text)) return no("it comes later than its death");
   if (/\beffects? of an?\b/i.test(mine)) return no("it works as a spell");
-  return { ask, feet: Number(area[1]), hand: null };
+  return { ask, feet, hand: null };
 }
 
 /** Did a creature enter on its way? inside: whether it was within, at the start and at each step after. */

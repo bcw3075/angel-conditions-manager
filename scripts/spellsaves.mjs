@@ -31,6 +31,7 @@ import {
   toldAt,
   damagePlan,
   extraPlan,
+  whileIt,
   readSaves,
   rolledTimes,
   NAKED_DAMAGE,
@@ -422,6 +423,11 @@ export async function onSpellSave(saver, save, message, slot) {
       if (r.walkEnd && rows.some(x => x.state === "on" && x.walk))
         rows.push({ state: "gm", name, text: `when it can no longer act: ${r.walkEnd}`, hidden: true });
     }
+  }
+  /* 0.14.11: "While a creature is frightened by this ability, it is off-guard to the gorilla": said, for a condition that did go on */
+  if (r && !r.gm) {
+    const got = [...new Set(rows.filter(x => x.state === "on" && x.slug).map(x => x.slug))];
+    for (const t of whileIt(html, got)) if (!rows.some(x => ["gm", "rest"].includes(x.state) && x.text?.includes(t))) rows.push({ state: "rest", name, text: t, hidden: true });
   }
   /* 0.14.7: what a failed basic save adds in a plain sentence ("Creatures that fail the save also take 1d4 persistent fire damage"): its
      dice are rolled and applied here, once, never doubled; the rest of the sentence is the GM's. A result left to the GM keeps its damage */
