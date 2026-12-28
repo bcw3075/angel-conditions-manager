@@ -4,7 +4,22 @@
    the text says in a way this can't read is left to the GM on a GM-only line. The card says what went on, with the GM's Undo. A hero
    point's reroll of the save takes back what the first result put on. */
 import { ID, immuneTo, notUnderstood, nameHidden, handedOver, escHTML, applyEffect, restoreCopies, effectsFrom } from "./effect.mjs";
-import { askUndo, button, docSync, drainCount, giveBack, isActiveGM, later, tokenOf, undoFor, undoOnce, troopOf } from "./shared.mjs";
+import {
+  askUndo,
+  button,
+  docSync,
+  drainCount,
+  giveBack,
+  isActiveGM,
+  later,
+  tokenOf,
+  undoFor,
+  undoOnce,
+  tellAsker,
+  troopOf,
+  takeDamageBack,
+  damageKept,
+} from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { putTimed } from "./timers.mjs";
 import {
@@ -984,6 +999,7 @@ async function degreeDamage(actor, token, base, html, save, { caster, casterToke
     formula: roll.formula,
     types: [...new Set((roll.instances ?? []).map(i => i.type).filter(Boolean))],
     taken: taken?.id ?? null,
+    kept: damageKept(taken),
   };
 }
 
@@ -1017,20 +1033,17 @@ async function undoRows(rows) {
     } /* 0.13.0 */
     if (r.state === "damage") {
       /* 0.13.7: PF2e's own revert of the damage-taken card, once */
-      const m = r.taken ? game.messages.get(r.taken) : null,
-        a = await fromUuid(r.actor).catch(() => null),
-        applied = m?.flags?.pf2e?.appliedDamage;
-      if (a && applied && !applied.isReverted) {
-        await a.undoDamage(applied).catch(e => console.warn(`${ID} | undo`, e));
-        await m.update({ "flags.pf2e.appliedDamage.isReverted": true }).catch(() => {});
-      }
+      if (r.taken && !(await takeDamageBack(await fromUuid(r.actor).catch(() => null), r.taken, r.kept)))
+        left.push(`${r.name ?? "a creature"}'s hit points`);
       continue;
     }
     if (r.state === "effect") {
       /* 0.14.1 (part 2): the degree's spell effect, and an older copy it replaced */
       const a = await fromUuid(r.actor).catch(() => null);
-      if (a?.items.has(r.effect)) await a.deleteEmbeddedDocuments("Item", [r.effect]).catch(e => console.warn(`${ID} | undo`, e));
-      if (a && r.old?.length) await restoreCopies(a, r.old).catch(e => console.warn(`${ID} | undo`, e));
+      /* 0.14.11: gone already (a later cast replaced it, or it ran out): its older copy isn't put beside the new one */
+      const there = !!a?.items.has(r.effect);
+      if (there) await a.deleteEmbeddedDocuments("Item", [r.effect]).catch(e => console.warn(`${ID} | undo`, e));
+      if (there && r.old?.length) await restoreCopies(a, r.old).catch(e => console.warn(`${ID} | undo`, e));
       if (a && r.took) await giveBack(a, r.took);
       continue;
     }
@@ -1109,7 +1122,7 @@ export async function undoSpellSaves(message, slot) {
         await actor.update({ [`flags.${ID}.lastSpellSave.replaced`]: true }).catch(() => {});
     }
     const left = await undoRows(s.rows);
-    if (left.length) ui.notifications?.warn(`${[...new Set(left)].join(", ")}: changed since this save, so not put back: set it by hand.`);
+    if (left.length) tellAsker(`${[...new Set(left)].join(", ")}: changed since this save, so not put back: set it by hand.`);
   });
 }
 undoFor("spellSaves", (message, data) => undoSpellSaves(message, data?.slot));

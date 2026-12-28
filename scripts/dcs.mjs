@@ -2,7 +2,20 @@
    (a Fortitude save against it, success −1, critical success −2) and a condition whose source lets the creature try a new save at the
    end of its turns gets a Save button there; the GM can set a DC when none is known. All automatic work on the active GM's page. */
 import { handedOver, ID } from "./effect.mjs";
-import { button as cardButton, askUndo, docSync, esc, isActiveGM, later, stillHere, tokenOf, undoFor, undoOnce } from "./shared.mjs";
+import { actorsOfTurn } from "./turns.mjs";
+import {
+  button as cardButton,
+  askUndo,
+  docSync,
+  esc,
+  isActiveGM,
+  later,
+  stillHere,
+  tokenOf,
+  undoFor,
+  undoOnce,
+  tellAsker,
+} from "./shared.mjs";
 import { lowerCondition, restoreLowered } from "./sources.mjs";
 import { asRaw } from "./lowering.mjs";
 import { onSpellSave, spellSavesOn, otherSavesOn } from "./spellsaves.mjs";
@@ -576,7 +589,7 @@ export async function undoReduce(message) {
       })
     )
       return true;
-    ui.notifications?.warn("The condition has changed since this roll, so it wasn't put back: set it by hand.");
+    tellAsker("The condition has changed since this roll, so it wasn't put back: set it by hand.");
     return false;
   });
   const last = done ? message.actor?.flags?.[ID]?.lastReduce : null;
@@ -654,8 +667,9 @@ async function askDC(item, beside = null) {
 /** Turn start (active GM): a creature with a sickened whose DC is known gets its Retch reminder. Turn end: a new save card for
     each condition whose source lets it try again then. */
 export async function onTurn(combatant, when) {
-  const actor = combatant?.actor;
-  if (!actor) return;
+  for (const actor of actorsOfTurn(combatant)) await onTurnOf(actor, when, combatant); /* 0.14.11: its familiar and minions too */
+}
+async function onTurnOf(actor, when, combatant) {
   for (const c of actor.itemTypes?.condition ?? []) {
     const rec = recordOf(c);
     if (!rec?.dc) continue;
@@ -664,7 +678,8 @@ export async function onTurn(combatant, when) {
       /* 0.9.0 (cm-7): the rules roll this save with no choice in it, so a creature no player owns (the GM's or the Runner's) gets it rolled
          here; a player's creature keeps its Save button */
       if (actor.hasPlayerOwner) await postCard("retry", c);
-      else if (actor.isDead || combatant.isDefeated || combatant.defeated) continue; /* review 0.9.0: a dead monster rolls nothing */
+      else if (actor.isDead || (actor === combatant.actor && (combatant.isDefeated || combatant.defeated)))
+        continue; /* review 0.9.0: a dead monster rolls nothing */
       else {
         const m = await postCard("retry", c, { auto: true });
         if (m) await rollReduce(actor, c, rec.how, m.id, { auto: true });

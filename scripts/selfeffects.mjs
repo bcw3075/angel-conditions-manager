@@ -2,7 +2,7 @@
    "Apply effect" button; the effect goes on as the card arrives (the buffs setting), with the GM's Undo, and a creature in one stance
    leaves the other. What can't last while its bearer is unconscious (a stance, the kinetic aura, Rage) ends then, and the kinetic
    aura ends with an overflow impulse. Runs on the active GM's page. */
-import { ID, applyEffect } from "./effect.mjs";
+import { ID, applyEffect, nameHidden } from "./effect.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { esc, gmIds, isActiveGM, later, tokenOf } from "./shared.mjs";
 import { KINETIC_AURA, endsUnconscious, goesOnAtOnce, inStance, isStance, overflows } from "./selfeffectlogic.mjs";
@@ -40,9 +40,26 @@ export async function handleSelfEffect(message, item) {
   if (!["on", "renewed"].includes(res.state)) return null;
   const left = before.filter(e => actor.items.has(e.id) && e.id !== res.effect.id);
   const old = [...(res.old ?? []), ...left.map(e => e.toObject())];
-  if (left.length) await actor.deleteEmbeddedDocuments("Item", left.map(e => e.id), RAW);
-  const rows = [{ name: token?.name ?? actor.name, state: res.state, hidden: !!token?.hidden, token: token?.uuid ?? null, actor: actor.uuid, effect: res.effect.id, old: old.length ? old : null }];
-  await message.update({ [`flags.${ID}.buff`]: { effect: res.effect.name, uuid, mode: "self", own: true, aura: false, rows, undone: false, at: Date.now() } });
+  if (left.length)
+    await actor.deleteEmbeddedDocuments(
+      "Item",
+      left.map(e => e.id),
+      RAW
+    );
+  const rows = [
+    {
+      name: token?.name ?? actor.name,
+      state: res.state,
+      hidden: !!token?.hidden || nameHidden(token),
+      token: token?.uuid ?? null,
+      actor: actor.uuid,
+      effect: res.effect.id,
+      old: old.length ? old : null,
+    },
+  ];
+  await message.update({
+    [`flags.${ID}.buff`]: { effect: res.effect.name, uuid, mode: "self", own: true, aura: false, rows, undone: false, at: Date.now() },
+  });
   return rows;
 }
 

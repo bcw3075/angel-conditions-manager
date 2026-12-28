@@ -2,7 +2,7 @@
    keeps it going while the marked enemy stays hostile (see smitelogic.mjs), ends an earlier Smite when it is used again, and ends an
    extended one when the enemy leaves the fight or the encounter ends. Active GM's page, in an encounter. */
 import { ID, restoreCopies, nameHidden as nameRuleHides } from "./effect.mjs";
-import { askUndo, button, docSync, esc, isActiveGM, isTurnOf, later, undoFor, undoOnce } from "./shared.mjs";
+import { askUndo, button, docSync, esc, isActiveGM, isTurnOf, later, undoFor, undoOnce, tellAsker } from "./shared.mjs";
 import { hostileAct } from "./maneuvers.mjs";
 import { endedRound } from "./spellendlogic.mjs";
 import {
@@ -181,7 +181,7 @@ export async function undoSmite(message) {
       /* 0.14.4: a condition its effect gave goes back only while that effect is still on */
       const from = d.part ? (d.kept.flags?.pf2e ?? d.kept.flags?.system)?.grantedBy?.id : null;
       if (from && !actor.items.get(from)) {
-        ui.notifications?.warn(`${d.effect} has ended since, so nothing was put back.`);
+        tellAsker(`${d.effect} has ended since, so nothing was put back.`);
         return false;
       }
       if (!actor.items.get(d.kept._id)) {

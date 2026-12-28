@@ -4,7 +4,8 @@
    enemies' at 1), and spells whose enemies in the area gain a condition with a floor (Dirge of Doom, Spiral of Horrors). Everything
    lowers through the source record's one path. Automatic work runs on the active GM's page; B5 runs on the page that makes the
    condition, before it is made. */
-import { ID } from "./effect.mjs";
+import { ID, nameHidden } from "./effect.mjs";
+import { actorsOfTurn } from "./turns.mjs";
 import {
   askActiveGM,
   button as cardButton,
@@ -458,7 +459,7 @@ async function applyRow(message, row, user, magic, slugs = row.slugs, by = row.b
         blocked: res.blocked,
         why: res.why,
         floor: res.floor,
-        hidden: !!token?.hidden,
+        hidden: !!token?.hidden || nameHidden(token),
         changes: res.changes,
       });
     }
@@ -620,11 +621,15 @@ export function auraAtTurnEnd(actor) {
 
 /** At the end of a creature's own turn: its auras that lower its allies' conditions (Aura of Courage). Active GM. */
 export async function auraTurnEnd(combatant, end = {}) {
-  const actor = combatant?.actor;
-  if (!isActiveGM() || !actor || !loweringOn()) return null;
+  if (!isActiveGM() || !loweringOn()) return null;
+  let first = null;
+  for (const actor of actorsOfTurn(combatant)) first = (await auraTurnEndOf(actor, combatant, end)) ?? first; /* 0.14.11: a minion's too */
+  return first;
+}
+async function auraTurnEndOf(actor, combatant, end) {
   const rules = ownRules(actor).auras.lower.filter(l => l.when === "own-turn-end");
   if (!rules.length) return null;
-  const tok = combatant.token ?? tokenOf(actor),
+  const tok = (actor === combatant.actor ? combatant.token : null) ?? tokenOf(actor),
     rows = [];
   for (const l of rules)
     for (const t of near(tok, l.feet, a => a.isAllyOf?.(actor))) {
@@ -639,7 +644,7 @@ export async function auraTurnEnd(combatant, end = {}) {
         blocked: res.blocked,
         why: res.why,
         floor: res.floor,
-        hidden: !!t.hidden,
+        hidden: !!t.hidden || nameHidden(t),
         changes: res.changes,
         src: l.name,
       });
@@ -720,7 +725,7 @@ export async function handleAreaFoes(message) {
         from: got.from,
         to: got.to,
         ...(got.state === "already" ? { already: true } : got.state === "kept" ? { kept: true } : { gained: true }),
-        hidden: !!t.hidden,
+        hidden: !!t.hidden || nameHidden(t),
       });
     }
     const res = await addHolds(a, holds, {

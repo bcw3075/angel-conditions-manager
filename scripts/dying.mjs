@@ -19,6 +19,7 @@ import {
   tokenOf,
   undoFor,
   undoOnce,
+  tellAsker,
   isTurnOf,
 } from "./shared.mjs";
 import { takingOver, workbenchDoes } from "./takeover.mjs";
@@ -116,6 +117,15 @@ function combatantOf(actor, token = tokenOf(actor)) {
   return null;
 }
 
+/** Its place in a fight that hasn't begun (0.14.11): PF2e marks it defeated there too. */
+const waitingOf = actor => {
+  for (const c of game.combats ?? []) {
+    const x = c.started ? null : c.combatants?.find?.(b => b.actor === actor);
+    if (x) return x;
+  }
+  return null;
+};
+
 /** A line to the GMs only, in plain words. */
 const tellGM = (actor, text) =>
   ChatMessage.implementation
@@ -174,12 +184,14 @@ async function die(actor, combatant, failed = []) {
   await step(failed, "marking it dead", () => markDead(actor, combatant));
 }
 async function markDead(actor, combatant) {
+  combatant ??= waitingOf(actor);
   if (combatant) await setDefeated(actor, combatant, true);
   else if (!actor.statuses?.has?.("dead")) await actor.toggleStatusEffect?.("dead", { active: true, overlay: true });
 }
-/** In a started fight PF2e marks a creature at 0 HP defeated, and takes the mark off above 0, by itself ("actors dead at zero"). */
-function hostMarks(actor, combatant) {
-  if (!combatant?.parent?.started) return false;
+/** In a fight PF2e marks a creature that damage brings to 0 HP defeated ("actors dead at zero"), and takes the mark off above 0, by itself. */
+function hostMarks(actor, combatant, to = true) {
+  if (!combatant) return false;
+  if (!to) return true; /* 0.14.11: hit points raised above 0 take the mark off whatever the setting says, in a fight not begun too */
   let v = null;
   try {
     v = game.settings.get("pf2e", "automation.actorsDeadAtZero");
@@ -196,7 +208,7 @@ async function setDefeated(actor, combatant, to) {
   const marked = () => !!(combatant.isDefeated || combatant.defeated),
     dead = () => !!actor.statuses?.has?.("dead"),
     done = () => marked() === to && (to || !dead());
-  if (hostMarks(actor, combatant) && hpOf(actor) <= 0 === to) for (let i = 0; i < 10 && !done(); i++) await pause(50);
+  if (hostMarks(actor, combatant, to) && hpOf(actor) <= 0 === to) for (let i = 0; i < 10 && !done(); i++) await pause(50);
   for (let i = 0; i < 3 && !done(); i++) {
     try {
       if (marked() !== to) await (dead() === to ? combatant.update({ defeated: to }) : combatant.toggleDefeated({ to }));
@@ -245,7 +257,8 @@ async function restore(actor, s, { keepHp = false } = {}) {
       if (!s.defeated && hpOf(actor) <= 0 && hostMarks(actor, cb)) await pause(150); /* 0 HP put back: PF2e's own mark comes first */
       if (!!(cb.isDefeated ?? cb.defeated) !== s.defeated) await setDefeated(actor, cb, s.defeated);
       if (s.initiative != null && cb.initiative !== s.initiative) await setInitiative(combat, cb, s.initiative);
-    } else if (!!actor.statuses?.has?.("dead") !== s.dead) await actor.toggleStatusEffect?.("dead", { active: s.dead, overlay: true });
+    } else if (!!actor.statuses?.has?.("dead") !== s.dead && waitingOf(actor)) await setDefeated(actor, waitingOf(actor), s.dead);
+    else if (!!actor.statuses?.has?.("dead") !== s.dead) await actor.toggleStatusEffect?.("dead", { active: s.dead, overlay: true });
   });
 }
 
@@ -572,6 +585,7 @@ async function monsterFerocity(actor, token, combatant, snap, facts, { name, hou
 }
 /** PF2e may have marked it defeated at 0 HP already ("actors dead at zero"): that mark goes, since it isn't. */
 async function notDead(actor, combatant) {
+  combatant ??= waitingOf(actor);
   if (combatant) await setDefeated(actor, combatant, false);
   else if (actor.statuses?.has?.("dead")) await actor.toggleStatusEffect?.("dead", { active: false });
 }
@@ -1082,7 +1096,7 @@ export async function undoDying(message, { keepHp = false, whole = false } = {})
       x => x.flags?.[ID]?.dyingCard?.actor === d.actor && !x.flags[ID].dyingCard.undone && x.flags[ID].dyingCard.snap
     );
     if (newer && newer.id !== message.id && (newer.timestamp ?? 0) > (message.timestamp ?? 0)) {
-      ui.notifications?.warn?.("Conditions Manager: undo the newer dying card first; this one is older.");
+      tellAsker("Conditions Manager: undo the newer dying card first; this one is older.");
       return false;
     }
     const doc = await fromUuid(d.actor).catch(() => null),
@@ -1095,6 +1109,11 @@ export async function undoDying(message, { keepHp = false, whole = false } = {})
       if (actor.items.get(id)) await hushed(actor, () => actor.deleteEmbeddedDocuments("Item", [id])).catch(() => {});
     if (actor.flags?.[ID]?.lastRecovery?.result === message.id)
       await actor.update({ [`flags.${ID}.lastRecovery.replaced`]: true }).catch(() => {});
+    /* 0.14.11: this turn's recovery check is there to roll again */
+    if (d.kind === "recovery") {
+      const prompt = game.messages.contents.findLast(x => x.flags?.[ID]?.recoveryTurn?.actor === actor.uuid);
+      if (prompt?.flags[ID].recoveryTurn.rolled) await prompt.update({ [`flags.${ID}.recoveryTurn.rolled`]: false }).catch(() => {});
+    }
     if (d.kind === "ferocity")
       await (usesDying(actor) ? knockout : enemyDown)(actor, { ...(d.facts ?? {}), noFerocity: true, noSave: true }).catch(e =>
         console.error(`${ID} | ferocity undo`, e)

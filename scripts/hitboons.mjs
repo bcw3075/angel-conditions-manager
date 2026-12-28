@@ -4,7 +4,20 @@
    its numbers, like the Charisma modifier, are the user's), with a line on the card and the GM's Undo.
    0.14.4: gains (HIT_GAINS): a hit that always gives its user something, with no card first (Replenishment of War, Aldori Swordlord). */
 import { ID, applyEffect, restoreCopies, nameHidden } from "./effect.mjs";
-import { askUndo, button, docSync, esc, isActiveGM, later, lostToFlat, undoFor, undoOnce, oncePerTroop, sameTroop } from "./shared.mjs";
+import {
+  askUndo,
+  button,
+  docSync,
+  esc,
+  isActiveGM,
+  later,
+  lostToFlat,
+  undoFor,
+  undoOnce,
+  oncePerTroop,
+  sameTroop,
+  creatureOf,
+} from "./shared.mjs";
 import { feetBetween, spaceOf } from "./logic.mjs";
 import { strikeStep } from "./onestrikelogic.mjs";
 import { serverNow } from "./clock.mjs";
@@ -120,8 +133,7 @@ async function give(user, userTok, slug, which, card) {
 /** Take off what rows put on, and put back what they replaced. */
 async function undoRows(rows) {
   for (const r of rows ?? []) {
-    const doc = await fromUuid(r.token ?? r.actor).catch(() => null),
-      actor = doc?.actor ?? doc;
+    const actor = await creatureOf(r.token, r.actor);
     if (!actor) continue;
     /* review 1: put back what it replaced only when its own copy was still there to take off */
     if (!r.effect || !actor.items.has(r.effect)) continue;

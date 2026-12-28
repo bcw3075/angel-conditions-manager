@@ -499,11 +499,17 @@ export function parseAffliction(html, { traits = [], rank = null } = {}) {
   if (other.length) out.holds = other;
   if (lasting.length) out.lasting = lasting;
   if (floor) out.floor = floor;
+  /* 0.14.11: "An infected creature can't heal damage it takes from zombie rot until it has been cured": the GM's to keep */
+  const unhealed = words.split(/(?<=[.;!?])\s+/).find(s => UNHEALED.test(s));
+  if (unhealed) out.unhealed = unhealed.trim();
   if (start) out.start = start;
   /* 0.14.4: "Further exposure to lethargy poison doesn't require the target to attempt additional saving throws" */
   if (/\bfurther exposure to [^.;]* (?:doesn['\u2019]?t|does not) require\b|\balready affected by [^.;]* is immune to additional exposure\b/i.test(words)) out.onceOnly = true;
   return out;
 }
+
+const UNHEALED =
+  /\bcan(?:'|\u2019)?t (?:heal|regain|recover)\b[^.]*\b(?:damage|Hit Points)\b|\bdamage\b[^.]*\b(?:can(?:'|\u2019)?t|cannot)? ?be healed\b|\bdamage from it healed\b/i;
 
 /** Is a save on an item another save than its affliction's (0.14.4: a Horn of Rust, a Serpent Dagger, a drug's save against addiction)?
     "other": the save the text gives for something else; "unsure": the same save and DC as one the text gives for something else;
@@ -597,6 +603,7 @@ export function gmWords(r) {
   const out = [];
   if (r.kind === "exposed" && r.guessed) out.push(`Its text gives a DC but not which save: the module uses ${r.stat}.`);
   if (r.ended || !["start", "onset", "again", "save"].includes(r.kind)) return out;
+  if (r.kind === "start" && r.aff?.unhealed) out.push(`By hand: ${r.aff.unhealed.replace(/[.;]*$/, ".")}`);
   const s = r.to ? r.aff?.stages?.find(x => x.n === r.to) : null,
     dice = d => `${d.formula} ${d.persistent ? "persistent " : ""}${d.type} damage ${d.when}`;
   if (s?.waits?.length) out.push(`By hand: ${s.waits.map(dice).join(" and ")}.`);

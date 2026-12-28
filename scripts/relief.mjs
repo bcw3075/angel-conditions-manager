@@ -2,8 +2,8 @@
    Halcyon Mists, Soothing Mist): a real cast does it by itself when there is only one thing it can do; otherwise the card offers the
    choices to the caster's players and the GM. A player's pick reaches the active GM's page as a short whispered card it answers and
    deletes. Once-a-day spells are kept per creature; the GM has an Undo. */
-import { ID } from "./effect.mjs";
-import { askActiveGM, button as cardButton, askUndo, isActiveGM, onAsk, undoFor, undoOnce } from "./shared.mjs";
+import { ID, nameHidden } from "./effect.mjs";
+import { askActiveGM, button as cardButton, askUndo, isActiveGM, onAsk, undoFor, undoOnce, creatureOf, tellAsker } from "./shared.mjs";
 import { isCastCard, ownedElsewhere } from "./buffs.mjs";
 import { afflictionsOf, afflictionOf, lowerStage, restoreStage } from "./afflict.mjs";
 import { secondsOf } from "./afflictlogic.mjs";
@@ -109,7 +109,7 @@ export async function handleRelief(message, slug = reliefCardKind(message)) {
   if (!def.self && (message.flags?.[ID]?.flat?.blocked ?? []).includes(toks[0].uuid)) return null;
   const tok = toks[0],
     actor = tok.actor,
-    base = { spell, slug, name: tok.name, token: tok.uuid, rank, hidden: !!tok.hidden };
+    base = { spell, slug, name: tok.name, token: tok.uuid, rank, hidden: !!tok.hidden || nameHidden(tok) };
   if (def.living && (actor.traits?.has?.("undead") || (actor.modeOfBeing && actor.modeOfBeing !== "living")))
     return set({ ...base, state: "gm", why: "the target isn't a living creature" });
   if (def.daily && restoredToday(actor.getFlag(ID, def.daily), game.time.worldTime)) return set({ ...base, state: "today" });
@@ -198,8 +198,11 @@ export async function undoRelief(message) {
   if (message?.flags?.[ID]?.relief?.state !== "done") return false;
   return undoOnce(message, "relief", async rec => {
     /* code review CM-2 (0.13.5): the one Undo */
-    const actor = (await fromUuid(rec.token).catch(() => null))?.actor;
-    if (!actor) return false; /* review 4: nothing marked undone that wasn't */
+    const actor = await creatureOf(rec.token, rec.actor);
+    if (!actor) {
+      tellAsker("Whoever this was cast on can't be found, so nothing was undone.");
+      return false;
+    } /* review 4: nothing marked undone that wasn't */
     for (const c of rec.changes ?? []) {
       if (c.stabilized) continue;
       if (c.ended) {

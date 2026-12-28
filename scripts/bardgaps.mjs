@@ -3,7 +3,7 @@
    effects follow onto ours: a longer duration (a hero point's reroll, Martial Performance), the clean-up when the encounter ends, and a
    Fortissimo upgrade that takes the song off and puts it back on. */
 import { ID, immuneTo, nameHidden } from "./effect.mjs";
-import { askUndo, button, docSync, isActiveGM, later, undoFor, undoOnce } from "./shared.mjs";
+import { askUndo, button, docSync, isActiveGM, later, undoFor, undoOnce, creatureOf } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { BH, BH_FLAG, optionValues, bhUnderstands, wronglyLeftOut, bhRange, songSide, gapWords } from "./bardgaplogic.mjs";
 import { ageOf, madeAt, serverNow } from "./clock.mjs";
@@ -258,8 +258,7 @@ export async function undoBardGap(message) {
   return undoOnce(message, "bardGap", async g => {
     /* code review CM-2 (0.13.5): the one Undo */
     for (const r of g.rows ?? []) {
-      const doc = await fromUuid(r.token ?? r.actor).catch(() => null),
-        actor = doc?.actor ?? doc;
+      const actor = await creatureOf(r.token, r.actor);
       const ids = (r.effects ?? []).filter(id => actor?.items?.get(id));
       if (ids.length) await actor.deleteEmbeddedDocuments("Item", ids);
     }

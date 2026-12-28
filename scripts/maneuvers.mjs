@@ -3,7 +3,7 @@
    Undo. A grip and a Feint's off-guard end on the right creature's turn (a grip also when its grappler moves or is out of it), Disarm's
    weakened grasp when the weapon is let go or its grip changed (0.14.4);
    fascinated ends on a hostile action against the creature or its allies, for every creature. */
-import { ID, restoreCopies, handedOver, nameHidden } from "./effect.mjs";
+import { ID, restoreCopies, handedOver, nameHidden, immuneTo as traitImmune } from "./effect.mjs";
 import {
   askActiveGM,
   askUndo,
@@ -516,6 +516,9 @@ async function feint(message, tok, targetTok, how) {
       { state: "feint-self", name, by, actor: target.uuid, made: eff ? [eff.id] : [], hidden: hiddenTok(tok) || hiddenTok(targetTok) },
     ];
   }
+  /* 0.14.11: Feint has the mental trait: a mindless creature isn't fooled */
+  const spared = traitImmune(target, { system: { traits: { value: ["mental"] } } });
+  if (spared) return [{ state: "immune", name, what: "fooled by a Feint", actor: target.uuid, hidden: hiddenTok(targetTok) }];
   const texts = [...(actor.itemTypes?.feat ?? []), ...(actor.itemTypes?.action ?? [])].map(i =>
       plainText(i.system?.description?.value ?? "")
     ),
@@ -911,6 +914,10 @@ export async function gmChoice(message, pick) {
   if (!tok || !targetTok) return null;
   const row = pick === "grab" ? await grip(targetTok, tok, "grabbed", { card: message.id }) : await prone(tok, tok.actor);
   await message.update({ [`flags.${ID}.maneuver.rows`]: [...mv.rows, row], [`flags.${ID}.maneuver.picked`]: pick });
+  /* 0.14.11: a hero point's reroll after the pick takes this back too */
+  const roller = message.actor,
+    last = roller?.flags?.[ID]?.lastManeuver;
+  if (last?.card === message.id && !last.replaced) await roller.update({ [`flags.${ID}.lastManeuver.rows`]: [...(last.rows ?? []), row] });
   return row;
 }
 

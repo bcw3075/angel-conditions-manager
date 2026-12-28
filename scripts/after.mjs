@@ -3,7 +3,7 @@
    Shield Immunity after a Shield Block with the Shield spell (the spell ends), Demoralize's frightened and its 10-minute immunity,
    Treat Poison's and Treat Disease's bonus. Guidance's and Shield's own cooldowns on a cast are in buffs.mjs. */
 import { ID, restoreCopies, nameHidden } from "./effect.mjs";
-import { askUndo, button, undoFor, undoOnce } from "./shared.mjs";
+import { askUndo, button, undoFor, undoOnce, creatureOf } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { treatWoundsEnds, putWoundedBack } from "./dying.mjs";
 import {
@@ -119,12 +119,10 @@ function sameAs(actor, spec) {
       : e.slug === spec.slug || e.flags?.[ID]?.after?.slug === spec.slug || (spec.altName && e.name === spec.altName);
     if (!same) return false;
     if (!spec.per) return true;
-    return (
-      e.system?.context?.origin?.actor === spec.per ||
-      e.flags?.[ID]?.after?.by === spec.per ||
-      (spec.name && e.name === spec.name) ||
-      (spec.altName && e.name === spec.altName)
-    );
+    /* 0.14.11: two creatures can share a name (two Bandits): the name only speaks for an effect that doesn't say whose it is */
+    const from = e.flags?.[ID]?.after?.by ?? e.system?.context?.origin?.actor;
+    if (from) return from === spec.per;
+    return (spec.name && e.name === spec.name) || (spec.altName && e.name === spec.altName);
   });
 }
 
@@ -182,7 +180,7 @@ const row = (tok, actor, extra) => ({
   name: tok?.name ?? actor?.name ?? "?",
   token: tok?.uuid ?? null,
   actor: actor?.uuid ?? null,
-  hidden: !!tok?.hidden,
+  hidden: !!tok?.hidden || nameHidden(tok) /* 0.14.11 */,
   ...extra,
 });
 
@@ -515,8 +513,7 @@ undoFor("after", undoAfter);
     Undo; a hero point's reroll, 0.6.1). */
 async function undoRows(rows) {
   for (const r of rows) {
-    const doc = await fromUuid(r.token ?? r.actor).catch(() => null),
-      actor = doc?.actor ?? doc;
+    const actor = await creatureOf(r.token, r.actor);
     if (!actor) continue;
     const made = r.effect && actor.items.get(r.effect);
     if (made) await actor.deleteEmbeddedDocuments("Item", [r.effect]);

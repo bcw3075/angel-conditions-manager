@@ -20,6 +20,8 @@ import {
   undoFor,
   undoOnce,
   sameTroop,
+  takeDamageBack,
+  damageKept,
 } from "./shared.mjs";
 import { readAbilities, setsOff, dealtFromOptions, basicMultiplier, triggerWords, wordsOf, takenTypes } from "./triggerlogic.mjs";
 import { traitOptions } from "./dclogic.mjs";
@@ -415,7 +417,7 @@ export async function fireAbility(
             continue;
           }
           if (got.state === "made") undo.made.push(got.id);
-          else undo.conds.push({ id: got.id, slug: p.slug, was: got.from });
+          else undo.conds.push({ id: got.id, slug: p.slug, was: got.from, to: got.to });
           done.push(`${name} is ${p.slug}${p.value ? ` ${got.to}` : ""}.`);
         }
       } else if (p.kind === "persistent") {
@@ -502,7 +504,7 @@ export async function onTriggerSave(message) {
   if (!target) return null;
   const DR = damageRollClass();
   if (!DR) return null; /* code review CM-6 (0.13.5): no class, no throw inside the queue (warned once) */
-  if (r.card) await revert([r.card]);
+  if (r.card) await revert([r]);
   const degree = degreeOf(ctx.outcome),
     mult = basicMultiplier(degree),
     p = c.parts[r.part];
@@ -536,6 +538,7 @@ export async function onTriggerSave(message) {
       }
       const made = damageCardAfter(before, target);
       r.card = made?.id ?? null;
+      r.kept = damageKept(made);
       const lost = Math.max(0, hp0 - hpNow());
       r.amount = lost && hpNow() <= 0 ? Math.max(lost, dmg.total) : lost; /* HP stops at 0 */
     } catch (e) {
@@ -548,16 +551,10 @@ export async function onTriggerSave(message) {
 }
 
 /** PF2e's own damage Undo for damage-taken cards. */
-async function revert(ids) {
-  for (const id of ids) {
-    const m = game.messages.get(id),
-      applied = m?.flags?.pf2e?.appliedDamage;
-    if (!applied || applied.isReverted) continue;
-    const target = docSync(applied.uuid);
-    if (target?.undoDamage) {
-      await target.undoDamage(applied);
-      await m.update({ "flags.pf2e.appliedDamage.isReverted": true });
-    }
+async function revert(rows) {
+  for (const r of rows) {
+    const applied = game.messages.get(r.card)?.flags?.pf2e?.appliedDamage ?? r.kept;
+    await takeDamageBack(applied ? docSync(applied.uuid) : null, r.card, r.kept);
   }
 }
 
@@ -565,7 +562,7 @@ async function revert(ids) {
 export async function undoTrigger(message) {
   return undoOnce(message, "trigger", async c => {
     /* code review CM-2 (0.13.5): the one Undo */
-    await revert(c.rows.map(r => r.card).filter(Boolean));
+    await revert(c.rows.filter(r => r.card));
     const doc = await fromUuid(c.actor).catch(() => null),
       actor = doc?.actor ?? doc;
     if (actor) {
@@ -575,7 +572,10 @@ export async function undoTrigger(message) {
       if (back.length) await restoreCopies(actor, back);
       for (const k of c.undo?.conds ?? []) {
         const it = actor.items.get(k.id);
-        if (it && k.was != null) await game.pf2e.ConditionManager.updateConditionValue(it.id, actor, k.was);
+        /* 0.14.11: only while it is still as this put it: lowered or raised since, it is left alone */
+        const v = Number(it?.value ?? it?.system?.value?.value ?? 0);
+        if (it && k.was != null && (k.to != null ? v === k.to : v > k.was))
+          await game.pf2e.ConditionManager.updateConditionValue(it.id, actor, k.was);
       }
       await giveBack(actor, c.undo?.took ?? 0);
     }

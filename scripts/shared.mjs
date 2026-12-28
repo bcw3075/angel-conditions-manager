@@ -14,7 +14,29 @@ export const esc = escHTML;
 export const gmIds = () => game.users.filter(u => u.isGM).map(u => u.id);
 
 /** A creature's token: its own (an unlinked token's actor), else its first active one. */
-export const tokenOf = actor => actor?.token ?? actor?.getActiveTokens?.(false, true)?.[0] ?? null;
+export const tokenOf = actor => {
+  if (!actor) return null;
+  if (actor.token) return actor.token;
+  const open = actor.getActiveTokens?.(false, true) ?? [];
+  /* 0.14.11: in a fight, the token that fights: the GM's page may be looking at another scene, or at a second token of the same hero */
+  for (const c of game.combats ?? []) {
+    if (!c.started) continue;
+    const t = c.combatants?.find?.(x => x.actor === actor)?.token;
+    if (t) return t;
+  }
+  return open[0] ?? null;
+};
+
+/** The creature behind the first of these uuids that still answers (0.14.11): a token first, then its actor, since the token may be off the
+    scene by the time an Undo is pressed. */
+export async function creatureOf(...uuids) {
+  for (const u of uuids) {
+    const doc = u ? await fromUuid(u).catch(() => null) : null,
+      actor = doc?.actor ?? doc;
+    if (actor?.items) return actor;
+  }
+  return null;
+}
 
 /** Whether a token (document) or an actor is still in the world: a window or a row may outlive its creature (0.14.6). */
 export function stillHere(t) {
@@ -211,7 +233,37 @@ async function answer(card, what, data, user, now) {
     console.warn(`${ID} | ${what} on ${card.id}: ${user?.name ?? "someone"} may not ask for it`);
     return null;
   }
-  return a.run(card, data ?? {}, user, now);
+  asker = user;
+  try {
+    return await a.run(card, data ?? {}, user, now);
+  } finally {
+    asker = null;
+  }
+}
+/* 0.14.11: who asked for the job that is running: one job at a time, so one name is enough */
+let asker = null;
+/** Say something about an asked-for job to the one who asked: on this page, or (another GM pressed the button) as a whisper to them. */
+export function tellAsker(text) {
+  if (!asker || asker === game.user || asker.id === game.user.id) return void ui.notifications?.warn?.(text);
+  ChatMessage.implementation
+    .create({ content: `<p>${esc(text)}</p>`, whisper: [asker.id], flags: { [ID]: { handled: true } } })
+    .catch(e => console.warn(`${ID} | tell`, e));
+}
+
+/** What PF2e needs to take a damage-taken card's damage back, kept beside the card's id (0.14.11): the card may be deleted by then. */
+export const damageKept = card => {
+  const a = card?.flags?.pf2e?.appliedDamage;
+  return a ? foundry.utils.deepClone(a) : null;
+};
+/** Take one application of damage back, once: PF2e's own revert, by its card or by what was kept of it. False when neither is there. */
+export async function takeDamageBack(actor, cardId, kept = null) {
+  const m = cardId ? game.messages.get(cardId) : null,
+    applied = m ? m.flags?.pf2e?.appliedDamage : kept;
+  if (!applied) return false;
+  if (!actor || applied.isReverted) return true;
+  await actor.undoDamage(applied).catch(e => console.warn(`${ID} | undo`, e));
+  if (m) await m.update({ "flags.pf2e.appliedDamage.isReverted": true }).catch(() => {});
+  return true;
 }
 
 /** A request card (a whisper to the GMs carrying `ask`): the active GM's page deletes it first (so a reload can't answer it twice), and

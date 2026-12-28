@@ -4,6 +4,7 @@
    active GM's page. A Strike that hits with a poison (its attack effects) asks for the first save the same way. All automatic work
    on the active GM's page. (PF2e 8.7.0's own affliction item throws in a release build.) */
 import { ID, restoreCopies, handedOver } from "./effect.mjs";
+import { actorsOfTurn } from "./turns.mjs";
 import { mirrorSettled } from "./mirror.mjs";
 import { traitOptions } from "./dclogic.mjs";
 import { usesDying } from "./dying.mjs";
@@ -470,6 +471,7 @@ export async function afflict(actor, item, { degree = 1, dc = null, stat = null,
     ...(parsed.holds ? { holds: parsed.holds } : {}),
     ...(parsed.lasting || began.lasting ? { lasting: [...(parsed.lasting ?? []), ...(began.lasting ?? [])] } : {}),
     ...(parsed.floor ? { floor: parsed.floor } : {}),
+    ...(parsed.unhealed ? { unhealed: parsed.unhealed } : {}),
     ...(began.cap ? { cap: began.cap } : {}),
     ...(parsed.save?.guessed && !stat ? { guessed: true } : {}),
     stages: parsed.stages,
@@ -669,8 +671,9 @@ export async function sweep() {
 
 /** The creature's own turn (active GM): a turn that starts after a stage began counts; at its end, a stage in rounds counts down. */
 async function onTurn(combatant, when) {
-  const actor = combatant?.actor;
-  if (!actor) return;
+  for (const actor of actorsOfTurn(combatant)) await onTurnOf(actor, when); /* 0.14.11: its familiar and minions too */
+}
+async function onTurnOf(actor, when) {
   for (const e of afflictionsOf(actor)) {
     if (await heldByDeath(actor, e)) continue;
     const aff = afflictionOf(actor.items.get(e.id));
@@ -916,7 +919,8 @@ export async function onStrikeHit(message, { handed = false } = {}) {
       continue;
     }
     const on = afflictionsOf(target).some(e => afflictionOf(e).origin === item.uuid || afflictionOf(e).source === item.name);
-    if (on && parseAffliction(item.system?.description?.value, { traits })?.onceOnly) continue;
+    /* 0.14.11: "Multiple exposures to the same curse or disease currently affecting you have no effect": only a poison asks again */
+    if (on && (!traits.includes("poison") || parseAffliction(item.system?.description?.value, { traits })?.onceOnly)) continue;
     const card = await postCard(
       target,
       null,

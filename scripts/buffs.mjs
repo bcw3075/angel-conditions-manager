@@ -1,7 +1,7 @@
 /* Buffs from the party's and the GM's own casts (0.1.0): a spell with no damage, save or attack whose text links one spell effect
    goes on by itself, on the active GM's page, and the cast card says who got it. */
-import { ID, applyEffect, spreadsItself, restoreCopies } from "./effect.mjs";
-import { askUndo, button, undoFor, undoOnce, oncePerTroop, sameTroop } from "./shared.mjs";
+import { ID, applyEffect, spreadsItself, restoreCopies, nameHidden } from "./effect.mjs";
+import { askUndo, button, undoFor, undoOnce, tellAsker, oncePerTroop, sameTroop } from "./shared.mjs";
 import { SPELL_COOLDOWN } from "./afterlogic.mjs";
 export { isCastCard };
 import {
@@ -102,7 +102,7 @@ export async function handleCast(message, { blocked = [], secret = [], lost = fa
   const cast = message.id;
   const rows = [],
     done = new Set(),
-    hiddenFromPlayers = tok => !!tok?.hidden,
+    hiddenFromPlayers = tok => !!tok?.hidden || nameHidden(tok) /* 0.14.11 */,
     cooldown = SPELL_COOLDOWN[spell.slug] ?? null;
   const put = async (tok, actor, self) => {
     if (done.has(actor.uuid)) return;
@@ -192,7 +192,7 @@ export async function handleCast(message, { blocked = [], secret = [], lost = fa
       for (const t of toks) {
         if (keep && !keep.has(t.uuid)) continue;
         if (skip.has(t.uuid)) {
-          rows.push({ name: t.name, state: "flat", token: t.uuid, hidden: secret.includes(t.uuid) || !!t.hidden });
+          rows.push({ name: t.name, state: "flat", token: t.uuid, hidden: secret.includes(t.uuid) || hiddenFromPlayers(t) });
           continue;
         } /* review 3 */
         const self = t.actor === caster || t.id === token?.id;
@@ -251,7 +251,7 @@ export async function undo(message) {
       if (r.old?.length) await restoreCopies(actor, r.old).catch(e => console.warn(`${ID} | undo`, e));
     }
     if (gone && !found) {
-      ui.notifications?.warn(`${effectWords(buff.effect)}: whoever has it can't be found, so nothing was undone.`);
+      tellAsker(`${effectWords(buff.effect)}: whoever has it can't be found, so nothing was undone.`);
       return false; /* 0.14.4: not "undone" when nothing was */
     }
     return { [`flags.${ID}.buff.rows`]: (buff.rows ?? []).map(r => ({ ...r, old: null })) };

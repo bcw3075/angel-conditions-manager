@@ -2,7 +2,7 @@
    and the fading of any condition that keeps a fade record (a save's result read by spellsaves.mjs: "This condition value decreases by 1
    every 24 hours"). Automatic work runs on the active GM's page. */
 import { ID, handedOver, nameHidden } from "./effect.mjs";
-import { askUndo, button, drainCount, esc, giveBack, isActiveGM, later, tokenOf, undoFor, undoOnce } from "./shared.mjs";
+import { askUndo, button, drainCount, esc, giveBack, isActiveGM, later, tokenOf, undoFor, undoOnce, tellAsker } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { isCastCard } from "./logic.mjs";
 import { serverNow } from "./clock.mjs";
@@ -130,7 +130,7 @@ export async function handleAbility(message, kind = abilityCardKind(message)) {
 
 /** 0.14.4: an Undo that finds the condition changed since says so (as Retch's does). */
 function changed(slug) {
-  ui.notifications?.warn(`${String(slug ?? "The condition").replace(/-/g, " ")}: changed since this card, so not put back: set it by hand.`);
+  tellAsker(`${String(slug ?? "The condition").replace(/-/g, " ")}: changed since this card, so not put back: set it by hand.`);
   return false;
 }
 

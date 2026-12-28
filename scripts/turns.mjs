@@ -55,13 +55,19 @@ export function actorsOfTurn(combatant) {
 /* code review CM-15 (0.13.6): a feat, or an action or ability (an NPC's own copy of the feat), never any other item with that slug */
 const hasFeat = (actor, slug) => [...(actor.itemTypes?.feat ?? []), ...(actor.itemTypes?.action ?? [])].some(f => slugOfItem(f) === slug);
 
+/** The round a turn that just ended belonged to: read at once, before the queue (0.14.11: Next Turn pressed fast moves "previous" on). */
+const roundOfEnd = combatant => {
+  const combat = combatant?.combat ?? combatant?.parent;
+  return combat?.previous?.combatantId === combatant?.id && combat.previous.round != null ? combat.previous.round : combat?.round;
+};
+
 /** Frightened down at the end of the turn. Answers [{ name, from, to }]. */
 export async function reduceFrightened(combatant, end = {}) {
   const done = [];
   if (!isActiveGM() || !takingOver("turns") || workbenchDoes("decreaseFrightenedConditionEachTurn")) return done;
   const combat = combatant?.combat ?? combatant?.parent;
   /* the round the turn belonged to: when the last turn of a round ends, the combat already counts the next one (seen live) */
-  const round = combat?.previous?.combatantId === combatant?.id && combat.previous.round != null ? combat.previous.round : combat?.round;
+  const round = end.round ?? roundOfEnd(combatant);
   const key = `${combat?.id}:${round}`;
   for (const actor of actorsOfTurn(combatant)) {
     const c = actor.getCondition?.("frightened");
@@ -358,7 +364,7 @@ export function turnHooks() {
   });
   Hooks.on("pf2e.endTurn", combatant => {
     if (!isActiveGM()) return;
-    const end = turnEndTime(combatant);
+    const end = { ...turnEndTime(combatant), round: roundOfEnd(combatant) };
     later(() => reduceFrightened(combatant, end));
   }); /* 0.13.3: the time read before the queue */
   Hooks.on("createChatMessage", message => {

@@ -3,7 +3,8 @@
    confused's recovery check when the creature takes damage from an attack or spell. Rolled on the active GM's page the moment the
    card posts, on one public card of their own (with the GM's Void), and noted on the card that asked for them. */
 import { ID, restoreCopies } from "./effect.mjs";
-import { docSync, later } from "./shared.mjs";
+import { handleFirstAid } from "./helps.mjs";
+import { docSync, later, askActiveGM, onAsk } from "./shared.mjs";
 import { ownedElsewhere, handleCast } from "./buffs.mjs";
 import { afterCardKind, handleAfter } from "./after.mjs";
 import { reliefCardKind, handleRelief } from "./relief.mjs";
@@ -218,7 +219,9 @@ async function endConfused(card, actor) {
 
 /** The GM's Void on one check: it no longer counts. A target it kept from a buff gets the buff now; a spell it lost goes ahead (its
     targeting checks are rolled then, and its buff goes on); a creature it took confused off is confused again. */
-export async function voidFlat(card, i) {
+export const voidFlat = (card, i) => askActiveGM(card, "voidFlat", { i });
+onAsk("voidFlat", (card, d) => doVoid(card, d.i)); /* 0.14.11: on the active GM's page, whichever GM pressed it */
+async function doVoid(card, i) {
   const fc = card?.flags?.[ID]?.flatCard;
   if (!game.user.isGM || !fc?.rows?.[i] || fc.rows[i].void) return false;
   const rows = foundry.utils.deepClone(fc.rows),
@@ -241,7 +244,7 @@ export async function voidFlat(card, i) {
   }
   const source = game.messages.get(fc.source);
   if (!source || row.ok) return true;
-  return later(async () => {
+  {
     const flat = foundry.utils.deepClone(source.flags?.[ID]?.flat ?? {});
     if (row.kind === "target") {
       flat.blocked = (flat.blocked ?? []).filter(u => u !== row.token);
@@ -261,6 +264,7 @@ export async function voidFlat(card, i) {
       const k = afterCardKind(source);
       if (k) await handleAfter(source, k);
     }
+    if (row.kind === "action" && !flat.lost) await handleFirstAid(source); /* 0.14.11 */
     /* 0.12.1: a spell that lowers or clears conditions, held back by this check, is done now */
     if (fc.kind === "cast" && !source.flags?.[ID]?.flat?.lost) {
       const k = reliefCardKind(source);
@@ -274,7 +278,7 @@ export async function voidFlat(card, i) {
     if (row.kind === "target" && buff) await handleCast(source, { blocked: now.blocked, secret: now.secret, only: [row.token] });
     else if (!now.lost && !buff) await handleCast(source, { blocked: now.blocked, secret: now.secret });
     return true;
-  });
+  }
 }
 
 /** The name a viewer may see for a check's target: a player who can't see the token's name (its display setting hides it from

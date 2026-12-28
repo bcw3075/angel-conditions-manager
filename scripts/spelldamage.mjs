@@ -11,7 +11,20 @@
      applied (its buttons stand down: nothing applies twice), and the card's line says who got what, with the GM's Undo.
    The Encounter Runner's cards and monsters stay the Runner's (cm-1). */
 import { ID, nameHidden } from "./effect.mjs";
-import { askUndo, button, damageCardAfter, isActiveGM, later, undoFor, undoOnce, sameTroop, troopOf } from "./shared.mjs";
+import {
+  askUndo,
+  button,
+  damageCardAfter,
+  isActiveGM,
+  later,
+  undoFor,
+  undoOnce,
+  sameTroop,
+  troopOf,
+  takeDamageBack,
+  damageKept,
+  tellAsker,
+} from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import {
   degreeOf,
@@ -596,7 +609,13 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
       try {
         const outcome = attack && attackDegree != null ? OUTCOME[attackDegree] : null;
         const taken = await applyTo(message, t, plan.multiplier, outcome);
-        Object.assign(row, { state: "applied", multiplier: plan.multiplier, healed: plan.multiplier < 0, taken: taken?.id ?? null });
+        Object.assign(row, {
+          state: "applied",
+          multiplier: plan.multiplier,
+          healed: plan.multiplier < 0,
+          taken: taken?.id ?? null,
+          kept: damageKept(taken),
+        });
         const more = {};
         if (tbCard) {
           delete tail[`flags.${TB}.targetHelper.applied.${t.id}`]; /* a reroll's new result: the row is applied again */
@@ -648,27 +667,23 @@ function stoodAt(message, area, rec) {
 
 /** Take back one applied row (PF2e's own revert of its damage-taken card, once). */
 async function undoRow(message, row) {
-  if (row?.state !== "applied" || !row.taken) return;
-  const m = game.messages.get(row.taken),
-    a = await fromUuid(row.actor).catch(() => null),
-    applied = m?.flags?.pf2e?.appliedDamage;
-  if (a && applied && !applied.isReverted) {
-    await a.undoDamage(applied).catch(e => console.warn(`${ID} | undo`, e));
-    await m.update({ "flags.pf2e.appliedDamage.isReverted": true }).catch(() => {});
-  }
+  if (row?.state !== "applied" || !row.taken) return true;
+  return takeDamageBack(await fromUuid(row.actor).catch(() => null), row.taken, row.kept);
 }
 
 export async function undoSpellDamage(message) {
   return undoOnce(message, "spellDamage", async rec => {
     const rows = Object.values(rec.rows ?? {});
     if (!rows.some(r => r.state === "applied" || r.state === "none")) return false;
-    const more = {};
+    const more = {},
+      lost = [];
     for (const r of rows) {
       if (r.state !== "applied" && r.state !== "none") continue;
-      await undoRow(message, r);
+      if (!(await undoRow(message, r))) lost.push(r.name);
       if (message.flags?.[TB]?.targetHelper?.applied?.[r.token])
         more[`flags.${TB}.targetHelper.applied.${r.token}`] = new foundry.data.operators.ForcedDeletion();
     }
+    if (lost.length) tellAsker(`PF2e's damage card is gone, so set these hit points back by hand: ${lost.join(", ")}.`);
     return more;
   });
 }

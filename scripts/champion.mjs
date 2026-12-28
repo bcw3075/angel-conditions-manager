@@ -3,7 +3,7 @@
    on by hand, on the wrong ally. This puts it on the right one, for that blow only. The GM has an Undo.
    A blow already applied: the HP the resistance would have stopped are given back, with no effect left on. A blow the Encounter Runner applied is the Runner's (it works the resistance into its own copy of the damage: its reactions). */
 import { ID, applyEffect, escHTML } from "./effect.mjs";
-import { button, askUndo, undoFor, undoOnce, tokenOf } from "./shared.mjs";
+import { button, askUndo, undoFor, undoOnce, tellAsker, tokenOf } from "./shared.mjs";
 import { championAlly, championWords, RESIST_EFFECT, CHAMPION_REACTIONS } from "./championlogic.mjs";
 import { CARD_LINE } from "./ui.mjs";
 
@@ -192,7 +192,7 @@ export async function undoChampion(message) {
     if (rec.effect && ally.items.has(rec.effect)) await ally.deleteEmbeddedDocuments("Item", [rec.effect]);
     if (rec.back) {
       if (ally.system?.attributes?.hp?.value !== rec.back.to) {
-        ui.notifications?.warn("The ally's HP changed since, so the HP given back weren't taken again: set them by hand.");
+        tellAsker("The ally's HP changed since, so the HP given back weren't taken again: set them by hand.");
         return false;
       }
       const upd = { "system.attributes.hp.value": rec.back.from };

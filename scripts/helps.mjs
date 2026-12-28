@@ -4,7 +4,7 @@
    for particularly fitting help; once a round per condition). A spell save result that says its creature can Interact to end a
    condition gets a button on the save card for that creature's players and the GM. Every ending goes through the source record's one
    lowering path; the GM has an Undo. Automatic work runs on the active GM's page. */
-import { ID } from "./effect.mjs";
+import { ID, nameHidden } from "./effect.mjs";
 import {
   askActiveGM,
   askUndo,
@@ -62,13 +62,15 @@ async function patientOf(message) {
 /** Act on a first aid card (active GM, queued). A hero point's reroll (a new card) acts again; PF2e deletes the first card. */
 export async function handleFirstAid(message, kind = firstAidCard(message)) {
   if (!isActiveGM() || !kind || message.flags?.[ID]?.help) return null;
+  if (message.flags?.[ID]?.flat?.lost)
+    return null; /* 0.14.11: lost to its flat check (grabbed); the GM's Void runs this again (flat.mjs) */
   const p = await patientOf(message);
   let set = rec => message.update({ [`flags.${ID}.help`]: rec }).then(() => rec);
   if (!p)
     return set({ kind, rows: [{ state: "gm", name: message.actor?.name ?? "Someone", why: "No creature was targeted.", hidden: true }] });
   const { actor, token } = p,
     name = token?.name ?? actor.name,
-    hidden = !!token?.hidden,
+    hidden = !!token?.hidden || nameHidden(token) /* 0.14.11 */,
     ctx = message.flags.pf2e.context;
   /* review B1: a hero point's reroll puts the first result back first (its damage on a critical failure stays: PF2e's own Undo has it) */
   if (ctx.isReroll) await undoLastFirstAid(actor, message.actor);
@@ -183,7 +185,10 @@ export async function gmFirstAid(message, how) {
     bleed = actor?.items?.get(rec.bleed);
   if (!bleed) return null;
   const tok = tokenOf(actor),
-    done = await stopBleeding(actor, bleed, how === "success" ? 2 : 0, { name: tok?.name ?? actor.name, hidden: !!tok?.hidden });
+    done = await stopBleeding(actor, bleed, how === "success" ? 2 : 0, {
+      name: tok?.name ?? actor.name,
+      hidden: !!tok?.hidden || nameHidden(tok),
+    });
   return message.update({ [`flags.${ID}.help`]: { ...rec, ask: false, rows: done.rows, changes: done.changes ?? [] } });
 }
 
@@ -214,7 +219,7 @@ export async function helpRecover(message, fitting, userId = null) {
   const who = game.users.get(userId)?.character?.name ?? game.users.get(userId)?.name ?? "help";
   const done = await assisted(actor, cond, dc, {
     name: tok?.name ?? actor.name,
-    hidden: !!tok?.hidden,
+    hidden: !!tok?.hidden || nameHidden(tok),
     why: fitting ? "particularly fitting help" : "help",
   });
   const card = await ChatMessage.implementation.create({
