@@ -169,7 +169,8 @@ export async function applyEffect(
     }
     if (fit?.length === 1) r.selection = fit[0];
   }
-  if ((data.system?.rules ?? []).some(r => r.key === "ChoiceSet" && r.selection == null)) return { state: "choice" };
+  /* 0.14.11: a mark on a creature (Hunt Prey, Smite) takes the target of the page that makes it, or asks there: the player's to do */
+  if ((data.system?.rules ?? []).some(r => (r.key === "ChoiceSet" && r.selection == null) || (r.key === "TokenMark" && !r.uuid))) return { state: "choice" };
   /* 0.14.4: what the spell was, kept on its effect: a spell in a scroll or wand is found nowhere once it is cast (Dispel Magic needs its
      DC and rank; a Dismiss its words) */
   const was = spell

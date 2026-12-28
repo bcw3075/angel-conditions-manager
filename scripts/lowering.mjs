@@ -556,6 +556,7 @@ export async function undoLowering(message) {
       else gone++;
     }
     if (gone) tellAsker(`${gone === 1 ? "One creature on this card is" : `${gone} creatures on this card are`} no longer there, so nothing was put back on ${gone === 1 ? "it" : "them"}.`); /* 0.14.11 */
+    if (gone && gone === rec.changes.length && !rec.made?.length) return false;
     for (const m of rec.made ?? []) {
       /* an area spell's conditions and holds */
       const a = await fromUuid(m.actor).catch(() => null);

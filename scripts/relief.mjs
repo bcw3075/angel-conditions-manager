@@ -109,7 +109,7 @@ export async function handleRelief(message, slug = reliefCardKind(message)) {
   if (!def.self && (message.flags?.[ID]?.flat?.blocked ?? []).includes(toks[0].uuid)) return null;
   const tok = toks[0],
     actor = tok.actor,
-    base = { spell, slug, name: tok.name, token: tok.uuid, rank, hidden: !!tok.hidden || nameHidden(tok) };
+    base = { spell, slug, name: tok.name, token: tok.uuid, actor: actor.uuid, rank, hidden: !!tok.hidden || nameHidden(tok) };
   if (def.living && (actor.traits?.has?.("undead") || (actor.modeOfBeing && actor.modeOfBeing !== "living")))
     return set({ ...base, state: "gm", why: "the target isn't a living creature" });
   if (def.daily && restoredToday(actor.getFlag(ID, def.daily), game.time.worldTime)) return set({ ...base, state: "today" });

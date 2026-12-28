@@ -39,6 +39,7 @@ import {
   powerSave,
   lingeringOnly,
   AFTER_HEALING,
+  aimedAnew,
 } from "./spelldamagelogic.mjs";
 import { otherSave } from "./spellsavelogic.mjs";
 import { effectImmunity } from "./immunitylogic.mjs";
@@ -100,6 +101,7 @@ export function spellDamageKind(message) {
   if (pf2e?.context?.type !== "damage-roll") return false;
   if (pf2e.origin?.type !== "spell" && !(POWERS.has(pf2e.origin?.type) && powerSaveOf(message))) return false;
   if (!isDamageRoll(message.rolls?.[0])) return false;
+  if (POWERS.has(pf2e.origin?.type) && message.rolls[0].kinds?.has?.("healing")) return false; /* what the power gives its own user back */
   if (message.flags?.[ID]?.degreeDamage) return false; /* the spell saves feature's own degree damage card, already applied */
   if (pf2e.context.isReroll) return false;
   if (ownedElsewhere(message) || runnerPlays(casterToken(message))) return false; /* cm-1: the Runner's */
@@ -172,14 +174,21 @@ function areaOf(message, span) {
 }
 
 const middleOf = (t, size) => ({ x: t.x + ((t.width ?? 1) * size) / 2, y: t.y + ((t.height ?? 1) * size) / 2 });
+/** The middle of the space an emanation was placed around, or null for an area that isn't one around a token. */
+const centreOf = (area, size) => {
+  const base = area?.shapes?.[0]?.base;
+  return base?.type === "token" ? middleOf(base, size) : null;
+};
 /** 0.14.11: how far an emanation's creator has moved since it was placed: PF2e's region stays where it was put, the emanation goes with
     its creature. Read from where the caster stood at this cast's first damage (`at` in its record); null when it isn't about the caster. */
-function walked(message, span, caster, size) {
+function walked(span, caster, size, area) {
   if (!caster) return null;
+  const centre = centreOf(area, size);
   for (let i = span.from; i < span.at; i++) {
     const rec = span.all[i]?.flags?.[ID]?.spellDamage;
     if (!rec?.stood || rec.undone || span.all[i].flags?.pf2e?.origin?.uuid !== span.origin) continue;
-    if (rec.stood.token !== caster.id) return null;
+    if (rec.stood.area !== area.id) continue; /* an area placed anew is where it should be */
+    if (rec.stood.token !== caster.id || !centre || Math.hypot(centre.x - rec.stood.cx, centre.y - rec.stood.cy) > 1) return null; /* dragged along by hand */
     const now = middleOf(caster, size);
     return { x: now.x - rec.stood.x, y: now.y - rec.stood.y };
   }
@@ -226,7 +235,7 @@ function targetsOf(message, span, spell, rollFacts) {
     const caster = casterToken(message),
       shape = area.flags?.pf2e?.areaShape ?? null,
       lasts = lastsLong(spell);
-    const moved = lasts && shape === "emanation" ? walked(message, span, caster, area.parent?.grid?.size ?? 100) : null;
+    const moved = lasts && shape === "emanation" ? walked(span, caster, area.parent?.grid?.size ?? 100, area) : null;
     /* 0.14.11: an emanation that heals each creature heals its creator too (Heal, Garden of Healing) */
     const withCaster =
       !!caster?.actor && healsItsCaster(textOf(spell)) && meets(rollFacts, natureOf(caster.actor)) === "heal";
@@ -240,7 +249,7 @@ function targetsOf(message, span, spell, rollFacts) {
     }
     const picked = tb.filter(t => ids.has(t.id));
     /* a later round of a spell aimed anew, with creatures picked and no new area placed: the picks are the aim, not the old area */
-    if (lasts && tb.length && !picked.length && !rec.area && earlierIn(span, area.id)) return { tokens: tb, from: "toolbelt" };
+    if (lasts && tb.length && !picked.length && !rec.area && (!inside.length || aimedAnew(textOf(spell))) && shape !== "emanation" && earlierIn(span, area.id)) return { tokens: tb, from: "toolbelt" };
     if (!picked.length) return { tokens: inside, from: "area", area };
     /* found live (0.13.11): a creature hidden from the players is never one a player could pick, so it stays in the area's list;
        a GM's picks are the GM's (second review), except a hidden creature already answered on this card */
@@ -287,7 +296,7 @@ function othersOf(token, span) {
     const m = span.all[i],
       rec = m.flags?.[ID]?.spellDamage;
     if (i === span.at || !rec || rec.undone || m.flags?.pf2e?.origin?.uuid !== span.origin) continue;
-    if (i < span.at && Object.values(rec.rows ?? {}).some(r => r.state === "applied" || r.state === "hand")) out.count++;
+    if (i < span.at && Object.values(rec.rows ?? {}).some(r => ["applied", "hand", "skip"].includes(r.state))) out.count++;
     const row = rec.rows?.[token.id];
     if (row?.state !== "applied" && row?.state !== "skip" && !(row?.state === "none" && row.degree != null)) continue;
     if (row.saveCard) out.used.add(row.saveCard);
@@ -455,7 +464,7 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
   const save = itsSave(message);
   /* 0.14.11: only the lasting part of a spell that has more damage than that, rolled from its text (Earth's Bile's persistent fire): it goes
      on with the save's or the attack's result, never by this roll, which leaves the save to the spell's own damage */
-  const lingering = lingeringOnly(roll.instances, Object.values(spell.system?.damage ?? {}));
+  const lingering = lingeringOnly(roll.instances, POWERS.has(spell.type) ? [{}] : Object.values(spell.system?.damage ?? {})); /* a power read here has other damage: powerSave */
   const attack = (spell.system?.traits?.value ?? []).includes("attack") || spell.system?.defense?.passive?.statistic === "ac";
   const lasting = lastsLong(spell);
   /* 0.14.11: several shots of one cast may strike the same creature, each with its own roll (Force Barrage) */
@@ -660,9 +669,11 @@ function stoodAt(message, area, rec) {
   if (rec.stood) return { stood: rec.stood };
   const caster = casterToken(message);
   if (!area || !caster || area.flags?.pf2e?.areaShape !== "emanation" || !lastsLong(message.item)) return {};
-  const size = area.parent?.grid?.size ?? 100;
-  if (!area.testPoint({ ...middleOf(caster, size), elevation: caster.elevation ?? 0 })) return {};
-  return { stood: { token: caster.id, ...middleOf(caster, size) } };
+  const size = area.parent?.grid?.size ?? 100,
+    here = middleOf(caster, size),
+    centre = centreOf(area, size);
+  if (!centre || Math.abs(centre.x - here.x) > ((caster.width ?? 1) * size) / 2 || Math.abs(centre.y - here.y) > ((caster.height ?? 1) * size) / 2) return {};
+  return { stood: { token: caster.id, ...here, area: area.id, cx: centre.x, cy: centre.y } };
 }
 
 /** Take back one applied row (PF2e's own revert of its damage-taken card, once). */

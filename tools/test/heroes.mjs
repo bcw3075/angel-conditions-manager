@@ -48,7 +48,8 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     DC = await from("dcs.mjs"),
     SE = await from("spellend.mjs"),
     SO = await from("sources.mjs"),
-    AL = await from("auralogic.mjs");
+    AL = await from("auralogic.mjs"),
+    LG = await from("spelldamagelogic.mjs");
   const AR = await from("attackriders.mjs").catch(() => null),
     SF = await from("selfeffects.mjs").catch(() => null); /* not in 0.14.10 */
   DC.dcHooks();
@@ -416,7 +417,10 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     return scene;
   };
   const area = (scene, card, it, areaShape, x, y, feet) => {
+    /* an emanation is placed around a token: its shape keeps that token's square */
+    const base = { type: "token", x: (x - 0.5) * 100, y: (y - 0.5) * 100, width: 1, height: 1 };
     const r = {
+      shapes: [areaShape === "emanation" ? { type: "emanation", base } : { type: "circle" }],
       id: `r${++made}`,
       parent: scene,
       flags: { pf2e: { messageId: card.id, origin: { type: "spell", uuid: it.uuid }, areaShape } },
@@ -424,6 +428,7 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     };
     scene.regions.push(r);
     Hooks.call("createRegion", r);
+    return r;
   };
   await check("he-13 an emanation follows its caster: after a move, the allies beside them now are healed", async () => {
     const a = actor({ name: "Healer", max: 100, at: [10, 10] }),
@@ -580,6 +585,114 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
       ["Flaming Skull: Fiery Explosion", "Flaming Skull"],
     ])
       assert.ok(AL.deathPower(BOOK.powers[k].html, { name }), k);
+  });
+
+  /* ---------- found by the review of 0.14.11 ---------- */
+  await check("he-23 a second casting that misses, rerolled into another miss, leaves the first casting's effect alone", async () => {
+    const g = goblin(),
+      s = item("Tangle Vine", me);
+    await cast(me, s, g);
+    await attack(me, s, g, 2);
+    await cast(me, s, g);
+    const m = await attack(me, s, g, 1);
+    await m.delete();
+    await attack(me, s, g, 1, { isReroll: true });
+    assert.equal(fx(g), "Spell Effect: Tangle Vine");
+  });
+  await check("he-24 the healing a power gives its user isn't given to the enemies still targeted", async () => {
+    const g = goblin({ max: 100 }),
+      s = item("Desiccating Inhalation", me),
+      r = new w.DamageRoll("5", 5);
+    r.kinds = new Set(["healing"]);
+    r.instances = [{ type: "untyped" }];
+    await save(g, s, 1);
+    await post(me, s, { type: "damage-roll", options: [] }, { rolls: [r], flags: at([g]) });
+    assert.equal(lost(g), 0);
+  });
+  await check("he-25 a power's persistent damage rolled first doesn't use up its save", async () => {
+    const g = goblin(),
+      s = item("Hail of Splinters", me),
+      r = new w.DamageRoll("1d4", 4);
+    r.instances = [{ type: "piercing" }];
+    await save(g, s, 1, { stat: "reflex" });
+    await persistentLink(me, s, g, 1);
+    await post(me, s, { type: "damage-roll", options: [] }, { rolls: [r], flags: at([g]) });
+    assert.ok(lost(g) === -4 || lost(g) === -14, `lost ${lost(g)}`);
+  });
+  await check("he-26 after a move, an emanation placed anew, or dragged along by hand, is read where it is, not moved twice", async () => {
+    for (const way of ["anew", "dragged"]) {
+      const a = actor({ name: "Healer", max: 100, at: [10, 10] }),
+        near = actor({ name: "Near", max: 100, at: [21, 10] }),
+        far = actor({ name: "Far", max: 100, at: [31, 10] }),
+        scene = table(a, near, far),
+        s = item("Garden of Healing", a),
+        m = await cast(a, s);
+      const r = area(scene, m, s, "emanation", 10.5, 10.5, 12);
+      await damage(a, s, 3);
+      await w.pass(6);
+      Object.assign(a.token, { x: 2000, y: 1000 });
+      if (way === "anew") area(scene, m, s, "emanation", 20.5, 10.5, 12);
+      else {
+        r.shapes[0].base.x += 1000;
+        r.testPoint = p => Math.hypot(p.x - 2050, p.y - 1050) <= 240;
+      }
+      await damage(a, s, 3);
+      assert.deepEqual([lost(near), lost(far)], [3, 0], way);
+    }
+  });
+  await check("he-27 an emanation around somebody else doesn't follow the caster", async () => {
+    const a = actor({ name: "Healer", max: 100, at: [10, 10] }),
+      b = actor({ name: "Centre", max: 100, at: [11, 10] }),
+      scene = table(a, b),
+      s = item("Garden of Healing", a),
+      m = await cast(a, s);
+    area(scene, m, s, "emanation", 11.5, 10.5, 12);
+    await damage(a, s, 3);
+    await w.pass(6);
+    Object.assign(a.token, { x: 3000, y: 1000 });
+    await damage(a, s, 3);
+    assert.equal(lost(b), 6);
+  });
+  await check(
+    "he-28 only a text that lets the caster aim again does so (Earth's Bile); a target left over elsewhere is no aim for the rest",
+    async () => {
+      assert.equal(LG.aimedAnew(BOOK.spells["Earth's Bile"].system.description.value), true);
+      assert.equal(LG.aimedAnew(BOOK.spells["Garden of Healing"].system.description.value), false);
+    }
+  );
+  await check("he-29 a second roll of one cast after the Encounter Builder applied the first is left to the GM", async () => {
+    const g = goblin(),
+      s = item("Force Barrage", me);
+    s.description = s.system.description.value = "<p>The target takes damage.</p>";
+    await cast(me, s, g);
+    const m = await damage(me, s, 3, [g]);
+    await m.update({ [`flags.${ID}.spellDamage.rows.${g.token.id}.state`]: "skip" });
+    await damage(me, s, 3, [g]);
+    assert.equal(lost(g), -3);
+  });
+  await check("he-30 a mark on a creature (Hunt Prey) is left to the player's own button", async () => {
+    const a = actor({ name: "Ranger" }),
+      m = await use(a, "Hunt Prey");
+    assert.deepEqual([fx(a), m.flags[ID]?.buff], ["", undefined]);
+  });
+  await check("he-31 a stance put on by PF2e's own button ends the one before it; the Undo brings that back", async () => {
+    const a = actor({ name: "Magus" });
+    await use(a, "Wolf Stance");
+    const uuid = BOOK.actions["Arcane Cascade"].system.selfEffect.uuid;
+    await a.createEmbeddedDocuments("Item", [
+      { type: "effect", name: BOOK.effects[uuid].name, flags: {}, system: structuredClone(BOOK.effects[uuid].system) },
+    ]);
+    await idle();
+    assert.equal(fx(a), "Stance: Arcane Cascade");
+    await SE.undoSpellEnd(w.cards("spellEnd").at(-1));
+    await idle();
+    assert.match(fx(a), /Wolf Stance/);
+  });
+  await check("he-32 an overflow impulse with an effect of its own (Lava Leap) ends the kinetic aura; its own effect, beside a save, stays on its button", async () => {
+    const a = actor({ name: "Kineticist" });
+    await use(a, "Channel Elements");
+    await use(a, "Lava Leap");
+    assert.equal(fx(a), "");
   });
 
   if (failed.length) throw new Error(`${failed.length} failed\n${failed.join("\n")}`);

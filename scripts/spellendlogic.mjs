@@ -91,6 +91,7 @@ const WHY = {
   gm: "was ended by the GM",
   "ran-out": "has run its time",
   overflow: "can't last through an overflow impulse",
+  stance: "gave way to another stance",
   unconscious: "can't last while its bearer is unconscious",
 };
 

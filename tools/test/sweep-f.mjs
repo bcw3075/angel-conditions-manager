@@ -418,6 +418,21 @@ export async function sweepF(root = new URL("../../", import.meta.url).href) {
     );
   });
 
+  await check("sf-21 a fight nobody ended on another scene doesn't lend its token to the hero in view", async () => {
+    const { tokenOf } = await from("shared.mjs");
+    const h = w.actor({ name: "Hero" }),
+      here = { id: "here", uuid: "Token.here", actor: h },
+      old = { id: "old", uuid: "Token.old", actor: h };
+    h.token = null;
+    h.getActiveTokens = () => [here];
+    const fight = (token, modifiedTime) => ({ started: true, _stats: { modifiedTime }, combatants: [{ actor: h, token }] });
+    game.combats = [fight(old, Date.now() - 864e5)];
+    assert.equal(tokenOf(h).id, "here");
+    game.combats = [fight(old, Date.now()), fight(here, Date.now())];
+    assert.equal(tokenOf(h).id, "here");
+    game.combats = [fight(old, Date.now())];
+    assert.equal(tokenOf(h).id, "old");
+  });
   /* ---------- with the module's own hooks on ---------- */
   T.turnHooks();
   DC.dcHooks();

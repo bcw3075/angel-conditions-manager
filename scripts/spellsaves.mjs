@@ -195,8 +195,12 @@ export async function onSpellSave(saver, save, message, slot) {
   }
   /* a reroll (Toolbelt rewrites the row; PF2e makes a new save card): what the first result put on comes off first */
   const last = actor.flags?.[ID]?.lastSpellSave ?? null;
+  /* 0.14.11 review: PF2e deletes the card it rolls again, so a result whose own roll card is still there is an earlier cast's, not this one's */
+  const lastCard = last?.key !== save.key ? game.messages.get(last?.card) : null,
+    stands = ["saving-throw", "spell-attack-roll"].includes(lastCard?.flags?.pf2e?.context?.type);
   if (
     last &&
+    !stands &&
     !last.replaced &&
     (last.key === save.key || (save.reroll && last.origin === save.origin && (last.stat ?? save.stat) === save.stat)) &&
     Date.now() - (last.at ?? 0) < REROLL_WITHIN

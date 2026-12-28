@@ -189,10 +189,11 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
   await check("A2: the second save leaves what the first one gave, and its reroll still takes the first result back", async () => {
     const a = goblin(),
       s = item("Phantasmal Killer");
-    await save(a, s, 1, { stat: "will" });
+    const first = await save(a, s, 1, { stat: "will" });
     assert.deepEqual([conds(a), hurt(a)], ["frightened 2", 10]);
     await save(a, s, 2);
     assert.deepEqual([conds(a), hurt(a)], ["frightened 2", 10]);
+    await first.delete(); /* as PF2e does, before the new card */
     await save(a, s, 2, { stat: "will", reroll: true });
     assert.deepEqual([conds(a), hurt(a)], ["frightened 1", 10]);
   });

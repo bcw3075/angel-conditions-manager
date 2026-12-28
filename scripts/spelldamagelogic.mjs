@@ -179,6 +179,13 @@ export function powerSave(html) {
 export const lingeringOnly = (instances, own) =>
   (instances ?? []).length > 0 && instances.every(i => i.persistent) && (own ?? []).some(p => p.category !== "persistent");
 
+/** 0.14.11: does a lasting spell's text let its caster aim it at another place in a later round ("the first time you Sustain it each round
+    thereafter, choose an area", "you can move the area up to 30 feet", "select a new area")? */
+export const aimedAnew = html =>
+  plainText(html ?? "")
+    .split(/(?<=\.)\s+/)
+    .some(s => /\bsustain/i.test(s) && /\b(?:choose an? (?:area|space|point|location)|(?:select|choose) (?:a new|another)|can (?:also )?move)\b/i.test(s));
+
 /** 0.14.11: spells that leave an effect, once they end, on whoever their healing reached, and heal nobody who has it: by slug, the
     effect ("once this spell ends, any creature that has been affected by its healing gains a +1 circumstance bonus to saves against emotion
     effects for 10 minutes but does not receive any healing from additional castings of the spell while the bonus persists"). */

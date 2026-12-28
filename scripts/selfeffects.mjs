@@ -96,7 +96,7 @@ async function endThem(actor, effects, why) {
   const names = ended.map(e => e.label).join(", ").replace(/, ([^,]*)$/, " and $1");
   return ChatMessage.implementation.create({
     speaker: ChatMessage.implementation.getSpeaker({ actor, token }),
-    content: `<p>${esc(names)}: ${why === "overflow" ? "ended by the overflow impulse" : "ended, its bearer is unconscious"}.</p>`,
+    content: `<p>${esc(names)}: ${{ overflow: "ended by the overflow impulse", stance: "ended by the new stance" }[why] ?? "ended, its bearer is unconscious"}.</p>`,
     whisper: [...new Set([...gmIds(), ...game.users.filter(u => actor.hasPlayerOwner && actor.testUserPermission(u, "OWNER")).map(u => u.id)])],
     flags: { [ID]: { handled: true, spellEnd: { spell: names, caster: actor.uuid, why, ended, holds: 0, changes, record: null, undone: false } } },
   });
@@ -110,12 +110,17 @@ export function selfEffectHooks() {
     if (isDrinkCard(message)) later(() => handleDrink(message), "a drink's effect");
     /* PF2e's use card of an overflow impulse (never its damage or save cards, which come after) */
     const origin = message.flags?.pf2e?.origin;
-    if (!on() || !origin || message.flags.pf2e.context || message.rolls?.length || ownedElsewhere(message) || !overflows(message.item?.system?.traits?.value)) return;
+    const own = message.flags?.pf2e?.context?.type === "self-effect"; /* Lava Leap: overflow with an effect of its own; that card names no origin */
+    if (!on() || (!own && (!origin || message.flags.pf2e.context)) || message.rolls?.length || ownedElsewhere(message) || !overflows(message.item?.system?.traits?.value)) return;
     const actor = message.actor;
     later(() => endThem(actor, (actor?.itemTypes?.effect ?? []).filter(e => sourceOf(e) === KINETIC_AURA || overflowTakes(e)), "overflow"), "an overflow impulse");
   });
   Hooks.on("createItem", (item, options) => {
-    if (!isActiveGM() || !on() || options?.[ID]?.raw || item.type !== "condition" || item.slug !== "unconscious" || !item.actor) return;
+    if (!isActiveGM() || !on() || options?.[ID]?.raw || !item.actor) return;
+    /* a stance put on with PF2e's own button (its effect asks a choice), or dragged on: the one before it ends all the same */
+    if (item.type === "effect" && !item.flags?.[ID] && isStance(factsOf(item)))
+      later(() => endThem(item.actor, item.actor.items.has(item.id) ? item.actor.itemTypes.effect.filter(e => e.id !== item.id && isStance(factsOf(e))) : [], "stance"), "a stance's end");
+    if (item.type !== "condition" || item.slug !== "unconscious" || !item.actor) return;
     later(() => endThem(item.actor, (item.actor.itemTypes?.effect ?? []).filter(e => endsUnconscious(factsOf(e))), "unconscious"), "what unconscious ends");
   });
 }

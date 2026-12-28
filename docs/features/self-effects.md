@@ -15,6 +15,8 @@ An action's own effect goes on by itself when the action is used (a stance, Chan
 - **A drink's effect** goes on when the text of an elixir, a mutagen or a potion links exactly one effect. It goes on the user, or on the one ally the user had targeted within 5 feet (a drink fed to a fallen friend); an enemy target never gets it. The healing roll stays PF2e's button.
 - **A choice stays the player's**: an effect that asks one isn't put on; PF2e's button asks it on the player's own page.
 - **The Runner's cards are the Runner's** (cm-1). All of this is part of the buffs setting.
+- **A mark on a creature stays with the player's button** (0.14.11 review: Hunt Prey, Smite, Devise a Stratagem and 13 more): PF2e marks the target of whoever's page makes the effect, which would be the GM's.
+- **A stance put on by PF2e's button or by hand ends the one before it too**, on a card with its own Undo. An overflow impulse with an effect of its own (Lava Leap) ends the aura like any other.
 
 ## How it works
 `selfEffectHooks` (main.mjs) listens on the active GM's page. `selfEffectItem` picks PF2e's self-effect card, `goesOnAtOnce` reads the action's text, and `handleSelfEffect` puts the effect on. `isDrinkCard` picks PF2e's "used" card, `drinkEffect` reads the one linked effect, and `handleDrink` picks the drinker. Both write the same `buff` record as a cast buff, with `own: true`, so [buffs.md](buffs.md) draws the line and does the Undo. What ends writes a `spellEnd` record with why "overflow" or "unconscious", which [spell-ending.md](spell-ending.md) shows and undoes.
@@ -24,6 +26,8 @@ An action's own effect goes on by itself when the action is used (a stance, Chan
 - (sfx-2) {live} {player} Channel Elements puts the kinetic aura on once (with Kineticist's Companion on); an overflow impulse ends it, and the Undo brings it back.
 - (sfx-3) {live} A raging or stance-holding hero falls unconscious: the effects end on one card; the Undo brings them back.
 - (sfx-4) {live} {player} An Elixir of Life drunk, and one fed to an adjacent targeted ally: the effect lands on the drinker each time; PF2e's healing button still heals.
+- (sfx-5) {unit} Stances, Channel Elements with overflow, unconscious, drinks, Hunt Prey left to its button, a stance put on by the button (`tools/test/heroes.mjs`).
+- (sfx-6) {live} {player} Hunt Prey from a player's sheet with a target: nothing goes on from the GM's page, no question opens there; the player's own button marks the target.
 
 ## Traps
 - PF2e's "used" card of a consumable has no `context` and no roll options, even when it carries the healing roll.

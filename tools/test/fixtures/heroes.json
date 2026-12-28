@@ -1230,6 +1230,33 @@
     }
    }
   },
+  "Compendium.pf2e.feat-effects.Item.MeXyXqWY9qN42bSQ": {
+   "name": "Effect: Hunt Prey",
+   "system": {
+    "slug": "effect-hunt-prey",
+    "duration": {
+     "expiry": null,
+     "sustained": false,
+     "unit": "unlimited",
+     "value": -1
+    },
+    "rules": [
+     {
+      "key": "TokenMark",
+      "slug": "hunted-prey"
+     }
+    ],
+    "traits": {
+     "value": []
+    },
+    "level": {
+     "value": 1
+    },
+    "description": {
+     "value": ""
+    }
+   }
+  },
   "Compendium.pf2e.feat-effects.Item.pLurcSPQb2gjAzoP": {
    "name": "Effect: Kinetic Aura",
    "system": {
@@ -1328,6 +1355,35 @@
     }
    }
   },
+  "Compendium.pf2e.feat-effects.Item.GnEzDtPBQ1lDwmZI": {
+   "name": "Effect: Lava Leap",
+   "system": {
+    "slug": "effect-lava-leap",
+    "duration": {
+     "expiry": "turn-start",
+     "sustained": false,
+     "unit": "rounds",
+     "value": 1
+    },
+    "rules": [
+     {
+      "key": "FlatModifier",
+      "selector": "ac",
+      "type": "circumstance",
+      "value": 2
+     }
+    ],
+    "traits": {
+     "value": []
+    },
+    "level": {
+     "value": 1
+    },
+    "description": {
+     "value": ""
+    }
+   }
+  },
   "Compendium.pf2e.feat-effects.Item.MaepXeSHiMoWDm7u": {
    "name": "Effect: Rage Temporary Hit Points Immunity",
    "system": {
@@ -1398,6 +1454,189 @@
      {
       "key": "RollOption",
       "option": "rage"
+     }
+    ],
+    "traits": {
+     "rarity": "common",
+     "value": []
+    },
+    "level": {
+     "value": 1
+    },
+    "description": {
+     "value": ""
+    }
+   }
+  },
+  "Compendium.pf2e.feat-effects.Item.fsjO5oTKttsbpaKl": {
+   "name": "Stance: Arcane Cascade",
+   "system": {
+    "slug": "stance-arcane-cascade",
+    "duration": {
+     "expiry": null,
+     "sustained": false,
+     "unit": "encounter",
+     "value": -1
+    },
+    "rules": [
+     {
+      "actorFlag": true,
+      "choices": [
+       {
+        "label": "PF2E.SpecificRule.Magus.ArcaneCascade.WeaponDamage",
+        "value": "weapon-damage"
+       },
+       {
+        "label": "PF2E.TraitBludgeoning",
+        "value": "bludgeoning"
+       },
+       {
+        "label": "PF2E.TraitPiercing",
+        "value": "piercing"
+       },
+       {
+        "label": "PF2E.TraitSlashing",
+        "value": "slashing"
+       },
+       {
+        "label": "PF2E.TraitAcid",
+        "value": "acid"
+       },
+       {
+        "label": "PF2E.TraitCold",
+        "value": "cold"
+       },
+       {
+        "label": "PF2E.TraitElectricity",
+        "value": "electricity"
+       },
+       {
+        "label": "PF2E.TraitFire",
+        "value": "fire"
+       },
+       {
+        "label": "PF2E.TraitForce",
+        "value": "force"
+       },
+       {
+        "label": "PF2E.TraitMental",
+        "value": "mental"
+       },
+       {
+        "label": "PF2E.TraitPoison",
+        "value": "poison"
+       },
+       {
+        "label": "PF2E.TraitSonic",
+        "value": "sonic"
+       },
+       {
+        "label": "PF2E.TraitSpirit",
+        "value": "spirit"
+       },
+       {
+        "label": "PF2E.TraitVitality",
+        "value": "vitality"
+       },
+       {
+        "label": "PF2E.TraitVoid",
+        "value": "void"
+       }
+      ],
+      "flag": "stanceArcaneCascade",
+      "key": "ChoiceSet",
+      "prompt": "PF2E.SpecificRule.Prompt.DamageType",
+      "rollOption": "arcane-cascade-damage"
+     },
+     {
+      "definition": [
+       "item:melee"
+      ],
+      "key": "AdjustStrike",
+      "mode": "add",
+      "property": "traits",
+      "value": "arcane"
+     },
+     {
+      "key": "FlatModifier",
+      "selector": "melee-strike-damage",
+      "slug": "arcane-cascade-extra-damage",
+      "value": 1
+     },
+     {
+      "key": "DamageAlteration",
+      "mode": "override",
+      "predicate": [
+       {
+        "not": "arcane-cascade-damage:weapon-damage"
+       }
+      ],
+      "property": "damage-type",
+      "selectors": [
+       "melee-strike-damage"
+      ],
+      "slug": "arcane-cascade-extra-damage",
+      "value": "{item|flags.system.rulesSelections.stanceArcaneCascade}"
+     },
+     {
+      "key": "AdjustModifier",
+      "mode": "upgrade",
+      "predicate": [
+       "feature:weapon-specialization"
+      ],
+      "selector": "melee-strike-damage",
+      "slug": "arcane-cascade-extra-damage",
+      "value": 2
+     },
+     {
+      "key": "AdjustModifier",
+      "mode": "upgrade",
+      "predicate": [
+       "feature:greater-weapon-specialization"
+      ],
+      "selector": "melee-strike-damage",
+      "slug": "arcane-cascade-extra-damage",
+      "value": 3
+     },
+     {
+      "key": "ActiveEffectLike",
+      "mode": "override",
+      "path": "flags.system.arcaneCascade.damageType",
+      "value": "{item|flags.system.rulesSelections.stanceArcaneCascade}"
+     },
+     {
+      "key": "Resistance",
+      "type": "spells",
+      "value": 1
+     },
+     {
+      "key": "Resistance",
+      "predicate": [
+       "feature:weapon-specialization"
+      ],
+      "type": "spells",
+      "value": 2
+     },
+     {
+      "key": "Resistance",
+      "predicate": [
+       "feature:greater-weapon-specialization"
+      ],
+      "type": "spells",
+      "value": 3
+     },
+     {
+      "events": {
+       "onCreate": true,
+       "onTurnStart": true
+      },
+      "key": "TempHP",
+      "predicate": [
+       "feature:inexorable-iron",
+       "self:weapon:melee",
+       "self:weapon:hands-held:2"
+      ],
+      "value": "max(floor(@actor.level / 2), 1)"
      }
     ],
     "traits": {
@@ -1866,6 +2105,102 @@
     "category": "class",
     "description": {
      "value": "<p>A Tiny shape of flame appears, taking a form of your choice—such as a bird, an arrow, or a simple sphere. It Flies from you up to 30 feet in a path you choose. Each creature it passes through takes @Damage[(floor((@actor.level -1)/2)+1)d6[fire]] damage with a @Check[reflex|against:kineticist|basic] save against your class DC. A creature attempts only one save, even if the flame passes through it multiple times.</p>\n<hr />\n<p><strong>Level (+2)</strong> The damage increases by 1d6.</p>"
+    }
+   }
+  },
+  "Desiccating Inhalation": {
+   "type": "feat",
+   "system": {
+    "level": {
+     "value": 12
+    },
+    "traits": {
+     "value": [
+      "archetype",
+      "divine"
+     ]
+    },
+    "actionType": {
+     "value": "action"
+    },
+    "category": "class",
+    "description": {
+     "value": "<p><strong>Frequency</strong> once per hour</p><hr /><p>You draw in the moisture from nearby creatures, draining them dry to heal your wounds. Creatures in a @Template[cone|distance:30] take @Damage[floor(@actor.level/2)d8[void]|options:area-damage] damage, with a @Check[reflex|against:class|basic|options:area-effect] save against your class DC. A creature that critically fails this saving throw is also @UUID[Compendium.pf2e.conditionitems.Item.Drained]{Drained 1}. As long as at least one creature was damaged by your Desiccating Inhalation, you regain @Damage[@actor.level[healing]]{HP equal to your level}.</p>\n<p>At 14th level and every 2 levels thereafter, the damage increases by 1d8.</p>"
+    }
+   }
+  },
+  "Lava Leap": {
+   "type": "feat",
+   "system": {
+    "level": {
+     "value": 4
+    },
+    "traits": {
+     "value": [
+      "composite",
+      "earth",
+      "fire",
+      "impulse",
+      "kineticist",
+      "overflow",
+      "primal"
+     ]
+    },
+    "actionType": {
+     "value": "action"
+    },
+    "selfEffect": {
+     "name": "Effect: Lava Leap",
+     "uuid": "Compendium.pf2e.feat-effects.Item.GnEzDtPBQ1lDwmZI"
+    },
+    "category": "class",
+    "description": {
+     "value": "<p>You wreath yourself in molten stone and hurtle toward your enemy. @UUID[Compendium.pf2e.actionspf2e.Item.d5I6018Mci2SWokk]{Leap} up to your Speed. At the end of your Leap, a wave of lava crashes onto all creatures in a @Template[emanation|distance:10]. Each creature in the area takes @Damage[(floor((@actor.level -4)/3)+1)d6[bludgeoning], (floor((@actor.level -4)/3)+2)d6[fire]|options:area-damage] damage, with a @Check[reflex|against:kineticist|basic|options:area-effect] save against your class DC.</p>\n<p>The cooling remains of the lava form a temporary protective shell around you, granting you a +2 circumstance bonus to AC until the start of your next turn.</p>\n<hr />\n<p><strong>Level (+3)</strong> Each type of damage increases by 1d6.</p>"
+    }
+   }
+  },
+  "Hunt Prey": {
+   "type": "action",
+   "system": {
+    "traits": {
+     "value": [
+      "concentrate",
+      "ranger"
+     ]
+    },
+    "actionType": {
+     "value": "action"
+    },
+    "selfEffect": {
+     "name": "Effect: Hunt Prey",
+     "uuid": "Compendium.pf2e.feat-effects.Item.MeXyXqWY9qN42bSQ"
+    },
+    "category": "offensive",
+    "description": {
+     "value": "<p>You designate a single creature as your prey and focus your attacks against that creature. You must be able to see or hear the prey, or you must be tracking the prey during exploration.</p>\n<p>You gain a +2 circumstance bonus to Perception checks when you @UUID[Compendium.pf2e.actionspf2e.Item.BlAOM2X92SI6HMtJ]{Seek} your prey and a +2 circumstance bonus to Survival checks when you @UUID[Compendium.pf2e.actionspf2e.Item.EA5vuSgJfiHH7plD]{Track} your prey. You also ignore the penalty for making ranged attacks within your second range increment against the prey you're hunting.</p>\n<p>You can have only one creature designated as your prey at a time. If you use Hunt Prey against a creature when you already have a creature designated, the prior creature loses the designation and the new prey gains the designation. Your designation lasts until your next daily preparations.</p>"
+    }
+   }
+  },
+  "Arcane Cascade": {
+   "type": "action",
+   "system": {
+    "traits": {
+     "value": [
+      "concentrate",
+      "magus",
+      "stance"
+     ]
+    },
+    "actionType": {
+     "value": "action"
+    },
+    "selfEffect": {
+     "name": "Stance: Arcane Cascade",
+     "uuid": "Compendium.pf2e.feat-effects.Item.fsjO5oTKttsbpaKl"
+    },
+    "category": "offensive",
+    "description": {
+     "value": "<p>You cycle arcane power through your body and weapon using specialized forms, breathing, or footwork. While you're in the stance, your melee Strikes gain the arcane trait (making them magical) and deal 1 extra force damage, and you gain resistance 1 to damage from spells. If you have the @UUID[Compendium.pf2e.classfeatures.Item.Weapon Specialization]{Weapon Specialization} class feature, the damage and resistance increase to 2, and if you have @UUID[Compendium.pf2e.classfeatures.Item.Greater Weapon Specialization]{Greater Weapon Specialization}, they increase to 3.</p>\n<p>If you Cast a Spell and then enter Arcane Cascade on the same turn, you can change the damage from the stance to any one damage type that spell could deal instead of force.</p>"
     }
    }
   },

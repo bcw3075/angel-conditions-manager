@@ -555,7 +555,7 @@ const withDamage = html => {
     const m =
       /^(?:a|any|each|the) (?:creature|target)s? (?:that|who) takes? (?:any )?damage\b(?! equal)[^.;]*? (?:(?:is|are|becomes?|must|can't|falls?) .+)$/i.exec(s) ??
       /\bany creature with the [a-z-]+ condition takes additional .+$/i.exec(s);
-    if (m) out.push(m[0].replace(/[.;]$/, ""));
+    if (m && !/\bfail/i.test(m[0])) out.push(m[0].replace(/[.;]$/, "")); /* "and fails the saving throw": a result's own words */
   }
   return out;
 };

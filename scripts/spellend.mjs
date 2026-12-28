@@ -127,8 +127,9 @@ const hangs = t => t.tied.length > 0 || t.holds > 0 || t.healed?.length > 0;
     cards since the cast (an Undone one healed nobody): [actor uuid]. */
 function healedBy(rec) {
   if (!AFTER_HEALING[rec.slug] || !rec.uuid) return [];
-  const from = game.messages.get(rec.key)?.timestamp ?? 0,
+  const from = game.messages.get(rec.key)?.timestamp,
     out = new Set();
+  if (from == null) return []; /* the cast's card is gone: whom this casting healed can't be told from earlier ones */
   for (const m of game.messages.contents) {
     const dmg = m.flags?.[ID]?.spellDamage;
     if (!dmg || dmg.undone || m.timestamp < from || m.flags?.pf2e?.origin?.uuid !== rec.uuid) continue;

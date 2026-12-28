@@ -24,6 +24,7 @@ What a spell attack's hit gives beyond its damage goes on the target by itself: 
 - (ar-1) {live} {player} Tangle Vine hits: the target's Speeds drop by 10 feet for 1 round; a critical hit also immobilizes it; the Escape DC is on the line; the GM's Undo takes it all off.
 - (ar-2) {live} {player} Ignition critically hits: the persistent fire goes on once, beside the doubled damage; a plain hit gives none.
 - (ar-3) {live} A miss rerolled with a hero point into a hit puts the condition on; a hit rerolled into a miss takes it off.
+- (ar-4) {unit} Tangle Vine, Ignition, Needle Darts and Percussive Impact by degree, rerolls, and an earlier casting left alone (`tools/test/heroes.mjs`).
 
 ## Traps
 - "Double damage on a critical hit and 2 bleed damage" is one sentence: the doubling is the damage's, the bleed is read here.

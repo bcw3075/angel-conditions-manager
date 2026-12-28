@@ -19,12 +19,12 @@ export const tokenOf = actor => {
   if (actor.token) return actor.token;
   const open = actor.getActiveTokens?.(false, true) ?? [];
   /* 0.14.11: in a fight, the token that fights: the GM's page may be looking at another scene, or at a second token of the same hero */
-  for (const c of game.combats ?? []) {
-    if (!c.started) continue;
-    const t = c.combatants?.find?.(x => x.actor === actor)?.token;
-    if (t) return t;
-  }
-  return open[0] ?? null;
+  const fights = [...(game.combats ?? [])].filter(c => c.started && c !== game.combat);
+  if (game.combat?.started) fights.unshift(game.combat);
+  const tokens = fights.map(c => ({ c, t: c.combatants?.find?.(x => x.actor === actor)?.token })).filter(x => x.t);
+  /* a fight somebody forgot to end on another scene doesn't count: the fight in view, one with a token in view, one that moved lately */
+  const recent = c => Date.now() - (c._stats?.modifiedTime ?? Date.now()) < 3 * 60 * 60 * 1000;
+  return (tokens.find(x => x.c === game.combat) ?? tokens.find(x => open.some(o => o.id === x.t.id)) ?? tokens.find(x => recent(x.c)))?.t ?? open[0] ?? null;
 };
 
 /** The creature behind the first of these uuids that still answers (0.14.11): a token first, then its actor, since the token may be off the
