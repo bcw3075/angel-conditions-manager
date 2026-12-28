@@ -23,6 +23,7 @@ Abilities that fire when their creature takes damage: a monster's passive abilit
 - **Rounds are counted on the attacker's turns** (0.14.3): "for 1 round" from a creature's own ability set off by a blow counts on whoever dealt it (the damage's origin, else the creature whose turn it is); "until the end of its next turn" is its own. A condition with no time goes on beside a timed one, and the card says the value that arrived.
 - **The Undo puts a condition back only while it is as this left it** (0.14.11): one lowered or raised since is left alone.
 - **Walls** (0.14.12): past 5 feet a splash uses the line of effect of buffs.md; who is in reach but wholly behind a wall is named on the GM's line.
+- **A critically failed save against an ability's splash of damage** (0.14.15): a hero it drops is dying 2 (`acm:critical`, dying.md).
 
 ## How it works
 - `wrapApplyDamage` (ready, every page): PF2e's `applyDamage` is wrapped (libWrapper when on, else a plain wrap; Mirror Image's part goes round it in the same wrapper, 0.14.5) to note what the blow deals now, `dealtOf`: the types of the instances taken now (persistent damage only starting is not taken yet; its end-of-turn roll is), each type's amount, a critical (the `outcome`, the roll's degree, or `check:outcome:critical-success`), the item's traits, a Strike. `stampDealt` (preCreateChatMessage, the same page) writes it on PF2e's damage-taken card as the module flag `dealt`. With no stamp (a page without this module), `dealtFromOptions` reads the card's roll options.

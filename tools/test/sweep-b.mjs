@@ -632,6 +632,14 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
   const effects = a => a.itemTypes.effect.map(e => e.name).join("; ");
   const row = (m, i = 0) => m.flags[ID].maneuver.rows[i];
 
+  await check("0.14.15: the fall of a critically successful Trip that drops a hero says so to the dying rules (dying 2)", async () => {
+    const g = npc(),
+      r = w.actor({ name: "Hero", hp: 1 });
+    fight(g, r);
+    await act(g, r, "trip", 3);
+    const taken = [...w.messages].findLast(m => m.flags?.pf2e?.context?.type === "damage-taken");
+    assert.deepEqual([r.system.attributes.hp.value, taken.flags.pf2e.context.options.includes("acm:critical")], [0, true]);
+  });
   await check("B1: a Feint's off-guard is still there for the damage of the attack that hit", async () => {
     const r = w.actor({ name: "Hero" }),
       g = npc();

@@ -28,7 +28,7 @@ import { readAbilities, setsOff, dealtFromOptions, basicMultiplier, triggerWords
 import { traitOptions } from "./dclogic.mjs";
 import { feetBetween, spaceOf, wallWords } from "./logic.mjs";
 import { lineOfEffect } from "./buffs.mjs";
-import { damageWords } from "./dyinglogic.mjs";
+import { CRITICAL, damageWords } from "./dyinglogic.mjs";
 import { degreeOf } from "./afterlogic.mjs";
 import { putTimed } from "./timers.mjs";
 import { gainPlain } from "./sources.mjs";
@@ -531,6 +531,7 @@ export async function onTriggerSave(message) {
             ...c.traits.map(t => `item:trait:${t}`),
             `acm:trigger-depth:${(c.depth ?? 0) + 1}`,
             `acm:trigger-item:${c.item}`,
+            ...(degree === 0 ? [CRITICAL] : []),
           ]),
         });
       } finally {

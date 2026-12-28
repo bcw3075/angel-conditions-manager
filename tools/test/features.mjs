@@ -421,6 +421,24 @@ export async function featureTests(root = new URL("../../", import.meta.url).hre
     await save(foe, s, 2, { isReroll: true });
     assert.equal(hp(foe), 90);
   });
+  await check("0.14.15: a hero dropped by their own critical failure or a critical spell attack is dying 2, by a plain failure or hit dying 1", async () => {
+    const low = () => w.actor({ hp: 5, max: 20 }),
+      foe = w.actor({ type: "npc" });
+    for (const [degree, dying] of [[0, 2], [1, 1]]) {
+      const [h, s] = [low(), spell()];
+      await cast(foe, s, h);
+      await damage(foe, s, 9);
+      await save(h, s, degree);
+      assert.deepEqual([hp(h), h.getCondition("dying")?.value], [0, dying], `save ${DEGREES[degree]}`);
+    }
+    for (const [degree, dying] of [[3, 2], [2, 1]]) {
+      const [h, s] = [low(), spell({ save: null, traits: ["attack"] })];
+      await cast(foe, s, h);
+      await attackAt(foe, s, h, degree);
+      await damage(foe, s, 9);
+      assert.deepEqual([hp(h), h.getCondition("dying")?.value], [0, dying], `attack ${DEGREES[degree]}`);
+    }
+  });
   await check("a sustained spell with a save: each round's new save counts, an old one never does", async () => {
     const [me, foe, s] = [w.actor({}), big(), spell({ duration: { value: "1 minute", sustained: true } })];
     w.fight(me, foe);

@@ -990,6 +990,87 @@ export async function sweepF(root = new URL("../../", import.meta.url).href) {
     }
   });
 
+  /* ---------- 0.14.15: dying by the rules (AoN Conditions 86, Rules 2324) ---------- */
+  const burnsAtTurnEnd = async (h, c, list) => {
+    const made = [];
+    for (const { id, total } of list) {
+      const cond = { id, uuid: `${h.uuid}.Item.${id}`, actor: null, isOfType: t => t === "condition", getRollOptions: () => [`item:id:${id}`] };
+      const uuidSync = globalThis.fromUuidSync;
+      globalThis.fromUuidSync = u => (u === cond.uuid ? cond : uuidSync(u));
+      try {
+        const m = await card(h, { pf2e: { origin: { uuid: cond.uuid } } }, { rolls: [{ total }], isDamageRoll: true });
+        made.push(await T.handleTurnCard(m, "damage", T.turnEndKey?.(h) ?? null));
+        await idle();
+      } finally {
+        globalThis.fromUuidSync = uuidSync;
+      }
+    }
+    return made;
+  };
+  const inFight = hp => {
+    const h = w.actor({ name: "Hero", hp }),
+      x = w.actor({ name: "Other", type: "npc" }),
+      c = w.fight(h, x);
+    return { h, x, c };
+  };
+  await check("two persistent damages at one turn's end raise dying once", async () => {
+    const { h, c } = inFight(3);
+    await burnsAtTurnEnd(h, c, [{ id: "fire", total: 5 }, { id: "bleed", total: 5 }]);
+    assert.match(conds(h), /dying 1/);
+    c.round += 1;
+    await burnsAtTurnEnd(h, c, [{ id: "fire", total: 5 }, { id: "bleed", total: 5 }]);
+    assert.match(conds(h), /dying 2/, "the next turn's end raises it once more");
+  });
+  await check("the same persistent damage twice, or damage from elsewhere, still raises dying", async () => {
+    const { h, c } = inFight(3);
+    await burnsAtTurnEnd(h, c, [{ id: "fire", total: 5 }, { id: "fire", total: 5 }]);
+    assert.match(conds(h), /dying 2/);
+    await h.applyDamage({ damage: 4 });
+    await idle();
+    assert.match(conds(h), /dying 3/);
+  });
+  await check("a critical by this module's own mark gives dying 2", async () => {
+    const h = w.actor({ hp: 3 });
+    await h.applyDamage({ damage: 5, options: ["acm:critical"] });
+    await idle();
+    assert.match(conds(h), /dying 2/);
+  });
+  await check("the GM's Undo of a knock-out leaves the hero unconscious at 0 HP, and raising the HP wakes it with no wounded", async () => {
+    const h = w.actor({ hp: 3 });
+    await h.applyDamage({ damage: 5 });
+    await idle();
+    await D.undoDying(w.cards("dyingCard").at(-1));
+    await idle();
+    assert.equal(/unconscious/.test(conds(h)), true, conds(h));
+    assert.equal(/dying|wounded/.test(conds(h)), false, conds(h));
+    await h.update({ "system.attributes.hp.value": 6 });
+    await idle();
+    assert.equal(/dying|wounded|unconscious/.test(conds(h)), false, conds(h));
+  });
+  await check("the GM's Undo of a knock-out, then PF2e's undo of an earlier blow: awake above 0 HP", async () => {
+    const h = w.actor({ hp: 12 });
+    const m = await h.applyDamage({ damage: 10 });
+    await h.applyDamage({ damage: 5 });
+    await idle();
+    await D.undoDying(w.cards("dyingCard").at(-1));
+    await idle();
+    await h.undoDamage(m.flags.pf2e.appliedDamage);
+    await m.update({ "flags.pf2e.appliedDamage.isReverted": true });
+    await idle(30);
+    assert.deepEqual([h.system.attributes.hp.value, conds(h)], [10, ""]);
+  });
+  await check("PF2e's own Undo of the blow after the GM's Undo of the knock-out: awake again", async () => {
+    const h = w.actor({ hp: 3 });
+    const m = await h.applyDamage({ damage: 5 });
+    await idle();
+    await D.undoDying(w.cards("dyingCard").at(-1));
+    await idle();
+    await h.undoDamage(m.flags.pf2e.appliedDamage);
+    await m.update({ "flags.pf2e.appliedDamage.isReverted": true });
+    await idle(30);
+    assert.deepEqual([h.system.attributes.hp.value, conds(h)], [3, ""]);
+  });
+
   if (failed.length) throw new Error(`${failed.length} failed\n${failed.join("\n")}`);
   return n;
 }

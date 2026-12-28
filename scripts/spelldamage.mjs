@@ -44,6 +44,7 @@ import {
   aimedAnew,
   pulses,
 } from "./spelldamagelogic.mjs";
+import { CRITICAL } from "./dyinglogic.mjs";
 import { otherSave } from "./spellsavelogic.mjs";
 import { effectImmunity } from "./immunitylogic.mjs";
 import { saveFacts, traitOptions } from "./dclogic.mjs";
@@ -421,7 +422,7 @@ async function rollHiddenSave(token, spell, message) {
 
 /** PF2e's own application of a damage card's roll to one creature (as its applyDamageFromMessage does for a selected token), with a
     multiplier: 2 double, 1 full, 0.5 half, -1 healing. Returns the damage-taken card. */
-async function applyTo(message, token, multiplier, outcome = null) {
+async function applyTo(message, token, multiplier, outcome = null, critical = false) {
   const roll = message.rolls[0];
   const ctx = message.flags?.pf2e?.context ?? {};
   const damage = multiplier < 0 ? multiplier * roll.total : roll.alter(multiplier, 0);
@@ -435,6 +436,7 @@ async function applyTo(message, token, multiplier, outcome = null) {
     ...options.filter(o => !/^(?:self|target)(?::|$)/.test(o)),
     ...originOpts,
     ...(clone.getSelfRollOptions?.() ?? []),
+    ...(critical ? [CRITICAL] : []) /* 0.14.15: knocked out by it, dying 2 */,
   ]);
   const before = new Set(game.messages.keys());
   await clone.applyDamage({
@@ -697,7 +699,7 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
     if (plan.state === "apply") {
       try {
         const outcome = attack && attackDegree != null ? OUTCOME[attackDegree] : null;
-        const taken = await applyTo(message, t, plan.multiplier, outcome);
+        const taken = await applyTo(message, t, plan.multiplier, outcome, needsSave ? saveRes?.degree === 0 : outcome === "criticalSuccess");
         Object.assign(row, {
           state: "applied",
           multiplier: plan.multiplier,

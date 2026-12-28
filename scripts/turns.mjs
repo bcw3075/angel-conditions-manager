@@ -17,7 +17,7 @@ import {
   slugOfItem,
   regenStop,
 } from "./turnlogic.mjs";
-import { atZeroAbility, damageWords } from "./dyinglogic.mjs";
+import { atZeroAbility, burnOptions, damageWords } from "./dyinglogic.mjs";
 import { dealtFromOptions } from "./triggerlogic.mjs";
 import { takingOver, workbenchDoes } from "./takeover.mjs";
 import { copiesOf, lowerCondition, restoreLowered, turnEndTime } from "./sources.mjs";
@@ -60,6 +60,19 @@ const roundOfEnd = combatant => {
   const combat = combatant?.combat ?? combatant?.parent;
   return combat?.previous?.combatantId === combatant?.id && combat.previous.round != null ? combat.previous.round : combat?.round;
 };
+
+/** Which turn's end a creature's persistent damage belongs to (0.14.15), as one word; null out of a fight. Read as the card comes. */
+export function turnEndKey(actor) {
+  /* two fights going on: the one whose turn just ended is the one it burns in */
+  const ends = c => [...(c.combatants ?? [])].find(x => x.id === c.previous?.combatantId)?.actor === actor;
+  for (const combat of [...(game.combats ?? [])].filter(c => c.started).sort((a, b) => ends(b) - ends(a))) {
+    const all = [...(combat.combatants ?? [])];
+    const mine =
+      all.find(c => c.actor === actor) ?? all.find(c => c.id === combat.previous?.combatantId && actorsOfTurn(c).includes(actor)); /* a familiar burns on its master's turn */
+    if (mine) return `${combat.id}:${mine.id}:${roundOfEnd(mine)}`;
+  }
+  return null;
+}
 
 /** Frightened down at the end of the turn. Answers [{ name, from, to }]. */
 export async function reduceFrightened(combatant, end = {}) {
@@ -218,7 +231,7 @@ export function turnCardKind(message) {
 
 /** Apply a turn card's damage or healing, then (damage) roll the condition's recovery flat check: DC 15, or the lower DC the GM set
     on it for assisted recovery (PF2e's own `rollRecovery`). Once a card. */
-export async function handleTurnCard(message, kind = turnCardKind(message)) {
+export async function handleTurnCard(message, kind = turnCardKind(message), end = turnEndKey(message?.actor)) {
   if (!kind || !isActiveGM() || !takingOver("turns")) return null;
   if (kind === "damage" && workbenchDoes("applyPersistentDamage")) return null;
   if (kind === "healing" && workbenchDoes("applyPersistentHealing")) return null;
@@ -227,14 +240,14 @@ export async function handleTurnCard(message, kind = turnCardKind(message)) {
     [`flags.${ID}.turnApplied`]: kind,
   }); /* the queue runs one job at a time; cleared again if the apply fails (review 11) */
   try {
-    return await applyTurnCard(message, kind);
+    return await applyTurnCard(message, kind, end);
   } catch (e) {
     await message.unsetFlag(ID, "turnApplied").catch(() => {});
     throw e;
   }
 }
 
-async function applyTurnCard(message, kind) {
+async function applyTurnCard(message, kind, end) {
   const actor = message.actor,
     token = message.token ?? actor.getActiveTokens?.()[0]?.document ?? null;
   const rolls = message.rolls;
@@ -242,6 +255,8 @@ async function applyTurnCard(message, kind) {
     const condition = docSync(message.flags?.pf2e?.origin?.uuid ?? "") ?? null;
     const item = condition?.isOfType?.("condition") ? condition : (message.item ?? null);
     const rollOptions = new Set([...(item?.getRollOptions?.("item") ?? []), ...(actor.getSelfRollOptions?.() ?? [])]);
+    /* 0.14.15: PF2e keeps these on its damage-taken card, where dying reads which turn's end the damage was part of */
+    if (end && item) for (const o of burnOptions(end, item.id)) rollOptions.add(o);
     await actor.applyDamage({ damage: rolls[0], token, item, rollOptions });
     /* review 7: Workbench rolls recovery only inside its own apply, so its apply setting (checked above) is the one that counts */
     if (item?.isOfType?.("condition") && item.actor) await item.rollRecovery();
@@ -375,7 +390,8 @@ export function turnHooks() {
     }
     const kind = turnCardKind(message);
     if (!kind) return;
-    later(() => handleTurnCard(message, kind));
+    const end = turnEndKey(message.actor);
+    later(() => handleTurnCard(message, kind, end));
   });
   Hooks.on("renderChatMessageHTML", (message, html) => {
     renderStun(message, html);

@@ -62,13 +62,23 @@ export function regenCap(r, { max = 4, works = false } = {}) {
   return works && r.dead && lim(max) > 3 ? { ...r, dying: 3, dead: false, regen: true } : r;
 }
 
+/** This module's own word that the damage it applies came from a critical (0.14.15). Not PF2e's `check:outcome:critical-success`: PF2e
+    also reads that one for weaknesses and resistances to critical hits, which a fall or a spell's save is not. */
+export const CRITICAL = "acm:critical";
+/** Persistent damage at a turn's end (0.14.15): which turn's end, and which condition dealt it. */
+export const burnOptions = (end, by) => [`acm:turn-end:${end}`, `acm:persistent:${by}`];
+
 /** What a damage-taken card's roll options say about the hit: crit (an attacker's critical hit, or the creature's own critical failure),
-    nonlethal (the attack or effect was nonlethal). */
+    nonlethal (the attack or effect was nonlethal), burn ({ end, by }: persistent damage of a turn's end). */
 export function hitFacts(options = []) {
-  const o = new Set(options ?? []);
+  const o = new Set(options ?? []),
+    after = p => [...o].find(x => x.startsWith(p))?.slice(p.length),
+    end = after("acm:turn-end:"),
+    by = after("acm:persistent:");
   return {
-    crit: o.has("check:outcome:critical-success") || o.has("check:outcome:critical-failure"),
+    crit: o.has(CRITICAL) || o.has("check:outcome:critical-success") || o.has("check:outcome:critical-failure"),
     nonlethal: o.has("nonlethal") || o.has("item:trait:nonlethal"),
+    ...(end && by ? { burn: { end, by } } : {}),
   };
 }
 

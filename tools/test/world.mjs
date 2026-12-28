@@ -296,7 +296,7 @@ export function world({ time = 1000 } = {}) {
       if (s === "dead") this.dead = !!active;
     }
     /** PF2e's applyDamage: the HP, then the damage-taken card. A negative number heals. */
-    async applyDamage({ damage, options = [], nonlethal = false, from = null } = {}) {
+    async applyDamage({ damage, rollOptions = [], options = [...rollOptions], nonlethal = false, from = null } = {}) {
       const n = typeof damage === "number" ? damage : damage.total,
         hp = this.system.attributes.hp,
         fromTemp = n > 0 ? Math.min(hp.temp || 0, n) : 0,

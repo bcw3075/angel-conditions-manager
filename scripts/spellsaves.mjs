@@ -48,6 +48,7 @@ import {
   twoWays,
   degreeChoiceOf,
 } from "./spellsavelogic.mjs";
+import { CRITICAL } from "./dyinglogic.mjs";
 import { readHolds } from "./sourcelogic.mjs";
 import { addHolds, copiesOf, dropHolds, gainPlain, runningOf } from "./sources.mjs";
 import { spellEndsOn } from "./spellend.mjs";
@@ -1001,7 +1002,7 @@ async function degreeDamage(actor, token, base, html, save, { caster, casterToke
     flags: { [ID]: { degreeDamage: { card: save.card ?? null, actor: actor.uuid } } },
   });
   const since = Date.now();
-  const rollOptions = new Set([...(spell.getRollOptions?.("item") ?? []), ...(caster?.getSelfRollOptions?.("origin") ?? [])]);
+  const rollOptions = new Set([...(spell.getRollOptions?.("item") ?? []), ...(caster?.getSelfRollOptions?.("origin") ?? []), ...(save.degree === 0 ? [CRITICAL] : [])]);
   await actor.applyDamage({ damage: roll, token: token ?? undefined, item: spell, rollOptions });
   const taken = game.messages.contents.findLast(
     m =>

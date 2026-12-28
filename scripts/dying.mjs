@@ -246,7 +246,8 @@ async function restore(actor, s, { keepHp = false } = {}) {
       await actor.update({ "system.attributes.hp.value": s.hp, "system.attributes.hp.temp": s.temp }, { ...OURS });
     await setValue(actor, "dying", s.dying);
     await setValue(actor, "wounded", s.wounded);
-    if (!s.dying) await setUnconscious(actor, s.unconscious);
+    /* 0.14.15: nobody is awake at 0 HP: with the knock-out taken back and the HP still at 0, it stays unconscious */
+    if (!s.dying) await setUnconscious(actor, s.unconscious || (hpOf(actor) <= 0 && usesDying(actor)));
     /* falling unconscious left it prone; the Undo takes that prone back too when it wasn't prone before (seen live in 0.8.0) */
     if (s.prone === false && !actor.hasCondition?.("unconscious")) {
       const p = actor.getCondition?.("prone");
@@ -954,6 +955,16 @@ function ownCritFail(message) {
   return false;
 }
 
+/** Persistent damage of several types at one turn's end is one blow (0.14.15; Player Core, Persistent Damage: "the persistent damage
+    increases your dying condition only once"): did another one of the same turn's end already knock this creature out or raise its dying? */
+const burnedAlready = (actor, burn) =>
+  !!burn &&
+  game.messages.contents.some(m => {
+    const d = m.flags?.[ID]?.dyingCard,
+      b = d?.facts?.burn;
+    return b && d.actor === actor.uuid && !d.undone && ["knockout", "hurt"].includes(d.kind) && b.end === burn.end && b.by !== burn.by;
+  });
+
 /** A damage-taken card (PF2e's applyDamage): knocked out, hurt while dying, or back up. Once a card. */
 export async function damageTaken(message, hpAt = null, turn = turnNow(message.actor)) {
   if (!isActiveGM() || !on() || message.flags?.[ID]?.dyingApplied) return null;
@@ -1023,6 +1034,10 @@ export async function damageTaken(message, hpAt = null, turn = turnNow(message.a
     return knockout(actor, facts);
   }
   if (workbenchDoes("autoGainDyingIfTakingDamageWhenAlreadyDying")) return null;
+  if (!facts.instant && burnedAlready(actor, facts.burn)) {
+    await mark(message, "dyingApplied", "together");
+    return null;
+  }
   await mark(message, "dyingApplied", "hurt");
   return hurt(actor, facts);
 }
@@ -1079,6 +1094,12 @@ export async function damageUndone(actor, message = null) {
   const back = () => (d?.kind === "healed" ? hpOf(actor) <= 0 : DOWN.includes(d?.kind) ? hpOf(actor) > 0 : true);
   for (let i = 0; i < 20 && !back(); i++) await new Promise(res => setTimeout(res, 50));
   if (!d) {
+    /* 0.14.15: the GM took the knock-out back first and it lay unconscious at 0 HP: with the blow undone too, it wakes */
+    const gone = game.messages.contents.findLast(x => x.flags?.[ID]?.dyingCard?.actor === actor.uuid && DOWN.includes(x.flags[ID].dyingCard.kind))?.flags[ID].dyingCard;
+    if (gone?.undone && !gone.snap?.unconscious && usesDying(actor) && !message?.flags?.pf2e?.appliedDamage?.isHealing && !valueOf(actor, "dying")) {
+      for (let i = 0; i < 20 && hpOf(actor) <= 0; i++) await new Promise(res => setTimeout(res, 50));
+      return healedUp(actor, { healed: false });
+    }
     /* a heal undone after later damage: without it the creature is at 0 HP, so it drops as if hit */
     if (!message?.flags?.pf2e?.appliedDamage?.isHealing || hpOf(actor) > 0) return null;
     /* the GM already took back what the healing's own card did: down again as it was before the healing, not knocked out anew */

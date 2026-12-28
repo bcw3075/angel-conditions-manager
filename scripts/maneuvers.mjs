@@ -43,6 +43,7 @@ import {
   hostileCheck,
   maneuverWords,
 } from "./maneuverlogic.mjs";
+import { CRITICAL } from "./dyinglogic.mjs";
 import { REROLL_WITHIN } from "./commonlogic.mjs";
 import { CARD_LINE } from "./ui.mjs";
 
@@ -369,7 +370,7 @@ async function fallDamage(message, tok, targetTok, formula) {
       flags: { [ID]: { handled: true } },
     });
     const before = new Set(game.messages.contents.slice(-20).map(m => m.id));
-    await target.applyDamage({ damage: roll, token: targetTok, item: null, shieldBlockRequest: false });
+    await target.applyDamage({ damage: roll, token: targetTok, item: null, shieldBlockRequest: false, rollOptions: new Set([CRITICAL]) });
     return {
       state: "damage",
       name,

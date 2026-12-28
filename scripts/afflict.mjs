@@ -8,6 +8,7 @@ import { actorsOfTurn } from "./turns.mjs";
 import { mirrorSettled } from "./mirror.mjs";
 import { traitOptions } from "./dclogic.mjs";
 import { usesDying } from "./dying.mjs";
+import { CRITICAL } from "./dyinglogic.mjs";
 import { addHolds, dropHolds, holdsOf } from "./sources.mjs";
 import { putTimed } from "./timers.mjs";
 import {
@@ -183,9 +184,10 @@ async function stageHolds(actor, effect, aff, s) {
 const plainLock = h => h.kind === "lock" && !h.except && !h.while;
 
 /** A stage's damage, applied through PF2e (immunities and resistances count); persistent damage goes on as its condition.
+    critical (0.14.15): the save that brought the stage was a critical failure, so a knock-out by it gives dying 2.
     Answers its words; undo ({ cards: [damage-taken card ids], items: [persistent condition ids] }) is filled as it goes, for a later Undo
     or reroll. */
-async function stageDamage(actor, aff, undo) {
+async function stageDamage(actor, aff, undo, critical = false) {
   const s = aff.stages.find(x => x.n === aff.stage),
     out = [];
   if (!s?.damage?.length) return "";
@@ -202,7 +204,7 @@ async function stageDamage(actor, aff, undo) {
       await actor.applyDamage({
         damage: roll,
         token: doc,
-        rollOptions: new Set([...aff.traits.map(t => `item:trait:${t}`), ...aff.traits]),
+        rollOptions: new Set([...aff.traits.map(t => `item:trait:${t}`), ...aff.traits, ...(critical ? [CRITICAL] : [])]),
         breakdown: [`${aff.source}, stage ${aff.stage}: ${roll.formula}`],
       });
       const card = damageCardAfter(before, actor);
@@ -292,7 +294,7 @@ const writeAff = (effect, aff) => effect.update({ name: effectName(aff), [`flags
 
 /** Move an affliction to a stage at a time: its length (dice rolled), which of its "one of these" conditions go on (0.14.3: at random, or
     the GM's answer; keepPick: as they were), the next save, the conditions, and its damage when asked. */
-async function enterStage(actor, effect, aff, stage, { at = now(), damage = true, passes = 0, keepPick = false } = {}) {
+async function enterStage(actor, effect, aff, stage, { at = now(), damage = true, passes = 0, keepPick = false, critical = false } = {}) {
   aff = foundry.utils.deepClone(aff);
   aff.locks ??= aff.noReduce ?? []; /* 0.14.4: the affliction's own locks; a stage may add some ("can't recover from drained until cured") */
   aff.stage = stage;
@@ -333,7 +335,7 @@ async function enterStage(actor, effect, aff, stage, { at = now(), damage = true
   }
   undo.took = took;
   const timed = (await step("timed conditions", () => stageTimed(actor, aff, undo))) ?? [],
-    hurt = (await step("damage", () => stageDamage(actor, aff, undo))) ?? "";
+    hurt = (await step("damage", () => stageDamage(actor, aff, undo, critical))) ?? "";
   return { aff, hurt, undo, gm, timed };
 }
 
@@ -437,6 +439,7 @@ export async function afflict(actor, item, { degree = 1, dc = null, stat = null,
     const kept = same.toObject();
     const { aff, hurt, undo, gm, timed } = await enterStage(actor, same, { ...a, restored: false }, to, {
       damage: true,
+      critical: degree === 0,
     }); /* a new exposure: Restoration may lessen it again (0.12.1); Cleanse Affliction's mark stays for the case */
     const card = await postCard(actor, same, "again", { source: aff.source, from: a.stage, to, aff, hurt, timed }, { kept, hurt, undo, gm });
     await keep("again", same, card);
@@ -524,7 +527,7 @@ export async function afflict(actor, item, { degree = 1, dc = null, stat = null,
     undo = null,
     gm = [];
   if (!aff.onsetSeconds) {
-    const done = await enterStage(actor, effect, aff, first, { damage: true });
+    const done = await enterStage(actor, effect, aff, first, { damage: true, critical: degree === 0 });
     words.aff = done.aff;
     words.to = first;
     words.timed = done.timed;
@@ -747,7 +750,7 @@ export async function handleStageSave(message, facts) {
     a2.nextAt = nextDue(a2, at);
     a2.turns = turnsFor(actor, stageLen(a2));
     await writeAff(effect, a2);
-  } else ({ aff: a2, hurt, undo, gm, timed } = await enterStage(actor, effect, aff, r.stage, { at, damage: true, passes: r.passes }));
+  } else ({ aff: a2, hurt, undo, gm, timed } = await enterStage(actor, effect, aff, r.stage, { at, damage: true, passes: r.passes, critical: facts.degree === 0 }));
   await postCard(
     actor,
     r.ended ? null : effect,

@@ -45,6 +45,7 @@ Poisons and diseases run by themselves: a failed save against one puts it on as 
 - **Only a poison asks a new save while it lasts** (0.14.11): "Multiple exposures to the same curse or disease currently affecting you have no effect", so three hits from a plague zombie ask once.
 - **"Can't heal damage it takes from" the affliction is said to the GM** as it starts (0.14.11); the hit points stay the GM's to keep track of.
 - **A familiar's or minion's stage saves come on its master's turn** (0.14.11).
+- **A stage reached by a critically failed save** (0.14.15): a hero its damage drops is dying 2 (`acm:critical`, dying.md).
 
 ## How it works
 - 0.14.4: `parseAffliction` also gives `holds`, `lasting`, `floor`, `start`, `onceOnly`, and on a stage `waits`, `repeats`, `timed` and `holds` (`readLocks`, `readLasting`, `readFloor`, `readStart`, `splitDamage`); `rank` works out dice such as "max(8, rank + 3)" from the cast's rank (the save's card, else the newest cast card), and with no rank the card says "rank-based" and the GM rolls it. A Saving Throw with a DC and no save named is read as Fortitude for a poison or disease (the GM's line says so); with no Saving Throw line, the one save asked for before stage 1 counts.
