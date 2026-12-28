@@ -28,6 +28,7 @@ import {
   toolbeltSave,
   areaSaveLine,
   effectLinks,
+  askedFor,
   degreeChoiceOf,
 } from "./spellsavelogic.mjs";
 import { readHolds } from "./sourcelogic.mjs";
@@ -144,9 +145,11 @@ export async function onSpellSave(saver, save, message, slot) {
   const own = attack ? attack.html : localized(spell.description ?? spell.system?.description?.value),
     whole = asked?.aura ? auraText(own).html : own,
     main = isSpell ? spell.system?.defense?.save?.statistic : null,
-    set = attack ? null : resultsFor(save.stat, whole, main);
+    options = message.flags?.pf2e?.context?.options ?? [],
+    one = attack || main || slot !== "save" ? null : askedFor(whole, save.stat, options), /* 0.14.11: Grease */
+    set = attack ? null : one ?? resultsFor(save.stat, whole, main);
   if (set?.none) return null; /* 0.14.4: the results are its other save's */
-  if (set?.html)
+  if (set?.html && !one)
     slot = `${slot}-${save.stat}`; /* two saves of one text on one cast card (Incarnate Wild Rose): each keeps its own rows and Undo */
   /* review 6: a row this card already answered for this key and result (a reload, a new active GM, a later Toolbelt write) */
   const had = message.flags?.[ID]?.spellSaves?.[slot];
@@ -226,6 +229,8 @@ export async function onSpellSave(saver, save, message, slot) {
       rows.push(...fx.rows.filter(x => x.state !== "already")); /* an effect already on needs no line */
       granted = fx.granted;
       effected = fx.rows.some(x => x.state === "effect" || x.state === "already");
+      /* 0.14.11: a basic save's effect carries its sentence too (Frostbite's weakness) */
+      if (!attack && extra && effected) extra = extra.html.length || extra.gm ? { ...extra, left: "" } : null;
       /* 0.14.11: what a spell attack's effect brings itself (Warshard Shot's persistent damage, a penalty) isn't said or put on again */
       if (attack && extra && effected) {
         extra = granted.has("persistent-damage") || !extra.html.length ? null : { ...extra, left: "" };
@@ -410,7 +415,7 @@ export async function onSpellSave(saver, save, message, slot) {
     let damage = null;
     if (extra.html.length && !r?.gm) {
       try {
-        damage = await degreeDamage(actor, token, spell, html, save, { caster, casterToken, name, hidden, message, plan: extra });
+        damage = await degreeDamage(actor, token, spell, html, save, { caster, casterToken, name, hidden, message, plan: extra, times: extra.times ?? 1 });
         if (damage) rows.unshift(damage);
       } catch (e) {
         console.error(`${ID} | extra damage`, e);

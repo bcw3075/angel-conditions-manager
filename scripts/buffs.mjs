@@ -19,6 +19,8 @@ import {
   cardWords,
   effectWords,
   harmingParts,
+  asksSave,
+  carriedAbout,
 } from "./logic.mjs";
 import { CARD_LINE } from "./ui.mjs";
 
@@ -56,6 +58,8 @@ export function factsOf(spell, rank = null) {
     targetText: sys.target?.value ?? "",
     area: sys.area ?? null,
     links: spellEffectLinks(sys.description?.value),
+    asksSave: asksSave(sys.description?.value),
+    carried: carriedAbout(sys.description?.value),
     slug: spell?.slug ?? null,
     name: spell?.name ?? null,
     rank: rank ?? spell?.rank ?? null,
@@ -173,12 +177,14 @@ export async function handleCast(message, { blocked = [], secret = [], lost = fa
     } else {
       const tb = message.flags?.["pf2e-toolbelt"]?.targetHelper?.targets ?? [];
       const uuids = [...new Set([...(message.flags?.[ID]?.targets ?? []), ...tb])];
-      const toks = (await Promise.all(uuids.map(u => fromUuid(u).catch(() => null)))).filter(t => t?.actor);
+      const toks = (await Promise.all(uuids.map(u => fromUuid(u).catch(() => null)))).filter(
+        t => t?.actor && (!shape.loose || t.actor === caster || t.actor.isAllyOf?.(caster))
+      ); /* 0.14.11: an enemy still targeted from the last action isn't who carries the light */
       const notSelf = onlyForOthers(spell.system?.description?.value),
         line = spell.system?.target?.value,
         odd = actor => wrongKind(line, !!actor.traits?.has?.("undead"));
       if (!toks.length) {
-        if (!notSelf && noTargetFallback(line, spell.system?.area) === "caster" && !odd(caster)) await put(token, caster, true);
+        if (shape.loose || (!notSelf && noTargetFallback(line, spell.system?.area) === "caster" && !odd(caster))) await put(token, caster, true);
         else rows.push({ name: caster.name, state: "gm" });
       } else if (!only && casterToo(line)) await put(token, caster, true); /* 0.14.4: "you and up to 5 willing creatures" */
       const skip = new Set(blocked ?? []),

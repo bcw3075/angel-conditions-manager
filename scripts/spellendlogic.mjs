@@ -89,6 +89,7 @@ const WHY = {
   dismissed: "was Dismissed",
   stopped: "is no longer being Sustained",
   gm: "was ended by the GM",
+  "ran-out": "has run its time",
 };
 
 /** A tied item's words: "Slowed 1 on Goblin" (gm) or "Slowed 1" (a player, who may not see the creature's name). */
@@ -104,6 +105,9 @@ export function endWords(rec, { gm = false } = {}) {
   );
   if (gm && rec?.holds)
     out.push(`${rec.holds === 1 ? "A hold" : `${rec.holds} holds`} tied to it no longer ${rec.holds === 1 ? "counts" : "count"}.`);
+  /* 0.14.11: what it leaves on those it healed (Garden of Healing) */
+  if (rec?.left?.length)
+    out.push(gm ? `${rec.leaves} is on ${rec.left.map(t => t.name).join(", ")}.` : `${rec.leaves} is on those it healed.`);
   /* 0.14.4: what Foundry or another module wouldn't let go */
   if (gm && rec?.stuck?.length)
     out.push(`Couldn't be taken off: ${rec.stuck.map(t => what(t, gm)).join(", ")}. Left to the GM: take ${rec.stuck.length === 1 ? "it" : "them"} off by hand.`);

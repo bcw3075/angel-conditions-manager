@@ -169,6 +169,14 @@ export function degreeTexts(html) {
     out[d] = `${out[d] ? `${out[d]} ` : ""}${words}`;
     if (d === 1) out.fail = true;
   }
+  /* 0.14.11: "... damage (DC 38 basic Will save); on a failure, the creature also becomes Doomed 1 (Doomed 2 on a critical failure)": told
+     after a semicolon, in a text with one save that says no result any other way */
+  if (out[0] == null && out[1] == null && [...s.matchAll(/@Check\[(?:type:)?(?:fortitude|reflex|will)\b/gi)].length <= 1)
+    for (const m of body.matchAll(/;\s+on a (critical failure|failure|failed save), ((?:it|they|the (?:target|creature))\b[^.;@]*)[.;]/gi)) {
+      const d = /^critical/i.test(m[1]) ? 0 : 1;
+      out[d] ??= `${m[2].replace(/^([^(]*)\)$/, "$1").trim()}.`;
+      if (d === 1) out.fail = true;
+    }
   /* 0.14.4: "On a critical failure, the creature is also Stunned 3.": on top of what a failure does */
   if (out[1] != null && out[0] != null && ON_TOP.test(out[0])) out[0] = `${out[1]} ${out[0]}`;
   return bracketed(out);
@@ -480,11 +488,19 @@ export function extraPlan(html, degree) {
   if (Object.keys(degreeHtml(s)).length) return null;
   const out = { html: [], left: "" },
     left = [];
+  /* 0.14.11: "takes 1d4 fire damage and 1 persistent fire damage (the persistent fire damage is negated on a successful save)" (Earth's
+     Bile): part of the basic save's damage, so a critical failure doubles it */
+  const kept = [...s.matchAll(/(@Damage\[[^[\]]*\[persistent\b[^\]]*\]\](?:\{[^}]*\})?)[^@.]*\((?:the )?persistent (?:[a-z]+ )?damage is negated on a successful save\)/gi)];
+  if (kept.length) {
+    out.html.push(...kept.map(m => `<p>${m[1]}</p>`));
+    if (degree === 0) out.times = 2;
+  }
   const texts = degreeTexts(s),
     told = toldAt(texts, degree) || null;
   /* sentences of the markup itself: a full stop inside a link's brackets ends none */
   const flat = s.replace(/<p>\s*<strong>\s*Heightened[^<]*<\/strong>[\s\S]*?<\/p>/gi, " ").replace(/<\/?(?:p|li|ul|ol|hr|br)\b[^>]*>/gi, "\n");
-  for (const raw of flat.split(/\n+|(?<=[.!])\s+(?=[A-Z<@])/)) {
+  /* 0.14.11: "with a basic Reflex save; on a critical failure, the creature also takes ..." (Caustic Blast) starts its own sentence */
+  for (const raw of flat.split(/\n+|(?<=[.!])\s+(?=[A-Z<@])|;\s+(?=on a (?:critical )?fail)/i)) {
     const x = plainText(raw).trim();
     const m = FAIL_WHO.exec(x) ?? FAIL_LEAD.exec(x);
     if (!m) continue;
@@ -536,7 +552,7 @@ const FAIL_LEAD = new RegExp(
 );
 const EXTRA_DAMAGE = new RegExp(
   "^(?:(?:the|an?) (?:creature|target)s? |it |they |creatures |targets )?(?:also |additionally )?(?:catch(?:es)? fire,? |(?:is|are) covered in burning oil and )?(?:takes?|taking) " +
-    "(?:\\(.*?\\)d|\\S*?)?\\d+(?:d\\d+)?(?:\\s*[+-]\\s*\\d+)?(?:\\s+(?:persistent|acid|bludgeoning|cold|electricity|fire|force|mental|piercing|poison|slashing|sonic|spirit|vitality|void|bleed|precision|splash))*(?:\\s+damage)?",
+    "(?:\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\)(?:d\\d+)?(?= )|(?:\\(.*?\\)d|\\S*?)?\\d+(?:d\\d+)?)(?:\\s*[+-]\\s*\\d+)?(?:\\s+(?:persistent|acid|bludgeoning|cold|electricity|fire|force|mental|piercing|poison|slashing|sonic|spirit|vitality|void|bleed|precision|splash))*(?:\\s+damage)?",
   "i"
 );
 
@@ -1484,6 +1500,7 @@ export function effectLinks(html) {
       to: m.index + m[0].length,
     })
   );
+  const also = paras.length ? null : alsoGains(s);
   for (const m of s.matchAll(/@UUID\[(Compendium\.pf2e\.spell-effects\.Item\.[^\]]+)\](?:\{([^}]*)\})?/g)) {
     const name = (m[2] ?? m[1].split(".").pop()).trim();
     const tag = /\(((?:Critical )?(?:Success|Failure))(?: or ((?:Critical )?(?:Success|Failure)))?\)\s*$/i.exec(name);
@@ -1492,7 +1509,15 @@ export function effectLinks(html) {
     if (tag && inPara && !degrees.includes(inPara.d)) degrees = []; /* review L8: its name and its paragraph disagree: the GM's */
     if (!out.some(o => o.uuid === m[1])) out.push({ uuid: m[1], name, degrees, inDegree: inPara?.d ?? null });
   }
+  if (also && out.length === 1 && !out[0].degrees) out[0].degrees = also;
   return out;
+}
+/** 0.14.11: a text with no result paragraphs whose one effect is what a failed save adds: "On a critical failure, the target also gains
+    weakness 1 to bludgeoning" (Frostbite), "on a failure, the target also takes a -2 status penalty to AC" (Lay on Hands on undead): the
+    degrees it is for, or null. */
+function alsoGains(html) {
+  const m = /(?:^|[.;]\s+)on a (critical failure|failure|failed save), the (?:target|creature) also (?:gains|takes) (?!\S*\d*(?:d\d+)?\s*(?:persistent|damage))/i.exec(plainText(html));
+  return !m ? null : /^critical/i.test(m[1]) ? [0] : [1, 0];
 }
 
 const DEGREE_KEYS = { criticalFailure: 0, failure: 1, success: 2, criticalSuccess: 3 };
@@ -1534,6 +1559,35 @@ export function newSaveRuleFor(html, degree = null) {
 
 /** Words for the card. rows: [{ state, name, cond, value, duration, text }]; gm: the GM's page. state "on" (put on), "immune",
     "gm" (a result left to the GM, with its text), "rest" (put on, and more words left to the GM). */
+/** 0.14.11: a text that asks the same save for different things, told apart by the roll options its links carry (Grease: "inflicts:prone"
+    for whoever stands on it, "action:balance" for whoever walks onto it). stat: the save rolled, or a skill the text allows in its place
+    ("a Reflex save or an Acrobatics check against your spell DC"); options: the roll's. Answers { html: the one sentence rolled for, stat: the
+    save it is }, { none: true } when it is an action's own check, or null when the text doesn't tell. */
+export function askedFor(html, stat, options) {
+  const s = String(html ?? "");
+  if (/<strong>\s*(?:Critical )?(?:Success|Failure)\s*<\/strong>/i.test(s)) return null;
+  const all = [...s.matchAll(/@Check\[(?:type:)?([a-z-]+)([^\]]*)\]/gi)].map(m => ({
+      at: m.index,
+      stat: m[1].toLowerCase(),
+      opts: (/\boptions:([^|]*)/.exec(m[2])?.[1] ?? "").split(",").filter(Boolean),
+    })),
+    mine = all.filter(c => c.stat === stat),
+    had = new Set(options ?? []);
+  if (!SAVES.has(stat) ? !mine.length : new Set(mine.map(c => c.opts.join())).size < 2) return null;
+  const fit = mine.filter(c => c.opts.length && c.opts.every(o => had.has(o))).sort((a, b) => b.opts.length - a.opts.length);
+  if (!fit.length || (fit[1] && fit[1].opts.length === fit[0].opts.length)) return null;
+  if (fit[0].opts.some(o => /^action:/.test(o))) return { none: true };
+  let from = 0;
+  for (const m of s.matchAll(/<\/?(?:p|li|ul|hr)\b[^>]*>|(?<=[a-z\]})][.!])\s+(?=[A-Z<@])/g)) if (m.index < fit[0].at) from = m.index + m[0].length;
+  const rest = s.slice(from),
+    said = rest.slice(0, /<\/(?:p|li)>|(?<=[a-z\]})][.!])(?=\s+[A-Z<@])/.exec(rest)?.index ?? rest.length),
+    save = SAVES.has(stat) ? stat : /@Check\[(?:type:)?(fortitude|reflex|will)\b/i.exec(said)?.[1].toLowerCase();
+  if (!save || !new RegExp(`@Check\\[(?:type:)?${stat}\\b`, "i").test(said)) return null;
+  const words = said.replace(/ or an? @Check\[(?!(?:type:)?(?:fortitude|reflex|will)\b)[^\]]*\](?:\{[^}]*\})? check\b/gi, "");
+  return Object.keys(degreeTexts(`<p>${words}</p>`)).length ? { html: `<p>${words}</p>`, stat: save } : null;
+}
+const SAVES = new Set(["fortitude", "reflex", "will"]);
+
 /** The save's own words for a handed-over row (0.13.7: the table couldn't tell what a monster's spell save came to): "Test Hero: 19 vs DC 27, failure." */
 export function saveHead(name, save) {
   const deg = ["critical failure", "failure", "success", "critical success"][save?.degree] ?? "rolled";

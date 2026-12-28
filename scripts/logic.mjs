@@ -31,6 +31,17 @@ export const isEmanation = area => (area?.areaType ?? area?.type) === "emanation
     (Euphoric Renewal: each time the caster comes back from dying; Garden of Healing: once the spell ends, on whoever it healed). */
 const COMES_LATER = new Set(["euphoric-renewal", "garden-of-healing"]);
 
+/** 0.14.11: a spell attack whose effect is the caster's own, for the roll it is about to make (Hand of the Apprentice: Intelligence to the
+    thrown weapon's damage). */
+const CASTERS_OWN = new Set(["hand-of-the-apprentice"]);
+
+/** 0.14.11: does a spell with no save of its own ask one in its text, against its own DC (Grease)? Then what it does is its save's. */
+export const asksSave = html => /@Check\[(?:type:)?(?:fortitude|reflex|will)\b[^\]]*\bagainst:spell\b/i.test(String(html ?? ""));
+
+/** 0.14.11: a spell with no target line that a willing creature can carry about ("attach the light to the creature": Light): the ally
+    targeted gets it, else the caster. */
+export const carriedAbout = html => /\bin the same space as a willing creature, you can attach\b/i.test(String(html ?? ""));
+
 /** 0.14.4: the version an effect's name says it is for, when the spell's own name doesn't: "Variable Gravity (High Gravity)" ->
     "High Gravity" (the caster may have picked low gravity); null for an effect that is the whole spell. */
 export function versionOf(effectName, spellName) {
@@ -44,9 +55,10 @@ export function versionOf(effectName, spellName) {
     Answers null (leave it to the GM) or { effect: { uuid, name }, mode: "area" | "target" | "self" | "gm", radius, why }. "gm" (0.14.4):
     the card says the GM drags it, why "version" (one of several the caster picks from), "later" (not at the cast) or "all" (everyone for miles). */
 export function buffShape(s) {
-  if (!s || s.damage > 0 || s.save || s.attack) return null;
-  if (!Array.isArray(s.links) || s.links.length !== 1) return null;
+  if (!s || !Array.isArray(s.links) || s.links.length !== 1) return null;
   const effect = s.links[0];
+  if (CASTERS_OWN.has(s.slug)) return { effect, mode: "self" };
+  if (s.damage > 0 || s.save || s.attack || (s.asksSave && String(s.targetText ?? "").trim())) return null;
   if (COMES_LATER.has(s.slug)) return { effect, mode: "gm", why: "later" };
   const version = versionOf(effect.name, s.name),
     from = Number(/^(\d+)(?:st|nd|rd|th)[ -]rank$/i.exec(version ?? "")?.[1]);
@@ -58,6 +70,7 @@ export function buffShape(s) {
   if (isEmanation(s.area) && Number(s.area.value) > 0) return { effect, mode: "area", radius: Number(s.area.value) };
   if (s.area) return { effect, mode: "target" }; /* a burst or other area aimed by the caster: its targets (Toolbelt's or the caster's) */
   const t = String(s.targetText ?? "").trim();
+  if (!t && s.carried) return { effect, mode: "target", loose: true };
   if (heldItemTarget(t)) return { effect, mode: "self" }; /* 0.12.1: "1 weapon you're wielding" is the caster's own weapon */
   if (t && !/^(?:you|self|yourself)$/i.test(t)) return { effect, mode: "target" }; /* review 1: "you" alone is the caster, whatever is targeted; 0.14.4: "self" too (Consecrate Flesh) */
   return { effect, mode: "self" };

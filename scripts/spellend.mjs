@@ -3,7 +3,8 @@
    flags[ID].timed.running; a hold: source.running), and a sustained spell's own effects keep it as their origin item. When the spell
    ends (not Sustained by the end of the caster's turn, Dismissed, or PF2e Sustain Reminder's "Sustaining:" effect taken off), those
    end with it, with the GM's Undo. Its duration running out is the timed copies' own timer. Writes run on the active GM's page. */
-import { ID, restoreCopies, nameHidden } from "./effect.mjs";
+import { ID, applyEffect, restoreCopies, nameHidden } from "./effect.mjs";
+import { AFTER_HEALING } from "./spelldamagelogic.mjs";
 import {
   actorsAround,
   askActiveGM,
@@ -117,9 +118,24 @@ export function tiedTo(caster, rec) {
     }
     out.holds += holdsOf(a).filter(h => h.source?.running === rec.key).length;
   }
+  if (newest) out.healed = healedBy(rec);
   return out;
 }
-const hangs = t => t.tied.length > 0 || t.holds > 0;
+const hangs = t => t.tied.length > 0 || t.holds > 0 || t.healed?.length > 0;
+
+/** 0.14.11: who a running spell has healed so far, when it leaves something on them as it ends (Garden of Healing): read from its damage
+    cards since the cast (an Undone one healed nobody): [actor uuid]. */
+function healedBy(rec) {
+  if (!AFTER_HEALING[rec.slug] || !rec.uuid) return [];
+  const from = game.messages.get(rec.key)?.timestamp ?? 0,
+    out = new Set();
+  for (const m of game.messages.contents) {
+    const dmg = m.flags?.[ID]?.spellDamage;
+    if (!dmg || dmg.undone || m.timestamp < from || m.flags?.pf2e?.origin?.uuid !== rec.uuid) continue;
+    for (const r of Object.values(dmg.rows ?? {})) if (r.state === "applied" && r.healed) out.add(r.actor);
+  }
+  return [...out];
+}
 
 /** The caster's running spells that have something hanging on them: [{ ...rec, tie }]. */
 export function runningWithTies(caster) {
@@ -229,7 +245,17 @@ export async function endSpell(caster, key, why, { turn = null } = {}) {
     if (caster.items.has(tie.reminder.id)) stuck.push({ label: tie.reminder.name, name: tokenName(caster) });
   }
   if (!rec.loose) await caster.update({ [`flags.${ID}.running`]: runningOf(caster).filter(r => r.key !== key) });
-  if (!ended.length && !tie.holds && !stuck.length) return null;
+  const left = [];
+  for (const uuid of tie.healed ?? []) {
+    const actor = await fromUuid(uuid).catch(() => null);
+    if (!actor) continue;
+    const spell = await fromUuid(rec.uuid).catch(() => null);
+    const res = await applyEffect(actor, AFTER_HEALING[rec.slug], { caster, spell, rank: rec.rank, self: actor === caster, cast: `${key}:after` }).catch(e =>
+      console.warn(`${ID} | spell end`, e)
+    );
+    if (res?.effect) left.push({ name: tokenName(actor), actor: uuid, effect: res.effect.id, old: res.old ?? [] });
+  }
+  if (!ended.length && !tie.holds && !stuck.length && !left.length) return null;
   const tok = caster.token ?? caster.getActiveTokens?.(false, true)?.[0]?.document ?? null;
   const card = {
     spell: rec.name,
@@ -240,6 +266,7 @@ export async function endSpell(caster, key, why, { turn = null } = {}) {
     holds: tie.holds,
     changes,
     ...(stuck.length ? { stuck } : {}),
+    ...(left.length ? { left, leaves: `What ${rec.name} leaves` } : {}),
     record: rec.loose ? null : rec,
     reminder,
     turn,
@@ -268,9 +295,15 @@ export async function undoSpellEnd(message) {
         if (cond && Number(cond.value) !== v) await cond.update({ "system.value.value": v }, RAW);
       }
     }
+    for (const x of c.left ?? []) {
+      const actor = await fromUuid(x.actor).catch(() => null);
+      if (!actor?.items.has(x.effect)) continue;
+      await actor.deleteEmbeddedDocuments("Item", [x.effect], RAW);
+      if (x.old?.length) await restoreCopies(actor, x.old, RAW);
+    }
     const caster = await fromUuid(c.caster).catch(() => null);
     if (caster) {
-      if (c.record && !runningOf(caster).some(r => r.key === c.key)) {
+      if (c.record && c.why !== "ran-out" /* its time is over: it would only end again */ && !runningOf(caster).some(r => r.key === c.key)) {
         const t = c.turn ?? castTurn(caster); /* review E5: an undone Dismiss counts as Sustained this turn */
         const kept = t ? { combat: t.combat, round: t.round } : (c.record.kept ?? null);
         await caster.update({ [`flags.${ID}.running`]: [...runningOf(caster), { ...c.record, kept }] });
@@ -354,6 +387,14 @@ async function onTurnEnd(combatant, round) {
     await endSpell(caster, r.key, "not-sustained", { turn });
     await setRow(caster, r.key, "ended");
   }
+}
+
+/** 0.14.11: a spell that leaves something on those it healed, whose time has run out: nothing else notices, for it holds no effect. */
+async function onTime() {
+  if (!spellEndsOn()) return;
+  for (const { actor } of actorsAround())
+    for (const r of runningOf(actor))
+      if (AFTER_HEALING[r.slug] && !runningAlive(actor, r.key)) await endSpell(actor, r.key, "ran-out");
 }
 
 /* ---------- Sustain and Dismiss cards, Sustain Reminder ---------- */
@@ -463,7 +504,7 @@ export function renderSpellEnd(message, html) {
     buttons = [];
   if (f.spellEnd) {
     words = endWords(f.spellEnd, { gm });
-    if (gm && !f.spellEnd.undone && (f.spellEnd.changes ?? []).length)
+    if (gm && !f.spellEnd.undone && ((f.spellEnd.changes ?? []).length || f.spellEnd.left?.length))
       buttons.push(button("Undo", () => ask({ card: message.id, undo: true })));
   } else if (f.sustainCard) {
     const s = f.sustainCard;
@@ -535,6 +576,10 @@ export function spellEndHooks() {
   });
   Hooks.on("pf2e.startTurn", combatant => {
     if (isActiveGM()) later(() => onTurnStart(combatant));
+    if (isActiveGM()) later(() => onTime(), "spells run out");
+  });
+  Hooks.on("updateWorldTime", () => {
+    if (isActiveGM()) later(() => onTime(), "spells run out");
   });
   Hooks.on("pf2e.endTurn", combatant => {
     if (!isActiveGM()) return;

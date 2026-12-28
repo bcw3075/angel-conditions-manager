@@ -178,3 +178,8 @@ export function powerSave(html) {
     parts ({ category }). */
 export const lingeringOnly = (instances, own) =>
   (instances ?? []).length > 0 && instances.every(i => i.persistent) && (own ?? []).some(p => p.category !== "persistent");
+
+/** 0.14.11: spells that leave an effect, once they end, on whoever their healing reached, and heal nobody who has it: by slug, the
+    effect ("once this spell ends, any creature that has been affected by its healing gains a +1 circumstance bonus to saves against emotion
+    effects for 10 minutes but does not receive any healing from additional castings of the spell while the bonus persists"). */
+export const AFTER_HEALING = { "garden-of-healing": "Compendium.pf2e.spell-effects.Item.JhxAUu3JEyERedMd" };

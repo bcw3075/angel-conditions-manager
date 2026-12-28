@@ -6,7 +6,7 @@ import { button as cardButton, askUndo, docSync, esc, isActiveGM, later, stillHe
 import { lowerCondition, restoreLowered } from "./sources.mjs";
 import { asRaw } from "./lowering.mjs";
 import { onSpellSave, spellSavesOn, otherSavesOn } from "./spellsaves.mjs";
-import { newSaveRuleFor } from "./spellsavelogic.mjs";
+import { askedFor, newSaveRuleFor } from "./spellsavelogic.mjs";
 import { afflictOn, afflictFromSave, handleStageSave, handleExposeSave, afflictedBy, afflictionOf } from "./afflict.mjs";
 import { takeRiderSave } from "./riders.mjs";
 import {
@@ -708,10 +708,27 @@ export async function onToolbeltSaves(message) {
   }
 }
 
+/** 0.14.11: a skill check a spell's text takes in place of its save ("a Reflex save or an Acrobatics check against your spell DC": Grease)
+    does what that save would. */
+async function onCheckInstead(message) {
+  const ctx = message?.flags?.pf2e?.context,
+    dc = Number(ctx?.dc?.value);
+  if (ctx?.type !== "skill-check" || !(dc > 0) || !spellSavesOn() || !message.actor) return;
+  if (!message.author?.isGM && !message.actor.testUserPermission?.(message.author, "OWNER")) return;
+  const origin = message.flags.pf2e.origin?.uuid ?? null,
+    spell = origin ? (message.item?.type === "spell" ? message.item : await fromUuid(origin).catch(() => null)) : null;
+  if (spell?.type !== "spell") return;
+  const skill = String(ctx.statistic ?? (ctx.domains ?? []).find(d => String(spell.system?.description?.value).includes(`@Check[${d}|`)) ?? ""),
+    asked = askedFor(spell.system?.description?.value, skill, ctx.options);
+  if (!asked?.html) return;
+  const save = { dc, stat: skill, degree: degreeOf(ctx.outcome), origin, card: message.id, key: message.id, reroll: !!ctx.isReroll };
+  await onSpellSave(message.token ?? message.actor, save, message, "save").catch(e => console.error(`${ID} | check for a save`, e));
+}
+
 /** A PF2e save card (active GM): this module's own Retch or new save changes the condition; any other save with a source is kept. */
 export async function onSaveCard(message) {
   const facts = saveFacts(message?.flags?.pf2e?.context);
-  if (!facts) return;
+  if (!facts) return onCheckInstead(message);
   /* code review CMS-3 (0.13.4): only a save rolled by a GM or by an owner of the creature that saved (a card's speaker is only data) */
   if (!message.author?.isGM && !message.actor?.testUserPermission?.(message.author, "OWNER")) return;
   if (facts.afflict) return afflictOn() ? handleStageSave(message, facts) : null; /* 0.6.0: an affliction's stage save */
@@ -734,7 +751,8 @@ export function dcHooks() {
   Hooks.on("createChatMessage", message => {
     if (!isActiveGM() || !(on() || afflictOn() || spellSavesOn() || otherSavesOn()) || message.flags?.[ID]?.dcCard || message.flags?.[ID]?.afflictCard || message.flags?.[ID]?.riderCard)
       return;
-    if (message.flags?.pf2e?.context?.type === "saving-throw" || saveFacts(message.flags?.pf2e?.context)?.reduce)
+    const context = message.flags?.pf2e?.context;
+    if (context?.type === "saving-throw" || saveFacts(context)?.reduce || (context?.type === "skill-check" && (context.options ?? []).some(o => /^inflicts:/.test(o))))
       later(() => onSaveCard(message)); /* 0.14.1: the module's own Escape roll is a skill check */
   });
   Hooks.on("updateChatMessage", (message, change) => {

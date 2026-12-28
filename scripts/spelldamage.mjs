@@ -25,6 +25,7 @@ import {
   shotsOf,
   powerSave,
   lingeringOnly,
+  AFTER_HEALING,
 } from "./spelldamagelogic.mjs";
 import { otherSave } from "./spellsavelogic.mjs";
 import { effectImmunity } from "./immunitylogic.mjs";
@@ -37,10 +38,6 @@ const WINDOW = 3 * 60 * 1000; /* with no cast card found: the cards of a cast ar
 const LONG = 30 * 60 * 1000; /* review 4: a cast, its saves and its damage belong together this long at most (a slow table) */
 const LASTS = 12 * 60 * 60 * 1000; /* 0.14.11: a spell that lasts (sustained, or with a duration) rolls its damage again rounds later: a
    minute in a fight can be an hour at the table, so its cast card is looked for through the whole session */
-/** Powers whose text ends their healing for whoever has their effect ("does not receive any healing from additional castings of the
-    spell while the bonus persists"): the effect's compendium id. */
-const HEAL_BAR = { "garden-of-healing": "Compendium.pf2e.spell-effects.Item.JhxAUu3JEyERedMd" };
-
 export const spellDamageOn = () => {
   try {
     return !!game.settings.get(ID, "spellDamage");
@@ -547,7 +544,7 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
       await write(t.id, { ...base, state: "none", why: `immune to ${immune.replace(/-/g, " ")}, no effect` });
       continue;
     }
-    const barred = HEAL_BAR[spell.slug ?? spell.system?.slug];
+    const barred = AFTER_HEALING[spell.slug ?? spell.system?.slug];
     if (barred && nature === "heal" && (actor.itemTypes?.effect ?? []).some(e => (e._stats?.compendiumSource ?? e.flags?.core?.sourceId) === barred)) {
       await write(t.id, { ...base, state: "none", why: "healed by an earlier casting less than 10 minutes ago, no healing" });
       continue;
