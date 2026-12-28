@@ -139,10 +139,12 @@ export async function onSpellSave(saver, save, message, slot) {
   if (!handed && !rider && ownedElsewhere(message)) return null;
   const asked = rider ? askOf(message) : null /* a hit's, or 0.14.8: an aura's or a death power's ask (aurasaves.mjs) */,
     ofHit = rider && (!asked || !!asked.hit); /* its ask card deleted meanwhile: taken as a hit's, so a failure is still said */
-  const own = localized(spell.description ?? spell.system?.description?.value),
+  /* 0.14.11: a spell attack's result (attackriders.mjs) comes with its own words, already the degree's */
+  const attack = save.attack ?? null;
+  const own = attack ? attack.html : localized(spell.description ?? spell.system?.description?.value),
     whole = asked?.aura ? auraText(own).html : own,
     main = isSpell ? spell.system?.defense?.save?.statistic : null,
-    set = resultsFor(save.stat, whole, main);
+    set = attack ? null : resultsFor(save.stat, whole, main);
   if (set?.none) return null; /* 0.14.4: the results are its other save's */
   if (set?.html)
     slot = `${slot}-${save.stat}`; /* two saves of one text on one cast card (Incarnate Wild Rose): each keeps its own rows and Undo */
@@ -161,7 +163,7 @@ export async function onSpellSave(saver, save, message, slot) {
   /* 0.14.4: a second save of another kind in the same text (Phantasmal Killer's Fortitude save) isn't answered with the first one's
      results: its own line for the GM, beside the first save's rows, which stay */
   const has = [0, 1, 2, 3].some(d => texts[d] != null); /* a text with no results has none to be wrong about (a kobold's breath) */
-  const other = !has || set?.html ? null : set?.two ? set : otherSave(save.stat, html, main);
+  const other = attack || !has || set?.html ? null : set?.two ? set : otherSave(save.stat, html, main);
   if (other) {
     const at = `${slot}-${save.stat}`,
       was = message.flags?.[ID]?.spellSaves?.[at];
@@ -195,7 +197,13 @@ export async function onSpellSave(saver, save, message, slot) {
   let r = results[save.degree];
   /* a basic save by the row, else by the item itself: its damage is never this reader's, only what a failed one adds (0.14.7) */
   const basic = save.basic ?? isBasic(spell, html, save.stat);
-  let extra = basic ? extraPlan(html, save.degree) : null;
+  let extra = attack
+    ? attack.persist || attack.left
+      ? { html: attack.persist?.html ?? [], gm: !!attack.persist?.gm, left: attack.left }
+      : null
+    : basic
+      ? extraPlan(html, save.degree)
+      : null;
   const hidden =
     !!token?.hidden ||
     nameHidden(token) ||
@@ -218,6 +226,11 @@ export async function onSpellSave(saver, save, message, slot) {
       rows.push(...fx.rows.filter(x => x.state !== "already")); /* an effect already on needs no line */
       granted = fx.granted;
       effected = fx.rows.some(x => x.state === "effect" || x.state === "already");
+      /* 0.14.11: what a spell attack's effect brings itself (Warshard Shot's persistent damage, a penalty) isn't said or put on again */
+      if (attack && extra && effected) {
+        extra = granted.has("persistent-damage") || !extra.html.length ? null : { ...extra, left: "" };
+        if (attack.escape) rows.push({ state: "rest", name, text: `${attack.escape}${save.dc ? ` (DC ${save.dc})` : ""}`, hidden: true });
+      }
     } catch (e) {
       console.error(`${ID} | degree effect`, e);
       rows.push({ state: "gm", name, text: `its spell effect: an error, see the console`, hidden: true });
@@ -338,9 +351,9 @@ export async function onSpellSave(saver, save, message, slot) {
       /* review 9: basic from the row, else from the spell itself, so a basic save's damage is never rolled here as well as by the Runner */
       /* 0.13.8 (cm-16, Rhea: "Yes, every caster"): a player's or the GM's cast too, unless the spell has damage of its own on its card
          (that damage is the card's and Toolbelt's, so it is never rolled twice); only the degree text's damage is rolled here */
-      const ownDamage = !handed && hasOwnDamage(spell);
+      const ownDamage = !!attack || (!handed && hasOwnDamage(spell));
       /* 0.13.8 review 4: damage in the degree text on top of the card's own: said to the GM, not dropped without a word */
-      if (ownDamage && !basic && !traitImm && damagePlan(html, save.degree))
+      if (ownDamage && !attack && !basic && !traitImm && damagePlan(html, save.degree))
         rows.push({ state: "gm", name, text: `its damage in the text, besides the card's own: left to you (${text})`, hidden: true });
       if (!ownDamage && !basic && !traitImm) {
         try {
@@ -428,7 +441,7 @@ export async function onSpellSave(saver, save, message, slot) {
   if (beside) rows.push({ state: "gm", name, text: beside.trim(), hidden: true });
   /* 0.14.0 (C4): the immunity this save gives ("temporarily immune to this monster's Frightful Presence for 1 minute"), at any degree
      its text names, even when nothing else went on */
-  if (!still && tempImmunityOn()) {
+  if (!still && !attack && tempImmunityOn()) {
     try {
       const imm = immunityOf(spell, html, save.degree);
       const row = imm ? await putImmunity(actor, spell, imm, { name, hidden, card: message.id }) : null;
@@ -653,6 +666,7 @@ function alreadyHas(actor, al, spell) {
 
 /** Put one condition on: with a duration, the module's timed effect (Undo deletes it); without, the plain condition at that value. */
 async function putOn(actor, token, c, { caster, casterToken, spell, save, name, hidden }) {
+  if (save.attack) save = { ...save, stat: null }; /* 0.14.11: no save gave it, so none is remembered */
   /* 0.14.1: how it ends besides its time: an Escape (its DC: the one written, else the save's), a new save at the end of its turns (and
      its DC dropping after each), a walking value */
   const escape = c.escape ? { dc: c.escape.dc === "save" ? Number(save.dc) || null : Number(c.escape.dc) || null } : null;
@@ -839,6 +853,9 @@ async function degreeEffects(actor, token, spell, html, save, { caster, casterTo
     /* no degree in its name or paragraph: only an effect whose choice is the degree; one in a degree's paragraph may still ask it */
     if (!link.degrees && (pick === false || pick === null)) continue; /* not by degree (the prose says who gets it), or not this degree's */
     if (pick) selections = pick;
+    /* 0.14.11: a yes-or-no choice that only a critical hit asks (Stone Lance: is it on the ground?) is "no" on a plain hit */
+    const ask = (src.system?.rules ?? []).findIndex(r => r.key === "ChoiceSet" && Array.isArray(r.choices) && r.choices.map(c => c.value).sort().join() === "no,yes");
+    if (save.attack && save.degree === 2 && ask >= 0) selections = { [ask]: "no" };
     const cast = save.card ?? message?.id ?? null;
     const { out: res, took } = await drainCount(actor, () =>
       applyEffect(actor, link.uuid, {

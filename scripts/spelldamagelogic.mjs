@@ -75,6 +75,7 @@ export function meets(roll, target) {
       otherSave: the spell has a save that isn't basic (its damage by degree is the spell saves feature's or the GM's),
       attack: the spell is an attack, attackDegree: this target's attack result or null (no attack card found),
       rolledCrit: the damage was rolled as a critical, missDamage: its text still gives damage on this miss,
+      healingHarms: a healing roll that harms this one (Heal at an undead),
       done: what was already done for it on this card ("cm" by this module, "hand" by Toolbelt's own button) }
     Answers { state: "apply", multiplier, why } | { state: "wait", why } | { state: "none", why } | { state: "gm", why } | { state: "skip" }. */
 export function planTarget(f) {
@@ -97,6 +98,8 @@ export function planTarget(f) {
     if (!m) return { state: "none", why: `${word}, no damage` };
     return { state: "apply", multiplier: m, why: m === 2 ? `${word}, double damage` : m === 0.5 ? `${word}, half the critical roll` : word };
   }
+  /* 0.14.11: Heal's version "vs. Living" has no save, and an undead always gets one */
+  if (f.healingHarms) return { state: "gm", why: "harmed by this healing, but this version of the spell gives it no save: roll the version for its kind" };
   return { state: "apply", multiplier: 1, why: "full damage" };
 }
 
@@ -137,3 +140,41 @@ export function squareCentres(x, y, width, height, size) {
 export function casterCounts(shape) {
   return shape === "burst";
 }
+
+/** 0.14.11: does an emanation that heals reach its own creator? "Each creature" does; "each ally" or "each allied creature" doesn't
+    (nobody is their own ally), unless the text names the caster beside them. */
+export function healsItsCaster(html) {
+  const t = plainText(html);
+  return !/\ball(?:y|ies|ied)\b/i.test(t) || /\byou (?:and|or)\b|\b(?:and|or) you\b|\bincluding you(?:rself)?\b/i.test(t);
+}
+
+/** 0.14.11: how many damage rolls of one cast may strike the same creature: 1, or for a volley whose shots are aimed one by one ("You
+    choose the target for each shard individually") the most it can fire: one for each action, up to three, and one more for each when
+    heightened ("Heightened (+2) You fire one additional shard with each action you spend"). */
+export function shotsOf(html, rank = 1) {
+  const t = plainText(html);
+  if (!/\bchoose the target for each \w+ individually\b/i.test(t)) return 1;
+  const most = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 }[/\bmaximum of (\w+)\b/i.exec(t)?.[1]?.toLowerCase()] ?? 3;
+  const up = Number(/\bHeightened \(\+(\d+)\) You (?:fire|shoot) one additional \w+ with each action\b/i.exec(t)?.[1]) || 0;
+  return most * (1 + (up ? Math.max(0, Math.floor((rank - 1) / up)) : 0));
+}
+
+/** 0.14.11: the one basic save of a character's power (a kineticist's impulse, a breath weapon), read from its text: { statistic, basic:
+    true, against }. null when it has no basic save, more than one save, or more than one damage roll beside persistent damage alone: which
+    roll goes with which save is then the table's to say. */
+export function powerSave(html) {
+  const saves = [...String(html ?? "").matchAll(/@Check\[([^\]]*)\]/gi)]
+    .map(m => m[1].toLowerCase().split("|").map(x => x.trim()))
+    .filter(p => /^(?:type:)?(?:fortitude|reflex|will)$/.test(p[0]));
+  if (saves.length !== 1 || !saves[0].some(x => /^basic(?::true)?$/.test(x))) return null;
+  const rolls = [...String(html).matchAll(/@Damage\[((?:[^[\]]|\[[^\]]*\])*)\]/g)]
+    .map(m => m[1].split("|")[0])
+    .filter(f => !/healing/i.test(f) && [...f.matchAll(/\[([^\]]*)\]/g)].some(x => !/persistent|bleed/.test(x[1])));
+  if (rolls.length !== 1) return null;
+  return { statistic: saves[0][0].replace(/^type:/, ""), basic: true, against: saves[0].find(x => x.startsWith("against:"))?.slice(8) ?? null };
+}
+
+/** 0.14.11: is this roll only the persistent damage of a spell that deals more than that? instances: the roll's; own: the spell's damage
+    parts ({ category }). */
+export const lingeringOnly = (instances, own) =>
+  (instances ?? []).length > 0 && instances.every(i => i.persistent) && (own ?? []).some(p => p.category !== "persistent");

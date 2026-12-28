@@ -114,7 +114,7 @@ export async function askSave(target, item, { token = tokenOf(target), ask, word
   return card;
 }
 
-async function targetOf(message) {
+export async function targetOf(message) {
   const t = message.flags?.pf2e?.context?.target,
     tdoc = t?.token ? await fromUuid(t.token).catch(() => null) : null;
   return tdoc?.actor ?? (t?.actor ? await fromUuid(t.actor).catch(() => null) : null);

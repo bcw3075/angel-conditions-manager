@@ -40,6 +40,7 @@ import { maneuverKind } from "./maneuverlogic.mjs";
 import { maneuverHooks, maneuverCardKind, handleManeuver, renderManeuver, grip, turnEdge, holdersOf } from "./maneuvers.mjs";
 import { dcHooks, renderDcs, dcsOf, setDC, rollReduce, handleReduce, recordOf } from "./dcs.mjs";
 import { renderRider, strikeHit } from "./riders.mjs";
+import { attackRider } from "./attackriders.mjs";
 import { asksOpen, asksSettled, auraHooks, auraSavesOn, deathPowersOf, renderDeath, sweepOld } from "./aurasaves.mjs";
 import { renderSpellSaves, renderAreaSave, riderLeft, saveReads, saveSettled, tiedHooks } from "./spellsaves.mjs";
 import { spellDamageHooks, stampDamageTargets, renderSpellDamage, handleSpellDamage, spellDamageKind } from "./spelldamage.mjs";
@@ -462,6 +463,9 @@ Hooks.on("createChatMessage", message => {
       await handleManeuver(message, move, { at, blocked: message.flags?.[ID]?.flat?.blocked ?? f?.blocked ?? [] });
   });
 });
+Hooks.on("createChatMessage", message => {
+  if (isActiveGM()) queueMicrotask(() => attackRider(message)); /* 0.14.11: queued once every hook has queued its own (flat checks, Mirror Image) */
+});
 Hooks.on("createChatMessage", message => gainCard(message)); /* 0.14.4: after the job above is queued, so its flat checks are known */
 /* 0.14.4: a hit a flat check had lost, and the GM Voided that check: it hits after all, so what the "miss" did is put right */
 const isHit = message => {
@@ -480,6 +484,7 @@ Hooks.on("updateChatMessage", (message, changes) => {
     }
     mirrorCard(message); /* queued behind this */
     exposeTargets(message); /* after the image has had its say */
+    attackRider(message);
     gainCard(message);
   }, "a Voided flat check").catch(e => console.error(`${ID} | a Voided flat check`, e));
 });

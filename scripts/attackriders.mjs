@@ -1,0 +1,58 @@
+/* What a spell attack's hit gives beyond its damage (0.14.11): Ignition's persistent fire on a critical hit, Tangle Vine's immobilized, Ray of
+   Frost's slower Speeds, a dazzled or deafened in its text. Read by attacklogic.mjs, put on by the save reader (spellsaves.mjs), so it has
+   the same line, the same Undo and the same reroll. The spell's own damage is spelldamage.mjs's. On the active GM's page, in its queue. */
+import { ID } from "./effect.mjs";
+import { isActiveGM, later, lostToFlat, tokenOf } from "./shared.mjs";
+import { ownedElsewhere } from "./buffs.mjs";
+import { mirrorSettled } from "./mirror.mjs";
+import { targetOf } from "./riders.mjs";
+import { localized, onSpellSave, spellSavesOn } from "./spellsaves.mjs";
+import { effectLinks } from "./spellsavelogic.mjs";
+import { attackResult } from "./attacklogic.mjs";
+
+const DEGREE = { criticalFailure: 0, failure: 1, success: 2, criticalSuccess: 3 };
+
+/** A spell attack's own card, rolled by the party or by hand by the GM (the Runner's are the Runner's, cm-1). */
+export function attackRiderKind(message) {
+  const f = message?.flags?.pf2e;
+  return (
+    f?.context?.type === "spell-attack-roll" && f.origin?.type === "spell" && DEGREE[f.context.outcome] != null && spellSavesOn() && !ownedElsewhere(message)
+  );
+}
+
+/** One attack: what its degree gives goes on its target. A miss gives nothing, but after a hero point's reroll the first hit's comes off. */
+export async function onSpellAttack(message) {
+  if (!isActiveGM() || !attackRiderKind(message) || lostToFlat(message)) return null;
+  const ctx = message.flags.pf2e.context,
+    degree = DEGREE[ctx.outcome],
+    spell = message.item?.type === "spell" ? message.item : await fromUuid(message.flags.pf2e.origin.uuid).catch(() => null),
+    actor = await targetOf(message);
+  if (!spell || !actor || spell.system?.ritual || spell.system?.defense?.save) return null; /* one with a save as well: its results are the save's */
+  if ((await mirrorSettled(message, actor, { wait: 0 }).catch(() => null))?.why === "image") return null;
+  const html = localized(spell.description ?? spell.system?.description?.value),
+    result = attackResult(html, degree, { links: effectLinks(html), own: Object.values(spell.system?.damage ?? {}) });
+  if (!result && !ctx.isReroll) return null;
+  const token = (ctx.target?.token ? await fromUuid(ctx.target.token).catch(() => null) : null) ?? tokenOf(actor);
+  return onSpellSave(
+    token?.actor ? token : actor,
+    {
+      degree,
+      dc: Number(spell.spellcasting?.statistic?.dc?.value) || null,
+      stat: "attack",
+      origin: spell.uuid,
+      card: message.id,
+      key: `attack:${message.id}`,
+      reroll: !!ctx.isReroll,
+      value: message.rolls?.[0]?.total ?? null,
+      basic: false,
+      attack: result ?? { html: "", persist: null, left: "" },
+    },
+    message,
+    "attack"
+  );
+}
+
+/** Queue it: called once the card's flat checks and the target's Mirror Image are queued before it. */
+export const attackRider = message => {
+  if (attackRiderKind(message)) later(() => onSpellAttack(message), "a spell attack's rider").catch(e => console.error(`${ID} | spell attack`, e));
+};

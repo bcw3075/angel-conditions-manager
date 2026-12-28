@@ -95,3 +95,12 @@ export function covers(kept, src) {
 
 /** The effect's name: "Immune: Frightful Presence (Goblin Boss)", or with no creature named when players can't see its name. */
 export const immunityName = (source, by) => `Immune: ${source}${by ? ` (${by})` : ""}`;
+
+/** 0.14.11: the trait of a power that a creature is immune to as a whole, or null. immunities: its immunity types; damageTypes: PF2e's
+    kinds of damage. An immunity to a kind of damage (fire, void) stops that damage only, which PF2e counts itself; one to mental or poison
+    stops every effect with the trait, and "fear effects" the fear ones. */
+export function effectImmunity(immunities, traits, damageTypes = []) {
+  const imm = new Set(immunities ?? []),
+    kinds = new Set(damageTypes);
+  return (traits ?? []).find(t => imm.has(`${t}-effects`) || (imm.has(t) && (!kinds.has(t) || t === "mental" || t === "poison"))) ?? null;
+}

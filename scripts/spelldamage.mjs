@@ -13,8 +13,21 @@
 import { ID, nameHidden } from "./effect.mjs";
 import { askUndo, button, damageCardAfter, isActiveGM, later, undoFor, undoOnce, sameTroop, troopOf } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
-import { degreeOf, planTarget, missDamage, damageWords, meets, squareCentres, casterCounts } from "./spelldamagelogic.mjs";
+import {
+  degreeOf,
+  planTarget,
+  missDamage,
+  damageWords,
+  meets,
+  squareCentres,
+  casterCounts,
+  healsItsCaster,
+  shotsOf,
+  powerSave,
+  lingeringOnly,
+} from "./spelldamagelogic.mjs";
 import { otherSave } from "./spellsavelogic.mjs";
+import { effectImmunity } from "./immunitylogic.mjs";
 import { saveFacts, traitOptions } from "./dclogic.mjs";
 import { CARD_LINE } from "./ui.mjs";
 
@@ -22,6 +35,11 @@ const TB = "pf2e-toolbelt",
   EB = "lythara-encounter-builder";
 const WINDOW = 3 * 60 * 1000; /* with no cast card found: the cards of a cast are this close to its damage */
 const LONG = 30 * 60 * 1000; /* review 4: a cast, its saves and its damage belong together this long at most (a slow table) */
+const LASTS = 12 * 60 * 60 * 1000; /* 0.14.11: a spell that lasts (sustained, or with a duration) rolls its damage again rounds later: a
+   minute in a fight can be an hour at the table, so its cast card is looked for through the whole session */
+/** Powers whose text ends their healing for whoever has their effect ("does not receive any healing from additional castings of the
+    spell while the bonus persists"): the effect's compendium id. */
+const HEAL_BAR = { "garden-of-healing": "Compendium.pf2e.spell-effects.Item.JhxAUu3JEyERedMd" };
 
 export const spellDamageOn = () => {
   try {
@@ -53,11 +71,24 @@ const casterToken = message => {
 };
 const isDamageRoll = r => r?.constructor?.name === "DamageRoll";
 
-/** A spell's damage-roll card this feature answers: a real spell's damage or healing roll from the party or the GM. */
+const POWERS = new Set(["feat", "action"]);
+const textOf = item =>
+  String(item?.description ?? item?.system?.description?.value ?? "").replace(/@Localize\[([^\]]+)\]/g, (m, k) => game.i18n.localize(k));
+/** 0.14.11: a character's own power that works like a spell with a basic save (a kineticist's impulse, a breath weapon): its save, or
+    null when its text has none, more than one, or more than one damage roll. */
+const powerSaveOf = message =>
+  message?.actor?.type === "character" && POWERS.has(message.item?.type) ? powerSave(textOf(message.item)) : null;
+/** The save this card's damage waits for: { statistic, basic }, or null. */
+const itsSave = message => (message.item?.type === "spell" ? (message.item.system?.defense?.save ?? null) : powerSaveOf(message));
+const lastsLong = item => !!item?.system?.duration?.sustained || !!String(item?.system?.duration?.value ?? "").trim();
+
+/** A spell's damage-roll card this feature answers: a real spell's damage or healing roll from the party or the GM, or (0.14.11) that of
+    a character's power with one basic save. */
 export function spellDamageKind(message) {
   if (!spellDamageOn() || !message) return false;
   const pf2e = message.flags?.pf2e;
-  if (pf2e?.context?.type !== "damage-roll" || pf2e?.origin?.type !== "spell") return false;
+  if (pf2e?.context?.type !== "damage-roll") return false;
+  if (pf2e.origin?.type !== "spell" && !(POWERS.has(pf2e.origin?.type) && powerSaveOf(message))) return false;
   if (!isDamageRoll(message.rolls?.[0])) return false;
   if (message.flags?.[ID]?.degreeDamage) return false; /* the spell saves feature's own degree damage card, already applied */
   if (pf2e.context.isReroll) return false;
@@ -76,7 +107,7 @@ export function partyAsked(message) {
 export function stampDamageTargets(message, data, userId) {
   if (userId !== game.user.id) return;
   const pf2e = data?.flags?.pf2e;
-  if (pf2e?.context?.type !== "damage-roll" || pf2e?.origin?.type !== "spell") return;
+  if (pf2e?.context?.type !== "damage-roll" || !(pf2e.origin?.type === "spell" || POWERS.has(pf2e.origin?.type))) return;
   const targets = [...(game.user.targets ?? [])].map(t => t.document?.uuid).filter(Boolean);
   if (targets.length) message.updateSource({ [`flags.${ID}.targets`]: targets });
 }
@@ -90,12 +121,16 @@ function spanOf(message) {
   const origin = message.flags?.pf2e?.origin?.uuid;
   const all = game.messages.contents;
   const at = all.indexOf(message);
+  const lasts = lastsLong(message.item);
+  /* a power has no cast: its card is the one it was used from (no roll on it) */
+  const used = m =>
+    m.flags?.pf2e?.origin?.uuid === origin && (m.flags.pf2e.casting || (POWERS.has(m.flags.pf2e.origin.type) && !m.flags.pf2e.context));
   let cast = null,
     from = at;
-  for (let i = at - 1; i >= 0 && i > at - 400; i--) {
+  for (let i = at - 1; i >= 0 && i > at - (lasts ? 3000 : 400); i--) {
     const m = all[i];
-    if (message.timestamp - m.timestamp > LONG) break;
-    if (m.flags?.pf2e?.origin?.uuid === origin && m.flags?.pf2e?.casting) {
+    if (message.timestamp - m.timestamp > (lasts ? LASTS : LONG)) break;
+    if (used(m)) {
       cast = m;
       from = i;
       break;
@@ -104,7 +139,7 @@ function spanOf(message) {
   }
   let to = all.length;
   for (let i = at + 1; i < all.length; i++)
-    if (all[i].flags?.pf2e?.origin?.uuid === origin && all[i].flags?.pf2e?.casting) {
+    if (used(all[i])) {
       to = i;
       break;
     }
@@ -113,15 +148,37 @@ function spanOf(message) {
 
 /* ---------- where the targets come from ---------- */
 
-/** This cast's area: the PF2e effect-area region placed from its cast card (review 5: never another cast's). */
+const madeAt = r => r?._stats?.createdTime ?? 0;
+/** This cast's area: the PF2e effect-area region placed from its cast card (review 5: never another cast's). 0.14.11: the newest one,
+    since a sustained spell may be aimed anew each round (Earth's Bile); a card whose area was read keeps that one, while it is there. */
 function areaOf(message, span) {
   if (!span.cast) return null;
   const scene = game.scenes.get(message.speaker?.scene) ?? canvas?.scene;
-  return (scene?.regions ?? []).find(r => r.flags?.pf2e?.messageId === span.cast.id && r.flags?.pf2e?.origin?.uuid === span.origin) ?? null;
+  const its = [...(scene?.regions ?? [])].filter(
+    r => r.flags?.pf2e?.messageId === span.cast.id && r.flags?.pf2e?.origin?.uuid === span.origin
+  );
+  const kept = message.flags?.[ID]?.spellDamage?.area;
+  return its.find(r => r.id === kept) ?? its.reduce((a, r) => (!a || madeAt(r) >= madeAt(a) ? r : a), null);
 }
 
-/** The creatures inside an area: any square of the creature's space inside it, creatures only, the caster by the area's kind. */
-function tokensIn(region, message) {
+const middleOf = (t, size) => ({ x: t.x + ((t.width ?? 1) * size) / 2, y: t.y + ((t.height ?? 1) * size) / 2 });
+/** 0.14.11: how far an emanation's creator has moved since it was placed: PF2e's region stays where it was put, the emanation goes with
+    its creature. Read from where the caster stood at this cast's first damage (`at` in its record); null when it isn't about the caster. */
+function walked(message, span, caster, size) {
+  if (!caster) return null;
+  for (let i = span.from; i < span.at; i++) {
+    const rec = span.all[i]?.flags?.[ID]?.spellDamage;
+    if (!rec?.stood || rec.undone || span.all[i].flags?.pf2e?.origin?.uuid !== span.origin) continue;
+    if (rec.stood.token !== caster.id) return null;
+    const now = middleOf(caster, size);
+    return { x: now.x - rec.stood.x, y: now.y - rec.stood.y };
+  }
+  return null;
+}
+
+/** The creatures inside an area: any square of the creature's space inside it, creatures only, the caster by the area's kind (withCaster:
+    an emanation that heals its own creator counts them too). moved: how far the area went since it was placed. */
+function tokensIn(region, message, { withCaster = false, moved = null } = {}) {
   const scene = region.parent;
   const size = scene?.grid?.size ?? 100;
   const shape = region.flags?.pf2e?.areaShape ?? null;
@@ -130,24 +187,50 @@ function tokensIn(region, message) {
   for (const t of scene?.tokens ?? []) {
     const a = t.actor;
     if (!a || !a.isOfType?.("creature")) continue;
-    if (caster && t.id === caster.id && !casterCounts(shape)) continue;
+    if (caster && t.id === caster.id && !casterCounts(shape) && !(shape === "emanation" && withCaster)) continue;
     const pts = squareCentres(t.x, t.y, t.width, t.height, size);
-    if (pts.some(p => region.testPoint({ x: p.x, y: p.y, elevation: t.elevation ?? 0 }))) out.push(t);
+    if (pts.some(p => region.testPoint({ x: p.x - (moved?.x ?? 0), y: p.y - (moved?.y ?? 0), elevation: t.elevation ?? 0 }))) out.push(t);
   }
   return out;
 }
 
+const natureOf = actor => ({ undeadHealing: !!actor?.attributes?.hp?.negativeHealing, mode: actor?.modeOfBeing ?? null });
+/** Did an earlier damage card of this cast already read this area? */
+const earlierIn = (span, area) =>
+  span.all.slice(span.from, span.at).some(m => m.flags?.pf2e?.origin?.uuid === span.origin && m.flags?.[ID]?.spellDamage?.area === area);
+
 /** The damage card's targets, as token documents, and where they came from. An area spell whose area was placed takes the creatures in
     it (review 6: a target left over from an earlier turn is not the Fireball's), narrowed to the card's Toolbelt targets inside it when
     someone picked (Toolbelt's template helper). */
-function targetsOf(message, span, spell) {
+function targetsOf(message, span, spell, rollFacts) {
   const fromList = list => [...new Set(list)].map(docOf).filter(t => t?.actor);
   const tb = fromList(message.flags?.[TB]?.targetHelper?.targets ?? []);
-  const area = spell?.system?.area ? areaOf(message, span) : null;
+  const area = spell?.system?.area || POWERS.has(spell?.type) ? areaOf(message, span) : null;
   if (area) {
-    const inside = tokensIn(area, message);
+    const rec = message.flags?.[ID]?.spellDamage ?? {};
+    /* 0.14.11: who an area caught is settled once, whatever moved since */
+    if (rec.area && rec.from === "area") {
+      const kept = Object.keys(rec.rows ?? {}).map(id => area.parent?.tokens?.get?.(id)).filter(t => t?.actor);
+      if (kept.length) return { tokens: kept, from: "area", area };
+    }
+    const caster = casterToken(message),
+      shape = area.flags?.pf2e?.areaShape ?? null,
+      lasts = lastsLong(spell);
+    const moved = lasts && shape === "emanation" ? walked(message, span, caster, area.parent?.grid?.size ?? 100) : null;
+    /* 0.14.11: an emanation that heals each creature heals its creator too (Heal, Garden of Healing) */
+    const withCaster =
+      !!caster?.actor && healsItsCaster(textOf(spell)) && meets(rollFacts, natureOf(caster.actor)) === "heal";
+    const inside = tokensIn(area, message, { withCaster, moved });
     const ids = new Set(inside.map(t => t.id));
+    /* a caster picked by name in their own emanation chose to be in it */
+    const own = shape === "emanation" && caster ? tb.find(t => t.id === caster.id) : null;
+    if (own && !ids.has(own.id)) {
+      inside.push(own);
+      ids.add(own.id);
+    }
     const picked = tb.filter(t => ids.has(t.id));
+    /* a later round of a spell aimed anew, with creatures picked and no new area placed: the picks are the aim, not the old area */
+    if (lasts && tb.length && !picked.length && !rec.area && earlierIn(span, area.id)) return { tokens: tb, from: "toolbelt" };
     if (!picked.length) return { tokens: inside, from: "area", area };
     /* found live (0.13.11): a creature hidden from the players is never one a player could pick, so it stays in the area's list;
        a GM's picks are the GM's (second review), except a hidden creature already answered on this card */
@@ -174,13 +257,7 @@ function targetsOf(message, span, spell) {
 /** 0.14.4: is a save of this kind another one in the spell's text (Phantasmal Calamity's Reflex save after its Will save)? Then it says
     nothing about the spell's damage. */
 const notItsSave = (stat, spell) =>
-  !!otherSave(
-    stat,
-    String(spell?.description ?? spell?.system?.description?.value ?? "").replace(/@Localize\[([^\]]+)\]/g, (m, k) =>
-      game.i18n.localize(k)
-    ),
-    spell?.system?.defense?.save?.statistic ?? null
-  );
+  spell?.type === "spell" && !!otherSave(stat, textOf(spell), spell.system?.defense?.save?.statistic ?? null);
 
 const rowOn = (m, token, spell) => {
   for (const v of Object.values(m?.flags?.[TB]?.targetHelper?.saveVariants ?? {})) {
@@ -192,13 +269,15 @@ const rowOn = (m, token, spell) => {
 };
 
 /** What this cast's other damage cards already did to this creature (0.14.3: a sustained spell rolls its damage again each round):
-    { last: the index of the newest one before this card, or -1, world: its world time, used: the save cards they answered, orphan: a later one's save card is gone (its reroll took its place) }. */
+    { last: the index of the newest one before this card, or -1, count: how many damage cards of the cast before this one did something to
+    anyone (0.14.11: a volley's shots), world: its world time, used: the save cards they answered, orphan: a later one's save card is gone (its reroll took its place) }. */
 function othersOf(token, span) {
-  const out = { last: -1, orphan: false, world: null, used: new Set() };
+  const out = { last: -1, count: 0, orphan: false, world: null, used: new Set() };
   for (let i = span.from; i < span.to; i++) {
     const m = span.all[i],
       rec = m.flags?.[ID]?.spellDamage;
     if (i === span.at || !rec || rec.undone || m.flags?.pf2e?.origin?.uuid !== span.origin) continue;
+    if (i < span.at && Object.values(rec.rows ?? {}).some(r => r.state === "applied" || r.state === "hand")) out.count++;
     const row = rec.rows?.[token.id];
     if (row?.state !== "applied" && row?.state !== "skip" && !(row?.state === "none" && row.degree != null)) continue;
     if (row.saveCard) out.used.add(row.saveCard);
@@ -255,11 +334,12 @@ function attackOf(message, token, span, others) {
 /** A hidden creature caught by an area gets no Toolbelt row (review 7: the row would show it to the players), so its basic save is
     rolled here, for the GMs only, as PF2e's own save card (which the spell saves feature reads as well). */
 async function rollHiddenSave(token, spell, message) {
-  const save = spell.system?.defense?.save;
+  const save = itsSave(message);
   const stat = token.actor?.saves?.[save?.statistic];
   const dc =
     Number(Object.values(message.flags?.[TB]?.targetHelper?.saveVariants ?? {})[0]?.dc) ||
     Number(spell.spellcasting?.statistic?.dc?.value) ||
+    Number((save?.against ? message.actor?.getStatistic?.(save.against) : null)?.dc?.value ?? message.actor?.classDC?.dc?.value) ||
     null;
   if (!stat || !dc) return false;
   await stat.roll({
@@ -307,17 +387,35 @@ async function applyTo(message, token, multiplier, outcome = null) {
 
 const OUTCOME = ["criticalFailure", "failure", "success", "criticalSuccess"];
 
+/** A card that only knows which area it is for: this moment's, with everyone in it still waiting. */
+const onlyAimed = m => {
+  const rec = m.flags?.[ID]?.spellDamage;
+  return (
+    !!rec?.area && rec.from === "area" && !rec.undone && rec.world === game.time.worldTime && Object.values(rec.rows ?? {}).every(r => r.state === "wait" && !r.rolled)
+  );
+};
+
 /** One damage card: apply to every target whose result is known, wait for the rest. Run in the queue, on the active GM's page. */
-export async function handleSpellDamage(message) {
+export async function handleSpellDamage(message, { aimed = false } = {}) {
   if (!isActiveGM() || !spellDamageKind(message)) return null;
   message = game.messages.get(message.id) ?? message;
+  /* 0.14.11: a lasting spell's damage rolled before its new area was placed read the last round's: with nobody's result in, it is read anew */
+  if (aimed && onlyAimed(message))
+    await message.update({
+      [`flags.${ID}.spellDamage`]: new foundry.data.operators.ForcedDeletion(),
+      ...(message.flags?.[TB]?.targetHelper?.targets ? { [`flags.${TB}.targetHelper.targets`]: [] } : {}),
+    });
   const rec = message.flags?.[ID]?.spellDamage ?? {};
   if (rec.undone || rec.undoing) return rec;
   const spell = message.item;
-  if (spell?.type !== "spell") return null;
+  if (spell?.type !== "spell" && !POWERS.has(spell?.type)) return null;
   const roll = message.rolls[0];
+  const rollFacts = {
+    healing: !!roll.kinds?.has?.("healing"),
+    types: [...new Set((roll.instances ?? []).map(i => i.type).filter(Boolean))],
+  };
   const span = spanOf(message);
-  const { tokens: found, from, area } = targetsOf(message, span, spell);
+  const { tokens: found, from, area } = targetsOf(message, span, spell, rollFacts);
   /* 0.14.3: who an area caught is settled once: a creature that walks in later isn't hit by an old roll read again */
   const asked = partyAsked(message);
   const tokens = from === "area" && rec.area ? found.filter(t => rec.rows[t.id]) : found;
@@ -344,15 +442,16 @@ export async function handleSpellDamage(message) {
     }
     return null;
   }
-  const save = spell.system?.defense?.save ?? null;
+  const save = itsSave(message);
+  /* 0.14.11: only the lasting part of a spell that has more damage than that, rolled from its text (Earth's Bile's persistent fire): it goes
+     on with the save's or the attack's result, never by this roll, which leaves the save to the spell's own damage */
+  const lingering = lingeringOnly(roll.instances, Object.values(spell.system?.damage ?? {}));
   const attack = (spell.system?.traits?.value ?? []).includes("attack") || spell.system?.defense?.passive?.statistic === "ac";
-  const lasting = !!spell.system?.duration?.sustained || !!String(spell.system?.duration?.value ?? "").trim();
+  const lasting = lastsLong(spell);
+  /* 0.14.11: several shots of one cast may strike the same creature, each with its own roll (Force Barrage) */
+  const shots = !save && !attack ? shotsOf(textOf(spell), Number(message.flags?.pf2e?.origin?.castRank ?? spell.rank) || 1) : 1;
   const ctx = message.flags?.pf2e?.context ?? {};
   const rolledCrit = ctx.outcome === "criticalSuccess" || roll.options?.degreeOfSuccess === 3;
-  const rollFacts = {
-    healing: !!roll.kinds?.has?.("healing"),
-    types: [...new Set((roll.instances ?? []).map(i => i.type).filter(Boolean))],
-  };
   /* the flat checks (flat.mjs): a spell lost to its caster's flat check does nothing; a target its targeting check failed against is
      untouched by it */
   const castFlat = span.cast?.flags?.[ID]?.flat ?? null;
@@ -395,7 +494,7 @@ export async function handleSpellDamage(message) {
     const old = rows[t.id];
     const hidden = !!t.hidden || nameHidden(t);
     const base = { name: t.name, token: t.id, actor: actor.uuid, hidden };
-    const nature = meets(rollFacts, { undeadHealing: !!actor.attributes?.hp?.negativeHealing, mode: actor.modeOfBeing ?? null });
+    const nature = meets(rollFacts, natureOf(actor));
     const needsSave = nature === "harm" && !!save?.basic;
     const others = othersOf(t, span);
     let saveRes = needsSave ? saveOf(message, t, span, others, old) : null;
@@ -426,11 +525,31 @@ export async function handleSpellDamage(message) {
     if (old && !redo && saveRes?.reroll && saveRes.degree === old.degree && saveRes.card !== old.saveCard)
       await write(t.id, { ...old, saveCard: saveRes.card });
     const now = rows[t.id];
+    if (lingering) {
+      if (!now) await write(t.id, { ...base, state: "gm", why: "only its persistent damage was rolled: left to you" });
+      continue;
+    }
     /* a second roll by mistake stays the GM's once its round is over: the next round's save belongs to the next round's damage (0.14.3) */
     if (now?.again && rec.world != null && rec.world !== game.time.worldTime) continue;
     if (now && (now.state === "applied" || now.state === "none" || now.state === "hand")) continue;
     if (blocked.has(t.uuid)) {
       await write(t.id, { ...base, state: "none", why: "its flat check failed, no effect" });
+      continue;
+    }
+    /* 0.14.11: a creature immune to one of the spell's traits is untouched by it, healing too (a mindless undead and Garden of Healing); an
+       immunity to a kind of damage is PF2e's own to count */
+    const immune = effectImmunity(
+      (actor.attributes?.immunities ?? []).map(x => x.type),
+      spell.system?.traits?.value,
+      Object.keys(CONFIG.PF2E?.damageTypes ?? {})
+    );
+    if (immune) {
+      await write(t.id, { ...base, state: "none", why: `immune to ${immune.replace(/-/g, " ")}, no effect` });
+      continue;
+    }
+    const barred = HEAL_BAR[spell.slug ?? spell.system?.slug];
+    if (barred && nature === "heal" && (actor.itemTypes?.effect ?? []).some(e => (e._stats?.compendiumSource ?? e.flags?.core?.sourceId) === barred)) {
+      await write(t.id, { ...base, state: "none", why: "healed by an earlier casting less than 10 minutes ago, no healing" });
       continue;
     }
     const attackDegree = attack && nature === "harm" ? attackOf(message, t, span, others) : null;
@@ -445,7 +564,7 @@ export async function handleSpellDamage(message) {
     }
     /* review 8: a second roll by mistake; 0.14.3: or the next round of a spell that lasts, or its next attack. It counts with a save or an
        attack made since the last one; with neither, a spell that lasts counts again once time has passed */
-    if (others.last >= 0 && !(needsSave ? saveRes : attack && nature === "harm" ? attackDegree != null : false)) {
+    if (others.last >= 0 && others.count >= shots && !(needsSave ? saveRes : attack && nature === "harm" ? attackDegree != null : false)) {
       const later = lasting && (others.world !== game.time.worldTime || !game.combats?.some?.(c => c.started));
       if (!later || (attack && nature === "harm") || (!needsSave && others.world === game.time.worldTime)) {
         if (now?.state !== "gm")
@@ -471,6 +590,7 @@ export async function handleSpellDamage(message) {
       otherSave: !!save && !save.basic,
       attack,
       attackDegree,
+      healingHarms: rollFacts.healing && nature === "harm",
       rolledCrit,
       missDamage: attack && missDamage(spell.description ?? spell.system?.description?.value, attackDegree),
     });
@@ -509,12 +629,24 @@ export async function handleSpellDamage(message) {
     rows,
     from,
     area: area?.id ?? rec.area ?? null,
+    ...stoodAt(message, area, rec),
     at: rec.at ?? Date.now(),
     world: rec.world ?? game.time.worldTime,
   };
   if (JSON.stringify(next) === JSON.stringify(rec) && !Object.keys(tail).length) return rec;
   await message.update({ ...tail, [`flags.${ID}.spellDamage`]: new foundry.data.operators.ForcedReplacement(next) });
   return next;
+}
+
+/** 0.14.11: where the caster stood when a lasting emanation was first read, so a later round finds it around them again. Only when it was
+    placed about the caster: the area's middle in their space. */
+function stoodAt(message, area, rec) {
+  if (rec.stood) return { stood: rec.stood };
+  const caster = casterToken(message);
+  if (!area || !caster || area.flags?.pf2e?.areaShape !== "emanation" || !lastsLong(message.item)) return {};
+  const size = area.parent?.grid?.size ?? 100;
+  if (!area.testPoint({ ...middleOf(caster, size), elevation: caster.elevation ?? 0 })) return {};
+  return { stood: { token: caster.id, ...middleOf(caster, size) } };
 }
 
 /** Take back one applied row (PF2e's own revert of its damage-taken card, once). */
@@ -557,7 +689,7 @@ function waitingFor(origin, { area = false } = {}) {
     .filter(m => {
       const rec = m.flags?.[ID]?.spellDamage;
       if (rec?.undone) return false;
-      if (area) return !rec || !rec.area;
+      if (area) return !rec || !rec.area || (lastsLong(m.item) && onlyAimed(m));
       return Object.values(rec?.rows ?? {}).some(r => r.state === "wait" || r.again || r.degree != null);
     });
 }
@@ -590,9 +722,9 @@ export function spellDamageHooks() {
   Hooks.on("createRegion", region => {
     if (!isActiveGM() || !spellDamageOn()) return;
     const o = region.flags?.pf2e?.origin;
-    if (o?.type !== "spell" || !o.uuid) return;
+    if (!(o?.type === "spell" || POWERS.has(o?.type)) || !o.uuid) return;
     /* the damage was rolled before the area was placed */
-    for (const m of waitingFor(o.uuid, { area: true })) later(() => handleSpellDamage(m), "spell damage (its area)");
+    for (const m of waitingFor(o.uuid, { area: true })) later(() => handleSpellDamage(m, { aimed: true }), "spell damage (its area)");
   });
 }
 
