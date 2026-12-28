@@ -17,6 +17,7 @@ Conditions that add up and fade by themselves: a creature's ability with no save
 - **The Encounter Runner** (cm-1): its cards stay its own unless it hands this job over (`handOver: "abilityConditions"`, listed by `handOvers()` while the setting is on). The Runner asking for it is an Encounter Builder change (its handoff).
 - **Setting** "Conditions that add up and fade" (`abilityConditions`, on by default): off, no ability card is read and nothing fades (fade records stay on the conditions and run when it is on again).
 - **An Undo that finds the condition changed** (0.14.4), a use's or a fade's, leaves it and tells the GM to set it by hand.
+- **The Strike before it is read with its Mirror Image** (0.14.14): an image that took the hit makes it a miss, one that took a critical makes it a hit, so the critical hit value isn't given.
 
 ## How it works
 `abilitycondlogic.mjs` is pure: `readAbilityCond(html)` (the condition sentence, its "(X N on a critical hit)", the add-up and fade sentences through `cumulativeOf` and `fadeOf` from `spellsavelogic.mjs`, the requirement's need for a hit, the rest for the GM), `cumulate` (S, O and the value shown), `fadeRecord`, `fadeStep` (periods passed, the new S, done), `abilityWords`, `fadeWords`, `everyWords`, `spanWords`.

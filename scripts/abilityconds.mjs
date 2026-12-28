@@ -44,7 +44,10 @@ function lastStrike(message) {
     if (ctx?.type !== "attack-roll") continue;
     if (tok ? m.speaker?.token !== tok : m.speaker?.actor !== act) continue;
     const t = ctx.target?.token ?? null;
-    return { target: t, outcome: ctx.outcome ?? null };
+    /* 0.14.14: an image took the hit, or made a hit of a critical */
+    const image = m.flags?.[ID]?.mirror,
+      why = image && !image.undone ? image.why : null;
+    return { target: t, outcome: why === "image" ? "failure" : why === "crit" ? "success" : (ctx.outcome ?? null) };
   }
   return null;
 }

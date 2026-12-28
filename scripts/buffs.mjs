@@ -1,7 +1,7 @@
 /* Buffs from the party's and the GM's own casts (0.1.0): a spell with no damage, save or attack whose text links one spell effect
    goes on by itself, on the active GM's page, and the cast card says who got it. */
-import { ID, applyEffect, spreadsItself, restoreCopies, nameHidden } from "./effect.mjs";
-import { askUndo, button, undoFor, undoOnce, tellAsker, oncePerTroop, sameTroop } from "./shared.mjs";
+import { ID, applyEffect, spreadsItself, restoreCopies, nameHidden, expired } from "./effect.mjs";
+import { askActiveGM, askUndo, button, onAsk, undoFor, undoOnce, tellAsker, oncePerTroop, sameTroop } from "./shared.mjs";
 import { SPELL_COOLDOWN } from "./afterlogic.mjs";
 export { isCastCard };
 import {
@@ -23,6 +23,8 @@ import {
   harmingParts,
   asksSave,
   carriedAbout,
+  targetLimit,
+  pickedCount,
 } from "./logic.mjs";
 import { CARD_LINE } from "./ui.mjs";
 
@@ -84,9 +86,9 @@ export function lineOfEffect(scene, a, b) {
 const isDead = actor => !!actor?.isDead || (actor?.hitPoints?.value === 0 && actor?.hasCondition?.("dead"));
 
 /** Act on a cast card: work out who gets the effect, put it on, write the result on the card. Runs on the active GM's page. */
-export async function handleCast(message, { blocked = [], secret = [], lost = false, only = null } = {}) {
+export async function handleCast(message, { blocked = [], secret = [], lost = false, only = null, picked = false } = {}) {
   /* flat checks (0.2.0): a lost spell puts nothing on; a target whose check failed gets nothing; `only` (after the GM voids a check)
-     puts it on those targets and adds them to the card's rows */
+     puts it on those targets and adds them to the card's rows; picked (0.14.14): the GM chose them among more than the spell takes */
   if (!isCastCard(message) || ownedElsewhere(message) || (!only && message.flags?.[ID]?.buff)) return null;
   const flat = message.flags?.[ID]?.flat; /* review 1: what the card says now wins over what the caller was told */
   if (flat) {
@@ -108,18 +110,18 @@ export async function handleCast(message, { blocked = [], secret = [], lost = fa
     done = new Set(),
     hiddenFromPlayers = tok => !!tok?.hidden || nameHidden(tok) /* 0.14.11 */,
     cooldown = SPELL_COOLDOWN[spell.slug] ?? null;
+  const cooling = actor =>
+    !!cooldown &&
+    (actor.itemTypes?.effect ?? []).some(
+      e => (e._stats?.compendiumSource ?? e.flags?.core?.sourceId) === cooldown.uuid && e.flags?.[ID]?.cast !== cast && !expired(e)
+    );
   const put = async (tok, actor, self) => {
     if (done.has(actor.uuid)) return;
     done.add(actor.uuid); /* review 13: one row per creature */
     const name = tok?.name ?? actor.name;
     /* 0.3.0: a spell's own immunity (Shield after a Shield Block, Guidance for an hour) stops it going on again for now */
     /* review 1: this cast's own immunity (a re-run of the card) is not "an earlier one" */
-    if (
-      cooldown &&
-      (actor.itemTypes?.effect ?? []).some(
-        e => (e._stats?.compendiumSource ?? e.flags?.core?.sourceId) === cooldown.uuid && e.flags?.[ID]?.cast !== cast
-      )
-    ) {
+    if (cooling(actor)) {
       rows.push({ name, state: "cooldown", hidden: hiddenFromPlayers(tok), token: tok?.uuid ?? null, actor: actor.uuid });
       return;
     }
@@ -188,12 +190,24 @@ export async function handleCast(message, { blocked = [], secret = [], lost = fa
       const notSelf = onlyForOthers(spell.system?.description?.value),
         line = spell.system?.target?.value,
         odd = actor => wrongKind(line, !!actor.traits?.has?.("undead"));
-      if (!toks.length) {
+      if (!toks.length && only) {
+        /* 0.14.14: whoever was meant is gone: never the caster instead */
+      } else if (!toks.length) {
         if (shape.loose || (!notSelf && noTargetFallback(line, spell.system?.area) === "caster" && !odd(caster))) await put(token, caster, true);
         else rows.push({ name: caster.name, state: "gm" });
       } else if (!only && casterToo(line)) await put(token, caster, true); /* 0.14.4: "you and up to 5 willing creatures" */
       const skip = new Set(blocked ?? []),
         keep = only ? new Set(only) : null;
+      /* 0.14.14: more creatures targeted than the spell takes (one left over from the last action): nobody can tell which was meant, so none
+         gets it by itself and the GM picks. Who can't have it anyway isn't counted; an area takes whoever is in it. */
+      const able = t =>
+        !(t.actor !== caster && t.id !== token?.id && !t.actor.isAllyOf?.(caster)) &&
+        !((t.actor === caster || t.id === token?.id) && (notSelf || casterToo(line))) &&
+        !odd(t.actor) &&
+        !isDead(t.actor) &&
+        !cooling(t.actor);
+      const limit = shape.loose ? 1 : spell.system?.area ? null : targetLimit(line, spell.system?.description?.value, rank);
+      const many = !picked && limit != null && new Set(toks.filter(able).map(t => t.actor.uuid)).size > limit;
       for (const t of toks) {
         if (keep && !keep.has(t.uuid)) continue;
         if (skip.has(t.uuid)) {
@@ -218,6 +232,10 @@ export async function handleCast(message, { blocked = [], secret = [], lost = fa
           rows.push({ name: t.name, state: "dead", hidden: true, token: t.uuid });
           continue;
         } /* 0.6.1: a dead ally is no creature to buff, as in an area */
+        if (many && !(self && casterToo(line))) {
+          rows.push({ name: t.name, state: "pick", hidden: true, token: t.uuid, actor: t.actor.uuid, limit });
+          continue;
+        }
         await put(t, t.actor, self);
       }
     }
@@ -225,7 +243,10 @@ export async function handleCast(message, { blocked = [], secret = [], lost = fa
     /* review 4: whatever went on is on the card, with its Undo */
     const was = message.flags?.[ID]?.buff;
     if (only && was) {
-      const merged = [...(was.rows ?? []).filter(r => !(r.state === "flat" && only.includes(r.token))), ...rows];
+      const asked = (was.rows ?? []).find(r => r.limit != null)?.limit ?? null;
+      let merged = [...(was.rows ?? []).filter(r => !(["flat", "pick"].includes(r.state) && only.includes(r.token))), ...rows.map(r => (picked ? { ...r, picked: true, limit: asked } : r))];
+      /* 0.14.14: as many picked as the spell takes: the others aren't asked about any more */
+      if (asked != null && pickedCount(merged) >= asked) merged = merged.map(r => (r.state === "pick" ? { ...r, state: "spare" } : r));
       await message.update({ [`flags.${ID}.buff.rows`]: merged });
     } else {
       const buff = { effect: shape.effect.name, uuid: shape.effect.uuid, mode: shape.mode, aura, rows, undone: false, at: Date.now() };
@@ -234,6 +255,20 @@ export async function handleCast(message, { blocked = [], secret = [], lost = fa
   }
   return message.flags?.[ID]?.buff ?? null;
 }
+
+/** 0.14.14: the GM picks who gets a spell that had more creatures targeted than it takes. */
+async function pickTarget(message, token) {
+  const buff = message?.flags?.[ID]?.buff,
+    row = (buff?.rows ?? []).find(r => r.state === "pick" && r.token === token);
+  if (!row || buff.undone) return false;
+  if (!(await fromUuid(token).catch(() => null))?.actor) {
+    tellAsker(`${row.name} is no longer on the scene, so nothing was put on.`);
+    return false;
+  }
+  await handleCast(message, { only: [token], picked: true });
+  return true;
+}
+onAsk("buffTarget", (card, d) => pickTarget(card, d.token));
 
 /** The GM's Undo: take off what this card put on, and put back an older copy a recast had replaced. */
 export async function undo(message) {
@@ -259,7 +294,16 @@ export async function undo(message) {
       tellAsker(`${effectWords(buff.effect)}: whoever has it can't be found, so nothing was undone.`);
       return false; /* 0.14.4: not "undone" when nothing was */
     }
-    return { [`flags.${ID}.buff.rows`]: (buff.rows ?? []).map(r => ({ ...r, old: null })) };
+    /* 0.14.14: all it took off were the GM's picks: they are asked again, so a wrong press is put right on the card */
+    const rows = buff.rows ?? [];
+    if (rows.some(r => r.picked) && rows.every(r => r.picked || !(r.effect || r.imm)))
+      return {
+        [`flags.${ID}.buff.rows`]: rows.map(r =>
+          r.picked || r.state === "spare" ? { name: r.name, state: "pick", hidden: true, token: r.token, actor: r.actor, limit: r.limit } : r
+        ),
+        [`flags.${ID}.buff.undone`]: false,
+      };
+    return { [`flags.${ID}.buff.rows`]: rows.map(r => ({ ...r, old: null })) };
   });
 }
 undoFor("buff", undo);
@@ -278,6 +322,9 @@ export function renderLine(message, html) {
   p.style.margin = "0";
   p.textContent = words.join(" ");
   box.append(p);
+  if (game.user.isGM && !buff.undone)
+    for (const r of (buff.rows ?? []).filter(r => r.state === "pick"))
+      box.append(button(r.name, () => askActiveGM(message, "buffTarget", { token: r.token }), { style: "margin-top:4px;", what: "pick", data: { acmBuffTarget: r.token } }));
   if (game.user.isGM && !buff.undone && (buff.rows ?? []).some(r => r.effect || r.old || r.imm)) {
     box.append(button("Undo", () => askUndo(message, "buff"), { style: "margin-top:4px;", what: "undo", data: { acmUndo: "1" } }));
   }

@@ -132,6 +132,30 @@ export async function sweepF(root = new URL("../../", import.meta.url).href) {
     assert.equal(m1.flags[ID].after.rows[0].state, "on");
     assert.deepEqual([m2.flags[ID].after.rows[0].state, pc.getCondition("frightened")?.value ?? 0], ["on", 1]);
   });
+  await check("sf-23 0.14.14: a deafened hero isn't frightened by a Demoralize, unless it is a glare", async () => {
+    for (const [glare, want] of [
+      [false, 0],
+      [true, 1],
+    ]) {
+      const pc = w.actor({ name: "Hero" }),
+        b = w.actor({ name: "Bandit" });
+      pc.attributes.immunities = pc.system.attributes.immunities = [{ type: "auditory" }];
+      if (glare) b.items.set("ig", { id: "ig", _id: "ig", type: "feat", slug: "intimidating-glare", name: "Intimidating Glare", system: { description: { value: "" } } });
+      const m = await demoralize(b, pc, "success");
+      await A.handleAfter(m, "demoralize");
+      assert.equal(pc.getCondition("frightened")?.value ?? 0, want, `glare ${glare}`);
+    }
+  });
+  await check("sf-24 0.14.14: a Demoralize immunity that has run out but stays on the sheet blocks nothing", async () => {
+    const pc = w.actor({ name: "Hero" }),
+      b = w.actor({ name: "Bandit" });
+    await A.handleAfter(await demoralize(b, pc, "failure"), "demoralize");
+    assert.equal((await demoralize(b, pc, "success").then(async m => (await A.handleAfter(m, "demoralize"), m))).flags[ID].after.rows[0].state, "before");
+    for (const e of pc.itemTypes.effect) Object.defineProperty(e, "isExpired", { value: true, configurable: true });
+    const m = await demoralize(b, pc, "success");
+    await A.handleAfter(m, "demoralize");
+    assert.deepEqual([m.flags[ID].after.rows[0].state, pc.getCondition("frightened")?.value ?? 0], ["on", 1]);
+  });
   await check("sf-1b control: two bandits with different names", async () => {
     const pc = w.actor({ name: "Hero" }),
       b1 = w.actor({ name: "Bandit A", type: "npc" }),

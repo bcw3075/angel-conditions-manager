@@ -35,6 +35,7 @@ Spell damage and healing for every caster: when a spell the party or the GM cast
 - **An aura spell has no area to place** (0.14.11, found live): PF2e gives Garden of Healing no "Place" button. "Each creature in the emanation" is then measured from where the caster stands when the healing is rolled; whoever is targeted narrows nothing. A dead creature no player owns isn't healed by an area.
 - **Its reach counts height, and an old card keeps its list** (0.14.11 review): a creature flying above the reach isn't healed; a card settled by an earlier release isn't measured anew.
 - **A small wall shields only who is wholly behind it** (0.14.12, seen in a test fight: a slab 5 feet wide kept Garden of Healing from everyone near): the line of effect of buffs.md; the creatures cut off are kept on the card's record (`walled`) and named to the GM.
+- **Healing for one creature with two targeted is the GM's** (0.14.14, the same slip as in buffs.md): `targetLimit` again; an enemy left targeted beside the ally isn't counted nor healed by itself, and neither are creatures it wouldn't heal or the caster of a "you and ..." spell. Damage isn't limited: its saves and attacks already say whom it was for.
 
 ## How it works
 `spellDamageHooks` (active GM): `createChatMessage` of a spell's damage-roll card (`spellDamageKind`) queues `handleSpellDamage`; a PF2e save card, a Toolbelt row written on a damage or cast card (`updateChatMessage`), or a spell's area placed (`createRegion`) wakes that spell's waiting damage cards. `handleSpellDamage` finds the targets (`targetsOf`: Toolbelt, the roller's, PF2e's, the area by `areaOf` and `tokensIn` with `squareCentres` and `region.testPoint`, the cast card's), works out each target's plan (`planTarget` from `meets`, `saveOf`, `attackOf`), applies (`applyTo`) and writes the rows under the card's `spellDamage` (with Toolbelt's `applied` marks and, for an area, Toolbelt's `targets`) in one update. `renderSpellDamage` draws the line and the GM's Undo (`undoSpellDamage` through `undoOnce`: PF2e's revert of each damage-taken card, Toolbelt's marks taken off). API (test): `handleSpellDamage(cardId)`, `undoSpellDamage(cardId)`.
@@ -61,6 +62,7 @@ Spell damage and healing for every caster: when a spell the party or the GM cast
 - (sd-19) {unit} 0.14.11: Garden of Healing with no area placed heals those in reach, leaves out those beyond it and the dead (he-34 in `tools/test/heroes.mjs`).
 - (sd-20) {unit} 0.14.12: that fight's own squares: three healed past the slab, two behind it not and named; a closed wall, also one through the healer's square, cuts off all (he-37 in `tools/test/heroes.mjs`).
 - (sd-21) {live} 0.14.12: Garden of Healing in those squares with a real wall: the same five answers, the GM's line there, not on the player's page.
+- (sd-22) {unit} 0.14.14: a one-target Heal with two allies targeted heals nobody and says so to the GM; with one it heals (`tools/test/heroes.mjs`).
 
 ## Traps
 - Toolbelt rolls a save from its row with no chat card: the row's `success` changes on the card (`updateChatMessage`).

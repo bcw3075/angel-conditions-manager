@@ -37,16 +37,16 @@ export function targetFlat(s = {}) {
   return found.reduce((best, f) => (f.dc > best.dc ? f : best));
 }
 
-/** The flat checks an action asks of its own doer before it takes effect (Rules: Stupefied, Grabbed, Deafened), in that order; each
-    is rolled, and a failure loses the action. a: { cast: it is Cast a Spell, traits: the action's traits, stupefied: the value or 0,
-    grabbed, deafened }. Answers [{ dc, why }] ("stupefied", "grabbed", "deafened"). */
+/** The flat checks an action asks of its own doer before it takes effect (Rules: Stupefied, Grabbed, Deafened), and a failure
+    loses the action. Several would lose the same action, so one is rolled, at the highest DC (Rules: Flat Checks; 0.14.14). a: { cast: it is Cast a Spell, traits: the action's traits, stupefied: the value or 0,
+    grabbed, deafened }. Answers [] or [{ dc, why }] ("stupefied", "grabbed", "deafened"). */
 export function actionFlats(a = {}) {
   const traits = new Set(a.traits ?? []),
     out = [];
   if (a.cast && Number(a.stupefied) > 0) out.push({ dc: 5 + Number(a.stupefied), why: "stupefied", value: Number(a.stupefied) });
   if (a.grabbed && traits.has("manipulate")) out.push({ dc: 5, why: "grabbed" });
   if (a.deafened && traits.has("auditory")) out.push({ dc: 5, why: "deafened" });
-  return out;
+  return out.length ? [out.reduce((best, x) => (x.dc > best.dc ? x : best))] : [];
 }
 
 /** What kind of card asks for flat checks: "cast" (a spell really cast), "attack" (an attack roll, not a reroll), "check" (another

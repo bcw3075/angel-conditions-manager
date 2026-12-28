@@ -559,6 +559,131 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     assert.equal(m.flags[ID].buff.rows[0].state, "choice");
   });
 
+  /* ---------- 0.14.14: an outside review's findings ---------- */
+  await check("he-40 how many creatures a spell takes, on PF2e's own target lines", () => {
+    const h = (r, t) => `<p>Text.</p><hr />${r.map((x, i) => `<p><strong>Heightened (${x})</strong> ${t[i]}</p>`).join("")}`;
+    for (const [line, want, html = "", rank = 1] of [
+      ["1 creature", 1],
+      ["1 willing living creature or 1 undead creature", 1],
+      ["1 weapon that is unattended or wielded by a willing creature", 1],
+      ["1 to 3 willing creatures", 3],
+      ["up to 5 willing creatures who would be harmed by the triggering effect", 5],
+      ["4 creatures", 4],
+      ["you and up to 5 willing creatures", 5],
+      ["you or 1 ally", 1],
+      ["your familiar", 1],
+      ["the triggering creature", 1],
+      ["you and any number of willing allies", null],
+      ["1 or more creatures", null],
+      ["all living creatures", null],
+      ["up to 50 feet of rope or a nonliving rope-like object", null],
+      ["1 square mile", null],
+      ["", null],
+      ["1 creature", 1, h(["7th"], ["You can target up to 6 creatures."]), 6],
+      ["1 creature", 6, h(["7th"], ["You can target up to 6 creatures."]), 7],
+      ["1 creature", 2, h(["4th", "7th"], ["The resistance increases to 10, and you can target up to two creatures.", "The resistance increases to 15, and you can target up to five creatures."]), 5],
+      ["1 creature", 5, h(["4th", "7th"], ["The resistance increases to 10, and you can target up to two creatures.", "The resistance increases to 15, and you can target up to five creatures."]), 9],
+      ["1 creature", 2, h(["5th"], ["You can target two creatures instead of one."]), 5],
+      ["1 willing creature", 10, h(["4th", "7th"], ["You can target up to 10 willing creatures. If you target multiple creatures, you can choose.", "As 4th, but you can choose disguises."]), 8],
+      ["1 willing creature", 6, h(["4th"], ["The spell can affect up to 6 willing creatures."]), 4],
+      ["1 willing creature", 10, h(["4th", "6th"], ["The creature becomes Huge.", "Choose either the 2nd-level or 4th-level version, and apply its effects to up to 10 willing creatures."]), 6],
+      ["yourself or your animal companion", 2, h(["5th"], ["The spell's duration increases to 1 hour, and you can target both yourself and your animal companion with a single casting."]), 5],
+    ])
+      assert.equal(LO.targetLimit(line, html, rank), want, `${line}, rank ${rank}`);
+  });
+  const usable = a => a.items.set("sword", { id: "sword", _id: "sword", type: "weapon", category: "simple", flags: {}, system: { traits: {} }, getRollOptions: () => [] });
+  await check("he-41 Runic Weapon with a leftover target: on nobody until the GM picks, then on that one; the Undo takes it off", async () => {
+    const a = actor({ name: "Fighter" }),
+      b = actor({ name: "Rogue" }),
+      foe = goblin();
+    [a, b, foe].forEach(usable);
+    const m = await cast(me, item("Runic Weapon", me), a, b, foe),
+      states = () => m.flags[ID].buff.rows.map(r => `${r.name} ${r.state}`).join(", ");
+    assert.equal(states(), "Fighter pick, Rogue pick, Goblin foe");
+    assert.equal(fx(a) + fx(b), "");
+    assert.match(LO.cardWords("Spell Effect: Runic Weapon", m.flags[ID].buff.rows).join(" "), /More are targeted than the one it takes: pick who gets it \(Fighter and Rogue\)/);
+    assert.doesNotMatch(LO.cardWords("Spell Effect: Runic Weapon", m.flags[ID].buff.rows, { gm: false }).join(" "), /Rogue|Fighter/);
+    await later(() => BU.handleCast(m, { only: [b.token.uuid], picked: true }));
+    assert.deepEqual([fx(a), fx(b)], ["", "Spell Effect: Runic Weapon"]);
+    assert.equal(states(), "Fighter spare, Goblin foe, Rogue on");
+    assert.doesNotMatch(LO.cardWords("Spell Effect: Runic Weapon", m.flags[ID].buff.rows).join(" "), /Fighter/);
+    /* the wrong one pressed: the Undo asks again, and the other can have it */
+    await later(() => BU.undo(m));
+    assert.deepEqual([fx(b), m.flags[ID].buff.undone], ["", false]);
+    assert.equal(states(), "Fighter pick, Goblin foe, Rogue pick");
+    await later(() => BU.handleCast(m, { only: [a.token.uuid], picked: true }));
+    assert.deepEqual([fx(a), fx(b)], ["Spell Effect: Runic Weapon", ""]);
+    /* a plain cast's Undo is done with, as before */
+    const p = await cast(me, item("Runic Weapon", me), b);
+    await later(() => BU.undo(p));
+    assert.deepEqual([fx(b), p.flags[ID].buff.undone], ["", true]);
+  });
+  await check("he-42 one ally and a foe left targeted: the ally gets it, nobody is asked", async () => {
+    const a = actor({ name: "Fighter" }),
+      foe = goblin();
+    [a, foe].forEach(usable);
+    await cast(me, item("Runic Weapon", me), foe, a);
+    assert.deepEqual([fx(a), fx(foe)], ["Spell Effect: Runic Weapon", ""]);
+  });
+  await check("he-43 Heal on two targeted allies is left to the GM; on one ally beside a targeted foe it heals the ally", async () => {
+    const a = actor({ name: "Fighter", hp: 30 }),
+      b = actor({ name: "Rogue", hp: 30 }),
+      hurt = x => x.system.attributes.hp.value;
+    let s = item("Heal", me);
+    await cast(me, s, a, b);
+    const m = await damage(me, s, 8, [a, b]);
+    assert.deepEqual([hurt(a), hurt(b)], [30, 30]);
+    assert.ok(Object.values(m.flags[ID].spellDamage.rows).every(r => r.state === "gm" && /one creature/.test(r.why)));
+    s = item("Heal", me);
+    await cast(me, s, a);
+    await damage(me, s, 8, [a]);
+    assert.equal(hurt(a), 38);
+    const foe = goblin();
+    foe.system.attributes.hp.value -= 3;
+    const had = hurt(foe);
+    s = item("Heal", me);
+    await cast(me, s, a, foe);
+    const n = await damage(me, s, 8, [foe, a]);
+    assert.deepEqual([hurt(a), hurt(foe)], [46, had]);
+    assert.ok(Object.values(n.flags[ID].spellDamage.rows).some(r => r.state === "gm" && /not an ally/.test(r.why)));
+  });
+  await check("he-44 Tangle Vine lasts a round at 1st rank, two from 2nd, a minute from 4th", async () => {
+    for (const [rank, value, unit] of [
+      [1, 1, "rounds"],
+      [2, 2, "rounds"],
+      [3, 2, "rounds"],
+      [5, 1, "minutes"],
+    ]) {
+      const g = goblin(),
+        s = item("Tangle Vine", me);
+      s.rank = rank;
+      await cast(me, s, g);
+      await attack(me, s, g, 2);
+      const d = g.itemTypes.effect[0].system.duration;
+      assert.deepEqual([d.value, d.unit, d.expiry], [value, unit, "turn-start"], `rank ${rank}`);
+    }
+  });
+  await check("he-45 heightened durations, as PF2e's texts say them; an effect with a time of its own keeps it", () => {
+    const h = t => `<hr /><p><strong>Heightened (3rd)</strong> ${t}</p>`,
+      dur = (t, own, baseText, rank = 3) => LO.effectDuration({ html: h(t), rank, own, baseText });
+    const ten = { value: 10, unit: "minutes" };
+    assert.deepEqual(dur("The duration increases to 1 hour.", ten, "10 minutes"), { value: 1, unit: "hours" });
+    assert.deepEqual(dur("This spell has a duration of 8 hours.", ten, "10 minutes"), { value: 8, unit: "hours" });
+    assert.deepEqual(dur("Increase the duration to 1 hour.", ten, "10 minutes"), { value: 1, unit: "hours" });
+    assert.deepEqual(dur("The spell's duration lasts until the next time you make your daily preparations.", ten, "10 minutes"), { value: 24, unit: "hours" });
+    assert.equal(dur("The duration increases to 1 hour.", ten, "10 minutes", 2), null, "below its rank");
+    assert.equal(dur("The duration increases to 1 hour.", { value: 1, unit: "rounds" }, "10 minutes"), null, "its own time");
+    assert.equal(dur("The damage increases, and the target is frightened for 1 minute.", ten, "10 minutes"), null);
+    assert.equal(LO.effectDuration({ html: "<p>Text</p>", rank: 9, own: ten, baseText: "10 minutes" }), null);
+  });
+  await check("he-46 a critical that a mirror image took gives a hit's rider, not a critical's", async () => {
+    const g = goblin(),
+      s = item("Tangle Vine", me);
+    await cast(me, s, g);
+    await post(me, s, { type: "attack-roll", outcome: "criticalSuccess", target: { token: g.token.uuid, actor: g.uuid } }, { flags: { [ID]: { mirror: { why: "crit" } } } });
+    assert.deepEqual([fx(g), conds(g)], ["Spell Effect: Tangle Vine", ""]);
+  });
+
   /* ---------- an action's own effect ---------- */
   const use = async (a, name, { plain = false } = {}) => {
     const it = item(name, a);

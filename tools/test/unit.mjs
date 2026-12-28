@@ -636,8 +636,10 @@ t("flat: the doer's own (Rules: Stupefied, Grabbed, Deafened)", () => {
   assert.deepEqual(actionFlats({ cast: true, traits: ["concentrate"], grabbed: true }), [], "Shield has no manipulate");
   assert.deepEqual(
     actionFlats({ cast: true, traits: ["manipulate", "auditory"], stupefied: 1, grabbed: true, deafened: true }).map(x => x.why),
-    ["stupefied", "grabbed", "deafened"]
+    ["stupefied"],
+    "one check at the highest DC (Rules: Flat Checks), 0.14.14"
   );
+  assert.equal(actionFlats({ cast: true, traits: ["manipulate", "auditory"], grabbed: true, deafened: true }).length, 1);
   assert.deepEqual(actionFlats({ traits: ["auditory"], deafened: true }), [{ dc: 5, why: "deafened" }]);
 });
 t("flat: which cards", () => {
@@ -793,6 +795,8 @@ t("after: durations and results", () => {
   assert.equal(frightenedImmunity(["mental", "poison"]), "mental");
   assert.equal(frightenedImmunity(["fear-effects"]), "fear-effects");
   assert.equal(frightenedImmunity(["fire"]), null);
+  assert.equal(frightenedImmunity(["auditory"]), "auditory", "Demoralize is auditory (0.14.14)");
+  assert.equal(frightenedImmunity(["auditory"], { seen: true }), null, "a glare isn't");
   assert.deepEqual(["criticalFailure", "failure", "success", "criticalSuccess", "x", 2].map(degreeOf), [0, 1, 2, 3, null, 2]);
   assert.equal(durationWords({ value: 1, unit: "hours" }), "1 hour");
   assert.equal(durationWords({ value: 10, unit: "minutes" }), "10 minutes");

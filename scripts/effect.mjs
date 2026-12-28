@@ -1,5 +1,5 @@
 /* Putting a spell effect on a creature, once: the module's shared helper (offered to other modules as api.applyEffect). */
-import { ownedItemChoices, understands } from "./logic.mjs";
+import { ownedItemChoices, understands, effectDuration } from "./logic.mjs";
 import { ageOf } from "./clock.mjs";
 import { dismissedBy } from "./spellendlogic.mjs";
 export const ID = "angel-conditions-manager";
@@ -21,6 +21,10 @@ export const escHTML = s =>
     (its Retch roll, made through api.retch), "escape" (its Escape check), "maneuvers" (its Grapple or Feint, 0.14.13) or "poison" (a
     Strike's attack card: a poison it carries asks for the target's save). Nothing else on such a card is touched. */
 export const handedOver = (message, job) => !message?.flags?.[ID]?.handled || message.flags[ID].handOver === job;
+
+/** Has an effect run out, where a world keeps such effects on the sheet (0.14.14: one that has blocks nothing)? The live remaining time first:
+    a stored false must not hide it. */
+export const expired = e => !!(e?.remainingDuration?.expired || e?.system?.expired || e?.isExpired);
 
 /** Where an effect came from: its compendium source. */
 const sourceOf = e => e?._stats?.compendiumSource ?? e?.flags?.core?.sourceId ?? e?.sourceId ?? null;
@@ -98,6 +102,11 @@ export async function applyEffect(
   delete data._id;
   data._stats = { ...(data._stats ?? {}), compendiumSource: uuid };
   if (data.system?.level && rank) data.system.level.value = rank;
+  /* 0.14.14: a rank that makes the spell last longer makes its effect last longer (PF2e's effects have the lowest rank's time) */
+  const lasts = spell
+    ? effectDuration({ html: spell.system?.description?.value, rank: rank ?? spell.rank, baseText: spell.system?.duration?.value, own: data.system?.duration })
+    : null;
+  if (lasts) data.system.duration = { ...data.system.duration, ...lasts };
   if (caster)
     data.system.context = {
       origin: { actor: caster.uuid, token: token?.uuid ?? null, item: (spell ?? item)?.uuid ?? null, spellcasting: null, rollOptions: item?.getOriginData?.().rollOptions ?? [] },

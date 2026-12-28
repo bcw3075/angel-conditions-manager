@@ -1,7 +1,7 @@
 /* Temporary immunity (0.14.0, the audit's C4): after a save against a source whose text says so, the creature gets a visible effect
    "Immune: <source> (<creature>)" for the stated time (Rhea, cm-15: everyone sees it, as PF2e's own Demoralize immunity), and a later
    save against the same source while it lasts puts nothing on. Called from the save results (spellsaves.mjs) on the active GM's page. */
-import { ID, nameHidden, escHTML } from "./effect.mjs";
+import { ID, nameHidden, escHTML, expired } from "./effect.mjs";
 import { tokenOf } from "./shared.mjs";
 import { readImmunity, immunityFor, covers, immunityName } from "./immunitylogic.mjs";
 
@@ -12,9 +12,6 @@ export const tempImmunityOn = () => {
     return false;
   }
 };
-
-/* review F1: the live remaining duration first (a stored false must not hide it) */
-const expired = e => !!(e.remainingDuration?.expired || e.system?.expired || e.isExpired);
 
 /** The source as kept on an immunity: { name, uuid, by }. */
 export const sourceKey = item => ({ name: item?.name ?? "", uuid: item?.uuid ?? null, by: item?.actor?.uuid ?? null });

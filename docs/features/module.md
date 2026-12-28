@@ -32,6 +32,7 @@ The module itself: its settings, its hooks (who acts where), the API other modul
 - **One job's failure stops no other** (0.14.11): each step a new card starts is tried on its own.
 - **Names hidden from players are hidden on every line** (0.14.11), where PF2e's setting hides them.
 - **In a fight, a hero's token is the one that fights** (0.14.11): the fight in view first, then one with a token in view, then another that moved in the last three hours, so a fight nobody ended doesn't count.
+- **An Undo may leave the card open** (0.14.14): what a restore answers for `undone` wins over "done with", so the Undo of a GM's pick asks the pick again (buffs.md).
 
 ## How it works
 - `init`: the world settings `flatChecks`, `buffs`, (0.3.0) `afterEffects`, (0.4.0) `dcs`, (0.5.0) `replaceToolbelt`, (0.6.0) `afflictions`, (0.7.0) `turns` and `replaceWorkbench`, (0.8.0) `dying` (all on by default; hidden: `workbenchWas`, and per browser `workbenchWasClient`), (0.5.0) the Timers' hooks (`timerHooks`: redraws, the token controls' button, the token HUD's hourglass), (0.4.0) the remembered DCs' own hooks (`dcHooks`: save cards, Toolbelt's save rows, conditions made or raised, turn start and end), (0.6.0) the afflictions' (`afflictHooks`: the clock, turns, an affliction ended by hand), (0.7.0) turn start and end (`turnHooks`: `pf2e.startTurn`, `pf2e.endTurn`, persistent damage cards, the stunned card), and (0.8.0) dying (`dyingHooks`: HP updates, damage-taken and recovery cards, dying removed, unconscious made, the recovery prompt at turn start).

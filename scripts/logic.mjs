@@ -207,10 +207,14 @@ export function anyLine(a, b, blocked) {
   return own(a).some(p => to.some(q => !blocked(p, q)));
 }
 
+/** 0.14.14: how many the GM's picks have used up: one who turned out immune, or had died, leaves the pick to another. */
+export const pickedCount = rows => rows.filter(r => r.picked && ["on", "renewed", "already", "choice", "missing", "error"].includes(r.state)).length;
+
 /** The card's words. rows: [{ name, state, immune?, hidden? }]; states: on, renewed, already, immune, choice, missing, error,
     foe (not an ally: left to the GM), gm (no target picked), notself (the spell is only for others),
     undead (an undead target of a spell that treats undead differently: left to the GM), living (a target that isn't undead of a spell that
     is for undead, 0.14.4), version and later (which of its versions, or when it comes, isn't the module's to say, 0.14.4), dead (a dead target: left to the GM, 0.6.1), flat (its flat check failed, 0.2.0),
+    pick (more were targeted than the spell takes: the GM's to pick, 0.14.14) and spare (one not picked: nothing is said),
     cooldown (the spell's own immunity is on it: Shield after a Shield Block, Guidance, 0.3.0). gm: false gives the public line, which names only who got it and
     keeps immunities, foes and anything hidden from the players to the GM's line (review 7). */
 export function cardWords(effectName, rows, { undone = false, aura = false, gm = true } = {}) {
@@ -248,6 +252,16 @@ export function cardWords(effectName, rows, { undone = false, aura = false, gm =
   if (foe.length) out.push(`${list(foe)} ${foe.length === 1 ? "isn't an ally" : "aren't allies"}: left to the GM.`);
   const wall = by(["wall"]);
   if (wall.length) out.push(wallWords(wall));
+  const pick = by(["pick"]);
+  if (pick.length) {
+    const n = rows.find(r => r.state === "pick").limit,
+      got = pickedCount(rows);
+    out.push(
+      got
+        ? `${n - got} more can get it: pick from ${list(pick)}.`
+        : `More are targeted than the ${n === 1 ? "one" : n} it takes: pick who gets it (${list(pick)}).`
+    );
+  }
   if (rows.some(r => r.state === "gm")) out.push(`No target was picked: drag it from the card onto who gets it.`);
   if (rows.some(r => r.state === "version")) out.push(`The spell has more than one version: if this one was chosen, drag it from the card onto who gets it.`);
   if (rows.some(r => r.state === "later")) out.push(`It comes later, not as the spell is cast: drag it from the card when it does.`);
@@ -265,4 +279,74 @@ export function harmingParts(sys) {
     const k = [...(p?.kinds ?? [])];
     return k.includes("damage") || !(healing && (!k.length || k.every(x => x === "healing")));
   }).length;
+}
+
+/* ---------- what a higher rank changes (0.14.14) ---------- */
+
+/** A spell's "Heightened (4th)" entries that hold at this rank, the highest first, as plain text. "(+1)" entries say how much, not how many. */
+function heightenedAt(html, rank) {
+  const out = [],
+    s = String(html ?? "");
+  for (const m of s.matchAll(/<strong>\s*Heightened\s*\((\d+)(?:st|nd|rd|th)\)\s*<\/strong>([\s\S]*?)(?=<strong>\s*Heightened|<\/p>|<hr|$)/gi))
+    if (Number(m[1]) <= Number(rank)) out.push({ from: Number(m[1]), text: m[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() });
+  return out.sort((a, b) => b.from - a.from);
+}
+
+const COUNT = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const NUM = `(\\d+|${Object.keys(COUNT).join("|")})`;
+const countOf = x => COUNT[String(x).toLowerCase()] ?? Number(x);
+
+/** How many creatures a spell takes besides a caster it always reaches ("you and up to 5 willing creatures": 5), by its target line and what
+    its rank changes; null when the line sets no number ("1 or more creatures", "any number of willing allies"). */
+export function targetLimit(targetText, html = "", rank = null) {
+  for (const { text } of heightenedAt(html, rank)) {
+    if (/\btargets? (?:any number of|all)\b/i.test(text)) return null;
+    if (/\btarget both\b/i.test(text)) return 2;
+    const m = new RegExp(`\\btargets? (?:up to )?${NUM}\\b(?: (?:willing|living))* (?:creature|animal|object|all(?:y|ies)|target)`, "i").exec(text);
+    if (m) return countOf(m[1]);
+    /* "The spell can affect up to 6 willing creatures", "apply its effects to up to 10 willing creatures" */
+    const upTo = new RegExp(`\\b(?:affects?|effects? to) up to ${NUM}\\b(?: (?:willing|living))* (?:creature|all(?:y|ies)|target)`, "i").exec(text);
+    if (upTo) return countOf(upTo[1]);
+  }
+  const t = String(targetText ?? "")
+    .trim()
+    .replace(/^(?:you|yourself) and /i, "");
+  if (!t || /\bor more\b|\bany number\b|^all\b|^each\b|\bmiles?\b/i.test(t)) return null;
+  const upTo = /^(?:up to|\d+ (?:to|or)) (\d+)\b(?: [a-z-]+){0,3}? (?:creatures|targets|allies|animals|weapons|stones)\b/i.exec(t);
+  if (upTo) return Number(upTo[1]);
+  const n = /^(\d+) /.exec(t);
+  if (n) return Number(n[1]);
+  /* "you or 1 ally", "your familiar", "the triggering creature" */
+  return /^(?:you|yourself) or\b|^(?:the|your) /i.test(t) ? 1 : null;
+}
+
+const SPAN = { round: ["rounds", 1], minute: ["minutes", 1], hour: ["hours", 1], day: ["days", 1], week: ["days", 7], month: ["days", 30], year: ["days", 365] };
+const spanIn = text => {
+  const m = /^(?:up to )?(\d+) (round|minute|hour|day|week|month|year)s?\b/i.exec(String(text ?? "").trim());
+  if (!m) return null;
+  const [unit, times] = SPAN[m[2].toLowerCase()];
+  return { value: Number(m[1]) * times, unit };
+};
+
+/** How long a spell lasts at this rank when a "Heightened" entry says so (Tangle Vine: 2 rounds from 2nd, 1 minute from 4th), as an effect's
+    { value, unit }, or null. "Until your next daily preparations" is 24 hours, as PF2e's own effects have it. */
+export function heightenedDuration(html, rank) {
+  for (const { text } of heightenedAt(html, rank)) {
+    const m = /\b(?:duration (?:increases to|is)|increase the duration to|has a duration of|effects last for)\s+([^.]*)/i.exec(text),
+      got = m ? spanIn(m[1]) : null;
+    if (got) return got;
+    if (/\b(?:duration|lasts?)\b[^.]*\b(?:daily preparations|next preparation)\b/i.test(text)) return { value: 24, unit: "hours" };
+  }
+  return null;
+}
+
+/** The duration to put on a spell's effect at this rank, or null to leave the effect's own: only an effect that lasts as long as the spell does
+    unheightened (an effect for one result, with a time of its own, keeps it). baseText: the spell's own duration line. */
+export function effectDuration({ html, rank, baseText = "", own = null } = {}) {
+  const want = heightenedDuration(html, rank);
+  if (!want || !own) return null;
+  const base = spanIn(baseText);
+  if (base && !(base.value === own.value && base.unit === own.unit)) return null;
+  if (!base && String(baseText ?? "").trim()) return null;
+  return want.value === own.value && want.unit === own.unit ? null : want;
 }

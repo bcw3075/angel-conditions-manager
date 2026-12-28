@@ -68,12 +68,16 @@ export const pastSaving = actor => !actor.hasPlayerOwner && (!!actor.isDead || N
 export async function onStrikeRiders(message, { degree = null, dealt = null, handed = false } = {}) {
   const ctx = message?.flags?.pf2e?.context;
   if (ctx?.type !== "attack-roll" || (!handed && ctx.isReroll) || lostToFlat(message)) return;
-  const deg = handed ? degree : ({ success: 2, criticalSuccess: 3 }[ctx.outcome] ?? 0);
+  let deg = handed ? degree : ({ success: 2, criticalSuccess: 3 }[ctx.outcome] ?? 0);
   if (!(deg >= 2)) return;
   const { weapon, attacker } = await strikeOf(message),
     target = await targetOf(message);
   if (!target || !weapon) return;
-  if (!handed && (await mirrorSettled(message, target, { wait: 0 }).catch(() => null))?.why === "image") return;
+  if (!handed) {
+    const why = (await mirrorSettled(message, target, { wait: 0 }).catch(() => null))?.why;
+    if (why === "image") return;
+    if (why === "crit") deg = 2; /* 0.14.14: an image took the critical: it is a hit */
+  }
   const plan = planHit(attacker, weapon, target, { degree: deg, dealt });
   if (pastSaving(target)) return;
   for (const { item, read } of plan.ask) {

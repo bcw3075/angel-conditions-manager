@@ -24,11 +24,13 @@ export function attackRiderKind(message) {
 export async function onSpellAttack(message) {
   if (!isActiveGM() || !attackRiderKind(message) || lostToFlat(message)) return null;
   const ctx = message.flags.pf2e.context,
-    degree = DEGREE[ctx.outcome],
+    rolled = DEGREE[ctx.outcome],
     spell = message.item?.type === "spell" ? message.item : await fromUuid(message.flags.pf2e.origin.uuid).catch(() => null),
     actor = await targetOf(message);
   if (!spell || !actor || spell.system?.ritual || spell.system?.defense?.save) return null; /* one with a save as well: its results are the save's */
-  if ((await mirrorSettled(message, actor, { wait: 0 }).catch(() => null))?.why === "image") return null;
+  const image = (await mirrorSettled(message, actor, { wait: 0 }).catch(() => null))?.why;
+  if (image === "image") return null;
+  const degree = image === "crit" ? Math.min(rolled, 2) : rolled; /* 0.14.14: a critical an image took is a hit */
   const html = localized(spell.description ?? spell.system?.description?.value),
     result = attackResult(html, degree, { links: effectLinks(html), own: Object.values(spell.system?.damage ?? {}) });
   if (!result && !ctx.isReroll) return null;

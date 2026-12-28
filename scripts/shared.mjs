@@ -336,7 +336,8 @@ export async function undoOnce(message, path, restore) {
     await message.update({ [`${key}.undoing`]: null }).catch(() => null);
     return false;
   }
-  await message.update({ ...(more && typeof more === "object" ? more : {}), [`${key}.undone`]: true, [`${key}.undoing`]: null });
+  /* 0.14.14: a restore may say the card isn't done with yet (undone: false: the GM's picks are asked again) */
+  await message.update({ [`${key}.undone`]: true, ...(more && typeof more === "object" ? more : {}), [`${key}.undoing`]: null });
   return true;
 }
 

@@ -3,7 +3,7 @@
    damage off the creature when an image took the blow (a critical that struck an image counts as a hit). The party's and the GM's attack
    cards are read on the active GM's page; the Encounter Runner's are its own and it asks through api.mirrorImage before its damage.
    The card says what happened, with the GM's Undo; a hero point's reroll puts the images back first. */
-import { ID, nameHidden } from "./effect.mjs";
+import { ID, nameHidden, expired } from "./effect.mjs";
 import { askUndo, button, isActiveGM, later, lostToFlat, undoFor, undoOnce } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import {
@@ -34,7 +34,7 @@ const ATTACKS = new Set(["attack-roll", "spell-attack-roll"]);
 export function mirrorOf(actor) {
   return (
     (actor?.itemTypes?.effect ?? []).find(
-      e => MIRROR_SLUGS.has(e.slug) || (e._stats?.compendiumSource ?? e.flags?.core?.sourceId) === MIRROR_SOURCE
+      e => (MIRROR_SLUGS.has(e.slug) || (e._stats?.compendiumSource ?? e.flags?.core?.sourceId) === MIRROR_SOURCE) && !expired(e)
     ) ?? null
   );
 }

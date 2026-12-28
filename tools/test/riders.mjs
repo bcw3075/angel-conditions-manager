@@ -70,13 +70,13 @@ export async function riderTests(root = new URL("../../", import.meta.url).href)
     a.weapon = w.know({ uuid: `Item.fangs${++made}`, type: "melee", actor: a, system: { attackEffects: { value: [...slugs, ...(a.more ?? [])] } } });
     return a;
   };
-  const strike = async (a, b, degree = 2, handOver = null) => {
+  const strike = async (a, b, degree = 2, handOver = null, mirror = null) => {
     const m = await ChatMessage.implementation.create({
       actor: a,
       author: game.user,
       flags: {
         pf2e: { origin: { type: "melee", uuid: a.weapon.uuid }, context: { type: "attack-roll", outcome: OUTCOMES[degree], target: { token: b.token.uuid, actor: b.uuid } } },
-        ...(handOver ? { [ID]: { handled: true, handOver } } : {}),
+        ...(handOver ? { [ID]: { handled: true, handOver } } : mirror ? { [ID]: { mirror: { why: mirror } } } : {}),
       },
     });
     await idle();
@@ -111,6 +111,13 @@ export async function riderTests(root = new URL("../../", import.meta.url).href)
     assert.equal(conds(h), "deafened");
     assert.ok(card.flags[ID].riderCard.used);
     assert.equal(await RD.rollRider(h, card), null);
+  });
+  await check("0.14.14: a critical a mirror image took asks no critical hit's save; one that got past the images does", async () => {
+    const a = being({ saves: [2] }),
+      b = being({ saves: [2] });
+    await strike(striker("Stunning Shock"), a, 3, null, "crit");
+    await strike(striker("Stunning Shock"), b, 3, null, "you");
+    assert.deepEqual([a.rolled.length, b.rolled.length], [0, 1]);
   });
   await check("rd-3 (af-40) a card handed over for strikeHit asks nothing until the call; a miss or a blow that dealt nothing exposes nobody", async () => {
     const m = striker("Viper Venom", "Grotesque Gift");

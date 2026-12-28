@@ -2,7 +2,7 @@
    line on the card and the GM's Undo. Treat Wounds and Battle Medicine immunity (PF2e's own action and PF2e Workbench's macro),
    Shield Immunity after a Shield Block with the Shield spell (the spell ends), Demoralize's frightened and its 10-minute immunity,
    Treat Poison's and Treat Disease's bonus. Guidance's and Shield's own cooldowns on a cast are in buffs.mjs. */
-import { ID, restoreCopies, nameHidden } from "./effect.mjs";
+import { ID, restoreCopies, nameHidden, expired } from "./effect.mjs";
 import { askUndo, button, undoFor, undoOnce, creatureOf } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { treatWoundsEnds, putWoundedBack } from "./dying.mjs";
@@ -114,6 +114,7 @@ async function patientsOf(message) {
     the name PF2e Workbench's macros give it. */
 function sameAs(actor, spec) {
   return (actor?.itemTypes?.effect ?? []).filter(e => {
+    if (expired(e)) return false; /* 0.14.14 */
     const same = spec.uuid
       ? sourceOf(e) === spec.uuid
       : e.slug === spec.slug || e.flags?.[ID]?.after?.slug === spec.slug || (spec.altName && e.name === spec.altName);
@@ -235,7 +236,7 @@ async function shieldBlock(message, rows) {
     actor = tok?.actor ?? game.actors.get(sp.actor);
   if (!actor) return;
   const raised = actor.attributes?.shield ?? actor.system?.attributes?.shield;
-  const spell = (actor.itemTypes?.effect ?? []).find(e => sourceOf(e) === FX.shieldSpell && (!raised?.itemId || raised.itemId === e.id));
+  const spell = (actor.itemTypes?.effect ?? []).find(e => sourceOf(e) === FX.shieldSpell && !expired(e) && (!raised?.itemId || raised.itemId === e.id));
   if (!spell) return;
   const flat = foundry.utils.flattenObject(game.i18n.translations?.PF2E ?? {});
   const templates = [flat["Actor.ApplyDamage.DamagedForNShield"], flat["Actor.ApplyDamage.ShieldAbsorbsAll"]];
@@ -335,7 +336,9 @@ async function demoralize(message, rows, { actor: who, token: whoTok, degree, pa
   });
   if (r.state === "on") {
     const want = demoralizeFrightened(degree);
-    const imm = frightenedImmunity((target.attributes?.immunities ?? []).map(x => x.type));
+    const imm = frightenedImmunity((target.attributes?.immunities ?? []).map(x => x.type), {
+      seen: (who?.itemTypes?.feat ?? []).some(f => f.slug === "intimidating-glare"),
+    });
     if (want && imm) out.immune = imm;
     else if (want) {
       /* 0.14.3: a frightened with an end of its own (a timed copy) is no reason to skip this one */

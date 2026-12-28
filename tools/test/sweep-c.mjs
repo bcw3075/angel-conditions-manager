@@ -224,7 +224,11 @@ export async function sweepC(root = new URL("../../", import.meta.url).href) {
     assert.match(gmLine(m), /Fighter isn't undead.*left to the GM/);
     assert.equal(playerLine(m), "Malignant Sustenance is on Skeleton.");
     const organs = spell(me, "Organsight", { target: "1 living or undead creature that has organs", duration: "1 minute" });
-    assert.equal(rows(await cast(me, organs, dead, living)), "Skeleton on, Fighter on");
+    for (const [who, want] of [
+      [dead, "Skeleton on"],
+      [living, "Fighter on"],
+    ])
+      assert.equal(rows(await cast(me, organs, who)), want);
     const hands = spell(me, "Lay on Hands", { target: "1 willing living creature or 1 undead creature" });
     assert.equal(rows(await cast(me, hands, dead, living)), "Skeleton undead, Fighter on");
   });
@@ -352,6 +356,44 @@ export async function sweepC(root = new URL("../../", import.meta.url).href) {
     const m = await dismiss(me);
     await SE.endSpell(me, m.flags[ID].spellPick.choices[0].key, "dismissed");
     assert.equal(effects(ally), "Effect: Guidance Immunity");
+  });
+  await check("0.14.14: Guidance's hour that has run out but stays on the sheet blocks nothing; one still running does", async () => {
+    const { SPELL_COOLDOWN } = await from("afterlogic.mjs");
+    w.know({
+      uuid: SPELL_COOLDOWN.guidance.uuid,
+      toObject: () => ({ type: "effect", name: "Effect: Guidance Immunity", system: { duration: { value: 1, unit: "hours" }, rules: [] } }),
+    });
+    const [me, ally] = scene(someone("Cleric"), someone("Fighter", { at: 1 })),
+      guidance = () => spell(me, "Guidance", { target: "1 creature", duration: "until the start of your next turn" });
+    assert.equal(rows(await cast(me, guidance(), ally)), "Fighter on");
+    assert.equal(rows(await cast(me, guidance(), ally)), "Fighter cooldown");
+    for (const e of ally.itemTypes.effect) Object.defineProperty(e, "isExpired", { value: true, configurable: true });
+    assert.equal(rows(await cast(me, guidance(), ally)).replace("renewed", "on"), "Fighter on");
+  });
+  await check("0.14.14: Guidance with two allies targeted: neither gets it nor its hour, the GM picks; two foes and an ally: the ally", async () => {
+    const [me, one, two, foe] = scene(someone("Cleric"), someone("Fighter", { at: 1 }), someone("Rogue", { at: 2 }), someone("Bandit", { side: "foe", at: 3 })),
+      m = await cast(me, spell(me, "Guidance", { target: "1 creature", duration: "until the start of your next turn" }), one, two);
+    assert.deepEqual([rows(m), effects(one), effects(two), playerLine(m)], ["Fighter pick, Rogue pick", "", "", ""]);
+    await later(() => B.handleCast(m, { only: [two.token.uuid], picked: true }));
+    assert.equal(rows(m), "Fighter spare, Rogue on");
+    assert.match(playerLine(m), /Guidance is on Rogue/);
+    /* one still under an earlier Guidance isn't who was meant */
+    for (const e of [...two.itemTypes.effect]) if (e.name === "Spell Effect: Guidance") await two.deleteEmbeddedDocuments("Item", [e.id]);
+    assert.equal(rows(await cast(me, spell(me, "Guidance", { target: "1 creature", duration: "until the start of your next turn" }), two, one)), "Rogue cooldown, Fighter on");
+    const { cardWords, pickedCount } = await from("logic.mjs"),
+      row = (name, state, more = {}) => ({ name, state, limit: 6, ...more });
+    assert.equal(pickedCount([row("A", "on", { picked: true }), row("B", "cooldown", { picked: true }), row("C", "on")]), 1);
+    assert.match(cardWords("Haste", [...["A", "B", "C", "D"].map(x => row(x, "on", { picked: true })), ...["E", "F", "G"].map(x => row(x, "pick"))]).join(" "), /2 more can get it: pick from E, F and G/);
+    assert.equal(rows(await cast(me, spell(me, "Heroism", { target: "1 creature", duration: "10 minutes" }), foe, one)), "Bandit foe, Fighter on");
+  });
+  await check("0.14.14: a spell that takes three, with four targeted: the GM picks three, then nobody is asked about", async () => {
+    const [me, ...four] = scene(someone("Cleric"), ...["A", "B", "C", "D"].map((x, i) => someone(x, { at: i + 1 }))),
+      s = () => spell(me, "Infuse Vitality", { target: "1 to 3 willing creatures", duration: "1 minute" });
+    assert.equal(rows(await cast(me, s(), ...four.slice(0, 3))), "A on, B on, C on");
+    const m = await cast(me, s(), ...four);
+    assert.equal(rows(m), "A pick, B pick, C pick, D pick");
+    for (const x of [four[3], four[0], four[1]]) await later(() => B.handleCast(m, { only: [x.token.uuid], picked: true }));
+    assert.equal(rows(m).replaceAll("renewed", "on"), "C spare, D on, A on, B on");
   });
   await check("C3: two casts of one sustained buff end one by one, and the card tells them apart", async () => {
     const [me, one, two] = scene(someone("Psychic"), someone("Fighter", { at: 1 }), someone("Rogue", { at: 2 }));

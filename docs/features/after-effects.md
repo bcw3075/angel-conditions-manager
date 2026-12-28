@@ -36,6 +36,8 @@ What an action leaves behind, put on by itself: Treat Wounds and Battle Medicine
 - **Demoralize beside a timed frightened** (0.14.3): a frightened that ends by itself (a spell's 1 round) is no reason to skip Demoralize's own, which goes on beside it; the Undo takes off only that one.
 - **How long a target is immune to Demoralize** (0.14.4) follows both creatures' own abilities, read from their texts (`demoralizeImmunity`): 1 round on a success (Unrelenting Terror), 1 minute (Insistent Heckling), none unless it critically fails (Reincarnated Ridiculer; Blood-Fueled Titter with a bleeding creature within 30 feet), 1 day against a non-elf (Elven Aloofness); otherwise 10 minutes. An ability used only now and then (Fear of God, Ominous Mien, Oppressive Might) changes nothing by itself: a GM-only line says the immunity may not count.
 - **Two creatures with one name are two creatures** (0.14.11): a second Bandit may Demoralize the hero the first one did. The name only speaks for an effect that doesn't say whose it is.
+- **Demoralize is auditory, so a deafened creature isn't frightened by it** (0.14.14), unless the one who does it has Intimidating Glare, which needs no words.
+- **A Demoralize or Battle Medicine immunity that has run out blocks nothing** (0.14.14), where a world keeps such effects on the sheet.
 
 ## How it works
 - Cards (`afterKind`, pure): `medicine` is PF2e's own Treat Wounds check (a check with `action:treat-wounds` and the action's healing trait; the healing roll that follows copies that context but points back at the check, and Workbench's own check is a bare Medicine roll with no traits); `workbench` is Workbench's result card (`flags.treat_wounds_battle_medicine` `{ id: the patient's token id, healerId, dos }`, Battle Medicine when its flavor says so); `treat-poison`, `treat-disease`, `demoralize` by their roll options; `damage` a damage-taken card.
@@ -61,6 +63,7 @@ What an action leaves behind, put on by itself: Treat Wounds and Battle Medicine
 - (ae-13) {live} 0.14.4: Test Hero with Reincarnated Ridiculer Demoralizes the same goblin twice: both count, no immunity on it; with Unrelenting Terror the immunity ends after a round.
 - (ae-14) {unit} 0.14.4: every ability above, on PF2e's own texts (`tools/test/sweep-b.mjs`).
 - (ae-15) {unit} 0.14.11: two creatures with one name, the Undo with the token off the scene, hidden names (`tools/test/sweep-f.mjs`).
+- (ae-16) {unit} 0.14.14: a deafened hero Demoralized with words and with a glare; an immunity that has run out (`tools/test/sweep-f.mjs`).
 
 ## Traps
 - PF2e's `treatWoundsMacroFlag` on its Treat Wounds check is written by an update after the card renders on the rolling page, so it isn't there when the GM's page sees the card made (test build 1: nothing happened).

@@ -17,6 +17,7 @@ What a spell attack's hit gives beyond its damage goes on the target by itself: 
 - **What the module can't do is said to the GM** (a push, a penalty with no effect to put on).
 - **A linked effect goes on the target** only when the words give the target something (a penalty, a weakness); the caster's own gain is never put on the target.
 - **The Runner's attacks are the Runner's** (cm-1). Part of the spell saves setting.
+- **A critical that a mirror image took gives a hit's rider** (0.14.14): the image turns it into a hit, for the rider as for the damage. The same for a Strike's riders that need a critical hit (riders.mjs) and for an ability used after the Strike (abilityconds.mjs).
 
 ## How it works
 `attackRider` (main.mjs) queues `onSpellAttack` once the card's flat checks and the target's Mirror Image are queued. It gets the words of the attack's degree (`attackWords`, `attackResult`) and hands them to the save reader, `onSpellSave`, in the slot "attack", so the line, the Undo and the reroll are the save reader's own.
@@ -26,6 +27,7 @@ What a spell attack's hit gives beyond its damage goes on the target by itself: 
 - (ar-2) {live} {player} Ignition critically hits: the persistent fire goes on once, beside the doubled damage; a plain hit gives none.
 - (ar-3) {live} A miss rerolled with a hero point into a hit puts the condition on; a hit rerolled into a miss takes it off.
 - (ar-4) {unit} Tangle Vine, Ignition, Needle Darts and Percussive Impact by degree, rerolls, and an earlier casting left alone (`tools/test/heroes.mjs`).
+- (ar-5) {unit} 0.14.14: Tangle Vine's critical with an image destroyed: slowed, not immobilized (`tools/test/heroes.mjs`).
 
 ## Traps
 - "Double damage on a critical hit and 2 bleed damage" is one sentence: the doubling is the damage's, the bleed is read here.

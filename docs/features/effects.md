@@ -20,6 +20,8 @@ Putting a spell effect on a creature once: rank as level, the caster as origin, 
 - **What the spell was is kept on its effect** (0.14.4): the spell inside a scroll or wand is found nowhere once it is cast, so its rank, DC and traits, and who its text lets Dismiss it, go on the effect's flag for counteract and spell-ending.
 - **An action's effect carries the action's traits, and a choice that rests on the item it came from is answered** (0.14.11): a stance is told by its traits; Elixir of Life's effect asks which elixir it was.
 - **Turning on an effect's own switch is one shared step** (`switchOn`, 0.14.11): used when this module makes the effect, and when a button of PF2e's or Toolbelt's did.
+- **A spell cast at a higher rank gives its effect the longer time its text says** (0.14.14; Tangle Vine ended after 1 round at every rank): PF2e's effects have the lowest rank's time. `heightenedDuration` reads the highest "Heightened" entry that holds ("The duration increases to 1 hour", "The effects last for 2 rounds"; until the next daily preparations is 24 hours, as PF2e's own such effects). Only when the effect lasts as long as the unheightened spell: one with a time of its own keeps it.
+- **`expired`** (0.14.14): one test for an effect that has run out but is still on the sheet; the checks for an earlier immunity use it.
 
 ## How it works
 `applyEffect(actor, uuid, { caster, token, spell, rank, self, cast })` answers `{ state }`: `on`, `renewed`, `already`, `immune` (with `immune`, the trait), `missing`, `choice`, `error`. A renewal makes the new copy first and then takes the old one off, so a failed write loses nothing. With no caster it renews only this module's own copies made with no caster. Every effect it makes carries `flags.angel-conditions-manager` `{ cast, by }`, and from a spell also `spell: { name, uuid, rank, dc, traits, dismiss }` (0.14.4). `effectsFrom(actor, uuid, caster)` lists the same caster's copies. `spreadsItself(uuid)`: the effect's Aura rule hands out the same effect (Bless). Temporary hit points the old copy gave are handed to the new one before the old comes off (0.14.4: PF2e takes them away with the effect that gave them).
@@ -36,6 +38,8 @@ Putting a spell effect on a creature once: rank as level, the caster as origin, 
 - (ef-5) {live} The GM's Undo of a recast (Courageous Anthem cast again) puts the older copies back with their own start, not the recast's.
 - (ef-10) {live} With PF2e's name visibility rule off, `nameHidden` is false for an NPC token whose name mode hides it; with the rule on, true; a player's token false either way.
 - (ef-11) {live} 0.14.4: Heroism cast from a scroll: the effect's flag holds the rank and DC the scroll was cast at.
+- (ef-12) {unit} 0.14.14: Tangle Vine at 1st, 2nd, 3rd and 5th rank; the wordings of PF2e's heightened durations (`tools/test/heroes.mjs`).
+- (ef-13) {live} 0.14.14: Tangle Vine at 2nd rank hits: its effect lasts 2 rounds.
 
 ## Traps
 - `restoreCopies(actor, docs, options)` (0.13.0) passes write options through, so an Undo can mark its writes (`{ [ID]: { raw: true } }`) for hooks on every page.

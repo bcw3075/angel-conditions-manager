@@ -10,7 +10,7 @@
    - each application is PF2e's own (resistances, weaknesses, its damage-taken card, its revert), Toolbelt's row for that target is marked
      applied (its buttons stand down: nothing applies twice), and the card's line says who got what, with the GM's Undo.
    The Encounter Runner's cards and monsters stay the Runner's (cm-1). */
-import { ID, nameHidden } from "./effect.mjs";
+import { ID, nameHidden, expired } from "./effect.mjs";
 import {
   askUndo,
   button,
@@ -27,7 +27,7 @@ import {
   tellAsker,
 } from "./shared.mjs";
 import { lineOfEffect, ownedElsewhere } from "./buffs.mjs";
-import { feetBetween, spaceOf, wallWords } from "./logic.mjs";
+import { casterToo, feetBetween, spaceOf, targetLimit, wallWords } from "./logic.mjs";
 import {
   degreeOf,
   planTarget,
@@ -552,6 +552,25 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
           },
           tbCard ? { [`flags.${TB}.targetHelper.applied.${t.id}.0`]: true } : {}
         );
+  const untouched = actor =>
+    effectImmunity(
+      (actor.attributes?.immunities ?? []).map(x => x.type),
+      spell.system?.traits?.value,
+      Object.keys(CONFIG.PF2E?.damageTypes ?? {})
+    );
+  /* 0.14.14: more creatures targeted than this healing takes (one left over from the last action): nobody can tell which was meant */
+  const line = spell.system?.target?.value,
+    limit =
+      spell.type !== "spell" || !rollFacts.healing || spell.system?.area || !["toolbelt", "roller", "cast"].includes(from)
+        ? null
+        : targetLimit(line, textOf(spell), Number(message.flags?.pf2e?.origin?.castRank ?? spell.rank) || 1);
+  const healed = t => meets(rollFacts, natureOf(t.actor)) === "heal" && !(casterToo(line) && t.actor === message.actor) && !corpse(t.actor),
+    mine = t => t.actor === message.actor || !message.actor || !!t.actor.isAllyOf?.(message.actor),
+    count = list => new Set(list.map(t => t.actor.uuid)).size;
+  /* an enemy left targeted beside the ones it is for isn't counted, nor healed by itself */
+  const friends = tokens.filter(t => healed(t) && mine(t) && !untouched(t.actor)),
+    crowd = limit != null && count(tokens.filter(healed)) > limit,
+    tooMany = t => crowd && healed(t) && (count(friends) > limit || (friends.length > 0 && !mine(t)));
   for (const t of tokens) {
     if (twinDone(t)) {
       await settleTwin(t);
@@ -605,18 +624,19 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
     }
     /* 0.14.11: a creature immune to one of the spell's traits is untouched by it, healing too (a mindless undead and Garden of Healing); an
        immunity to a kind of damage is PF2e's own to count */
-    const immune = effectImmunity(
-      (actor.attributes?.immunities ?? []).map(x => x.type),
-      spell.system?.traits?.value,
-      Object.keys(CONFIG.PF2E?.damageTypes ?? {})
-    );
+    const immune = untouched(actor);
     if (immune) {
       await write(t.id, { ...base, state: "none", why: `immune to ${immune.replace(/-/g, " ")}, no effect` });
       continue;
     }
     const barred = AFTER_HEALING[spell.slug ?? spell.system?.slug];
-    if (barred && nature === "heal" && (actor.itemTypes?.effect ?? []).some(e => (e._stats?.compendiumSource ?? e.flags?.core?.sourceId) === barred)) {
+    if (barred && nature === "heal" && (actor.itemTypes?.effect ?? []).some(e => (e._stats?.compendiumSource ?? e.flags?.core?.sourceId) === barred && !expired(e))) {
       await write(t.id, { ...base, state: "none", why: "healed by an earlier casting less than 10 minutes ago, no healing" });
+      continue;
+    }
+    if (tooMany(t) && !applied?.[t.id]?.[0]) {
+      const why = !mine(t) && count(friends) <= limit ? "not an ally, and more are targeted than it heals: left to you" : `it heals ${limit === 1 ? "one creature" : `${limit} creatures`} and more are targeted: left to you`;
+      if (now?.why !== why) await write(t.id, { ...base, state: "gm", why });
       continue;
     }
     const attackDegree = attack && nature === "harm" ? attackOf(message, t, span, others) : null;
