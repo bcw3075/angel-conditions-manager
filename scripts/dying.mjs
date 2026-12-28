@@ -319,26 +319,22 @@ async function moveBefore(combatant, by, snap = null) {
   if (combatant.initiative === to) return null;
   const clocks = await setInitiative(combat, combatant, to);
   if (snap && clocks.length) snap.clocks = clocks;
-  /* review 6: a creature players can't see, or whose name they can't, isn't named on a card they see */
-  if (by.hidden || by.token?.hidden || nameHidden(by.token)) return true; /* the card then says "the one that knocked <name> out" */
+  /* review 6: a creature players can't see, or whose name they can't, isn't named on a card they see (PF2e hides token names from players only
+     when "tokens set name visibility" is on: seen live in 0.8.0) */
+  if (by.hidden || by.token?.hidden || nameHidden(by.token)) return true; /* the card then says "the creature whose turn it was" */
   return by.token?.name ?? by.name ?? null;
 }
-/** PF2e hides a token's name from players only when "tokens set name visibility" is on; otherwise every name shows (seen live in 0.8.0). */
-function moverFor(combatant, originUuid) {
+/** Whose turn it drops before: "directly before the turn in which you were reduced to 0 Hit Points" (0.14.14: the turn, not the attacker,
+    which may have used a reaction). None in its own turn, nor by its own doing: its persistent damage comes as its turn ends, when the next
+    one's has begun. facts.turn: whose turn it was when the blow came (jobs wait, and "Knocked out instead" may be pressed much later). */
+function moverFor(combatant, { origin = null, turn = null } = {}) {
   const combat = combatant?.parent;
   if (!combat) return null;
-  let origin = null;
-  try {
-    origin = originUuid ? docSync(originUuid) : null;
-  } catch {
-    origin = null;
-  } /* review 16 */
-  const oa = origin?.actor ?? origin;
-  const by = oa ? combat.combatants.find(c => c.actor === oa || isTurnOf(c, oa.token)) : null;
-  if (by && by.id !== combatant.id) return by;
-  if (by && by.id === combatant.id) return null; /* its own effect (its persistent damage, its own critical failure) */
-  return combat.combatant && combat.combatant.id !== combatant.id ? combat.combatant : null;
+  if (origin && origin === combatant.actor?.uuid) return null;
+  const at = (turn && combat.combatants.find(c => c.id === turn)) || combat.combatant;
+  return at && at.id !== combatant.id ? at : null;
 }
+const turnNow = actor => (actor ? (combatantOf(actor)?.parent?.combatant?.id ?? null) : null);
 
 /* ---------- wounded ---------- */
 /** Losing dying: wounded 1 or +1, unless Numb to Death (when it regained HP: healed) or Bounce Back spares it (once a day each). Answers { wounded, woundedFrom, spared, made }. */
@@ -471,7 +467,8 @@ export async function knockout(actor, facts = {}) {
       !ko.dead && !facts.noFerocity && facts.dropped && !snap.dying
         ? ferocity(slugs(actor, "feat"), slugs(actor, "effect"), { level: actor.level, temp: snap.temp })
         : null;
-    if (fer && !snap.unconscious) {
+    if (fer && !snap.unconscious && heroCantReact(actor, combatant)) facts.reactionSpent = "Orc Ferocity"; /* said to the GM on the card */
+    else if (fer && !snap.unconscious) {
       await actor.update({ "system.attributes.hp.value": 1, ...(fer.temp != null ? { "system.attributes.hp.temp": fer.temp } : {}) });
       const from = snap.wounded;
       await actor.increaseCondition("wounded");
@@ -503,7 +500,7 @@ export async function knockout(actor, facts = {}) {
     const moved =
       ko.dead || !facts.dropped
         ? null
-        : await step(failed, "moving its initiative", () => moveBefore(combatant, moverFor(combatant, facts.origin), snap));
+        : await step(failed, "moving its initiative", () => moveBefore(combatant, moverFor(combatant, facts), snap));
     await tellFailed(actor, failed);
     /* review 11: the dropped items are on this one card (one Undo) */
     const e = {
@@ -542,6 +539,19 @@ function staysUp(actor, facts, snap) {
   if (own?.kind === "falls") return own;
   if (regenWorks(actor, facts.from ? game.messages.get(facts.from) : null)) return { kind: "regen", name: "Regeneration" };
   return own?.kind === "ask" && awake ? own : null;
+}
+/** Orc Ferocity is a reaction (0.14.14): not for a character who can't act, or whose reaction the Encounter Builder saw used (it keeps the
+    party's boxes in a fight it knows; without it nobody counts them, and the card's Undo is the GM's). */
+function heroCantReact(actor, combatant) {
+  if (["paralyzed", "petrified", "stunned", "confused"].some(k => actor.hasCondition?.(k))) return true;
+  try {
+    const api = game.modules.get(EB)?.active ? game.modules.get(EB).api?.fight?.partyReactions : null,
+      box = combatant?.parent ? api?.list?.(combatant.parent)?.find(x => x.id === (combatant.token?.id ?? combatant.tokenId)) : null;
+    return !!box?.used; /* not its `cant`: that says yes to anyone at 0 HP, which a hero with Orc Ferocity just is */
+  } catch (e) {
+    console.warn(`${ID} | the Encounter Builder's partyReactions`, e);
+    return false;
+  }
 }
 /** Has it a reaction left for its Ferocity (0.14.8; it is a reaction, regained as its turn starts)? The Encounter Builder answers for a
     monster it plays: false is no; true or null (it doesn't count that one, or is an older version) leaves it to what this module knows:
@@ -697,9 +707,11 @@ export async function hurt(actor, facts = {}) {
   });
 }
 
-/** Back up at 1 HP or more: dying and unconscious end, and losing dying gives wounded. */
-export async function healedUp(actor, { from = null, healed = true } = {}) {
-  if (!actor || hpOf(actor) <= 0) return null; /* hit again to 0 meanwhile: the next job knocks it out */
+/** Back up at 1 HP or more: dying and unconscious end, and losing dying gives wounded.
+    hp: what the healing left it with (0.14.14): hit to 0 again before this job runs, it lost dying all the same (wounded goes up), and the
+    next job knocks it out anew. */
+export async function healedUp(actor, { from = null, healed = true, hp = hpOf(actor) } = {}) {
+  if (!actor || hp <= 0) return null;
   const dying = valueOf(actor, "dying"),
     unc = actor.getCondition?.("unconscious");
   if (!dying && !(unc && !unc.isLocked)) return null;
@@ -722,7 +734,7 @@ export async function healedUp(actor, { from = null, healed = true } = {}) {
     return card(
       actor,
       token,
-      { kind: "healed", hp: hpOf(actor), from: dying, wounded: w.wounded, woundedFrom: w.woundedFrom, spared: w.spared },
+      { kind: "healed", hp, from: dying, wounded: w.wounded, woundedFrom: w.woundedFrom, spared: w.spared },
       { snap, before, from, made: w.made, combatant }
     );
   });
@@ -924,7 +936,7 @@ function ownCritFail(message) {
 }
 
 /** A damage-taken card (PF2e's applyDamage): knocked out, hurt while dying, or back up. Once a card. */
-export async function damageTaken(message, hpAt = null) {
+export async function damageTaken(message, hpAt = null, turn = turnNow(message.actor)) {
   if (!isActiveGM() || !on() || message.flags?.[ID]?.dyingApplied) return null;
   const actor = message.actor;
   if (!actor) return null;
@@ -943,7 +955,7 @@ export async function damageTaken(message, hpAt = null) {
     }
     if (was == null || was > 0 || now <= 0 || workbenchDoes("autoRemoveDyingAtGreaterThanZeroHP")) return null;
     await mark(message, "dyingApplied", "healed");
-    return healedUp(actor, { from: message.id });
+    return healedUp(actor, { from: message.id, hp: now });
   }
   const flat = foundry.utils.flattenObject(game.i18n.translations?.PF2E?.Actor?.ApplyDamage ?? {});
   const kind = damageWords(message.content, {
@@ -967,6 +979,7 @@ export async function damageTaken(message, hpAt = null) {
     instant: kind === "instant" ? "PF2e's instant death" : null,
     origin: message.flags?.pf2e?.origin?.actor ?? null,
     from: message.id,
+    turn,
   };
   /* 0.14.4: PF2e's "They are destroyed" is only an undead at 0 HP, not a killing effect */
   if (facts.instant && damageWords(message.content, { instant: [flat["InstantDeath.Destroyed"]] }) === "instant") {
@@ -996,13 +1009,12 @@ export async function damageTaken(message, hpAt = null) {
 }
 
 /** An HP change that wasn't PF2e's applyDamage (the sheet, a module's update): dropping to 0 knocks out, rising above 0 brings back up. */
-async function hpChanged(actor, was) {
-  const now = hpOf(actor);
+async function hpChanged(actor, was, now = hpOf(actor), turn = turnNow(actor)) {
   if (was > 0 && now <= 0 && usesDying(actor) && !valueOf(actor, "dying") && !workbenchDoes("autoGainDyingAtZeroHP"))
-    return knockout(actor, { dropped: true });
+    return knockout(actor, { dropped: true, turn });
   if (was > 0 && now <= 0 && !usesDying(actor) && actor.isOfType?.("creature"))
-    return enemyDown(actor, { dropped: true }); /* 0.9.0: an HP edit to 0 on a monster */
-  if (was <= 0 && now > 0 && !workbenchDoes("autoRemoveDyingAtGreaterThanZeroHP")) return healedUp(actor);
+    return enemyDown(actor, { dropped: true, turn }); /* 0.9.0: an HP edit to 0 on a monster */
+  if (was <= 0 && now > 0 && !workbenchDoes("autoRemoveDyingAtGreaterThanZeroHP")) return healedUp(actor, { hp: now });
   return null;
 }
 
@@ -1146,7 +1158,7 @@ export function renderDying(message, html) {
     if (!d.undone && game.user.isGM && d.facts?.reactionSpent) {
       const p = document.createElement("p");
       p.style.margin = "2px 0";
-      p.textContent = `Only you see this: its ${d.facts.reactionSpent} didn't keep it up, because its reaction was already used. If it should have stayed up, press Undo, then give it 1 Hit Point and raise its Wounded by 1.`;
+      p.textContent = `Only you see this: its ${d.facts.reactionSpent} didn't keep it up, because its reaction was already used or it couldn't react. If it should have stayed up, press Undo, then give it 1 Hit Point and raise its Wounded by 1.`;
       box.append(p);
     }
     if (d.undone) {
@@ -1207,13 +1219,16 @@ export function dyingHooks() {
     }
     const was = options[ID]?.hpWas;
     if (!Number.isFinite(was)) return;
-    later(() => hpChanged(actor, was));
+    const now = hpOf(actor), /* read now: another blow may come before the job runs, or the turn go on */
+      turn = turnNow(actor);
+    later(() => hpChanged(actor, was, now, turn));
   });
   Hooks.on("createChatMessage", message => {
     if (!isActiveGM() || !on()) return;
     if (message.flags?.pf2e?.context?.type === "damage-taken") {
-      const hpAt = message.actor ? hpOf(message.actor) : null;
-      later(() => damageTaken(message, hpAt));
+      const hpAt = message.actor ? hpOf(message.actor) : null,
+        turn = turnNow(message.actor);
+      later(() => damageTaken(message, hpAt, turn));
       return;
     }
     if (isRecoveryCard(message.flags) && !message.flags?.[ID]?.handled && !workbenchDoes("handleDyingRecoveryRollAllow"))

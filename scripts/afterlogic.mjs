@@ -154,10 +154,15 @@ export function afterWhat(row) {
   }
 }
 
+/** How many patients one Medicine check treats (0.14.14): one, or with Ward Medic 2 as an expert, 4 as a master, 8 as a legend; Battle
+    Medicine always one. healer: its feats' slugs; rank: its Medicine proficiency (0 to 4). */
+export const patientLimit = ({ bm = false, healer = [], rank = 0 } = {}) =>
+  bm || ![...healer].includes("ward-medic") ? 1 : ({ 2: 2, 3: 4, 4: 8 }[Number(rank)] ?? 1);
+
 /** The after-effect line. rows: [{ name, state, what, by?, duration?, frightened?, bonus?, against?, immune?, hidden? }]; states:
     on (made), already (this card's, or another module's copy made just now), before (immune already, from earlier: nothing new),
     renewed (Treat Poison's or Treat Disease's bonus replaced), shield (the Shield spell ended after a Shield Block), nopatient,
-    nodegree (Treat Poison or Treat Disease rolled with no DC: GM only),
+    pick (more targeted than the check treats: GM only, 0.14.14), nodegree (Treat Poison or Treat Disease rolled with no DC: GM only),
     error. gm: false keeps hidden creatures and immunity details to the GM. */
 export function afterWords(rows, { undone = false, gm = true } = {}) {
   if (undone) return ["After-effects: undone by the GM."];
@@ -213,6 +218,12 @@ export function afterWords(rows, { undone = false, gm = true } = {}) {
         break;
       case "already":
         out.push(`${r.name} already had it from this ${r.what === "shield" ? "block" : "action"}.`);
+        break;
+      case "pick":
+        if (!gm || r !== list.find(x => x.state === "pick")) break; /* one line for all of them */
+        out.push(
+          `More are targeted than the ${r.takes === 1 ? "one" : r.takes} this treats: pick the patient (${list.filter(x => x.state === "pick").map(x => x.name).join(", ")}).`
+        );
         break;
       case "nopatient":
         out.push(

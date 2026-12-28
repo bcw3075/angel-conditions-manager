@@ -575,9 +575,13 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
   /* an enemy or a dead creature left targeted beside the ones it is for isn't counted, nor healed by itself; one healed already and then
      taken off the card's targets still counts */
   const friends = tokens.filter(t => healed(t) && mine(t) && !corpse(t.actor) && !untouched(t.actor)),
-    used = Object.values(rows).filter(r => !r.twin && !tokens.some(t => t.id === r.token) && (["applied", "hand"].includes(r.state) || applied[r.token]?.[0])).length,
-    fits = limit == null || count(friends) + used <= limit,
-    crowd = limit != null && count(tokens.filter(healed)) + used > limit,
+    /* one that got nothing (a construct) used nothing up, though Toolbelt's row is marked done for it too */
+    spent = Object.values(rows).filter(r => !r.twin && (["applied", "hand"].includes(r.state) || (r.state !== "none" && applied[r.token]?.[0]))),
+    gone = spent.filter(r => !tokens.some(t => t.id === r.token)).length,
+    /* a lone enemy it was cast on, healed before an ally was added to the card */
+    others = spent.filter(r => tokens.some(t => t.id === r.token && healed(t)) && !friends.some(t => t.id === r.token)).length,
+    fits = limit == null || count(friends) + gone + others <= limit,
+    crowd = limit != null && count(tokens.filter(healed)) + gone > limit,
     tooMany = t => crowd && healed(t) && (!fits || !friends.includes(t));
   for (const t of tokens) {
     if (twinDone(t)) {

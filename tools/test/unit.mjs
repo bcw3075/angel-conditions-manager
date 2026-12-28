@@ -1617,7 +1617,7 @@ t("dying: card words", () => {
   );
   assert.equal(
     D.dyingWords({ kind: "knockout", name: "Bo", dying: 1, items: "Longsword", kept: "Wooden Shield", moved: true }),
-    "Bo is knocked out: dying 1. Drops Longsword. Wooden Shield stays strapped on. Bo's initiative moves to just before the one that knocked Bo out."
+    "Bo is knocked out: dying 1. Drops Longsword. Wooden Shield stays strapped on. Bo's initiative moves to just before the creature whose turn it was."
   );
   assert.equal(
     D.dyingWords({ kind: "dropped", name: "Bo", items: null, kept: "Buckler" }),

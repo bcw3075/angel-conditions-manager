@@ -666,8 +666,35 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     assert.equal(states(m), "Rogue pick, Fighter choice");
     await later(() => BU.handleCast(m, { only: [b.token.uuid], picked: true }));
     assert.equal(fx(b), "Spell Effect: Runic Weapon");
+    assert.equal(states(m), "Fighter spare, Rogue on"); /* the GM isn't told to drag it onto the first one any more */
     const twice = await post(me, item("Runic Weapon", me), null, { flags: { [ID]: { targets: ["Scene.s.Token.gone1", "Scene.s.Token.gone2"] } } });
     assert.equal(states(twice), "Caster gm");
+  });
+  await check("he-50 Heal on a lone enemy, then the ally added to the card: only one is healed; a construct that got nothing uses nothing up", async () => {
+    const hurt = x => x.system.attributes.hp.value,
+      aim = async (m, ...list) => {
+        await m.update({ [`flags.${TB}.targetHelper.targets`]: list.map(x => x.token.uuid) });
+        await idle();
+      };
+    const foe = goblin(),
+      a = actor({ name: "Fighter", hp: 30 });
+    foe.system.attributes.hp.value -= 10;
+    const had = hurt(foe);
+    let s = item("Heal", me);
+    await cast(me, s, foe);
+    let m = await damage(me, s, 8, [foe]);
+    assert.equal(hurt(foe), had + 8);
+    await aim(m, foe, a);
+    assert.equal(hurt(a), 30);
+    const golem = goblin();
+    golem.traits.add("construct");
+    golem.modeOfBeing = "construct";
+    s = item("Heal", me);
+    await cast(me, s, golem);
+    m = await damage(me, s, 8, [golem]);
+    assert.equal(Object.values(m.flags[ID].spellDamage.rows)[0].state, "none");
+    await aim(m, a);
+    assert.equal(hurt(a), 38);
   });
   await check("he-47 Heal beside a dead creature leaves the dead one; two tokens of one actor are healed once", async () => {
     const hurt = x => x.system.attributes.hp.value,

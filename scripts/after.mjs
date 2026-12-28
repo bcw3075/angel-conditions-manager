@@ -3,7 +3,7 @@
    Shield Immunity after a Shield Block with the Shield spell (the spell ends), Demoralize's frightened and its 10-minute immunity,
    Treat Poison's and Treat Disease's bonus. Guidance's and Shield's own cooldowns on a cast are in buffs.mjs. */
 import { ID, restoreCopies, nameHidden, expired } from "./effect.mjs";
-import { askUndo, button, undoFor, undoOnce, creatureOf } from "./shared.mjs";
+import { askUndo, askActiveGM, tellAsker, button, onAsk, undoFor, undoOnce, creatureOf } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { treatWoundsEnds, putWoundedBack } from "./dying.mjs";
 import {
@@ -17,6 +17,7 @@ import {
   frightenedImmunity,
   degreeOf,
   afterWords,
+  patientLimit,
 } from "./afterlogic.mjs";
 import { REROLL_WITHIN } from "./commonlogic.mjs";
 import { ageOf } from "./clock.mjs";
@@ -394,13 +395,16 @@ async function treat(message, rows, { kind, healer, healerToken, degree, patient
 }
 
 /** Act on a card that leaves an after-effect. lost: its flat check lost the action (nothing is left behind). */
-export async function handleAfter(message, kind = afterCardKind(message), { lost = false } = {}) {
-  if (!kind || message.flags?.[ID]?.after || lost || message.flags?.[ID]?.flat?.lost) return null;
+export async function handleAfter(message, kind = afterCardKind(message), { lost = false, picked = null } = {}) {
+  const asked = message.flags?.[ID]?.after ?? null; /* picked (0.14.14): the patient the GM chose among more than one check treats */
+  if (!kind || (picked ? !asked || asked.undone : asked) || lost || message.flags?.[ID]?.flat?.lost) return null;
   const rows = [];
   let replaces = null,
     same = null,
     roller = null,
     used = [],
+    picks = null,
+    kept = null /* a rerolled check's picks */,
     bm = false;
   try {
     if (kind === "damage") await shieldBlock(message, rows);
@@ -429,12 +433,12 @@ export async function handleAfter(message, kind = afterCardKind(message), { lost
       if (!actor) return null;
       /* a hero point's reroll (0.6.1): PF2e deletes the first card, so what it did is kept on the roller (`lastAfter`): put that back,
          then this result counts, on the same patients */
-      if (message.flags.pf2e.context.isReroll) {
+      if (message.flags.pf2e.context.isReroll && !picked) {
         const last = actor.flags?.[ID]?.lastAfter;
         /* review 0.6.1: only the card this reroll replaces: same kind, not undone, recent, and the same patients when the reroll names any
            (PF2e copies the first check's target into the reroll) */
         const named = await patientsOf(message),
-          was = new Set(last?.patients ?? []);
+          was = new Set(last?.named ?? last?.patients ?? []); /* named (0.14.14): all that were targeted, the ones not treated too */
         if (
           last &&
           last.kind === kind &&
@@ -445,15 +449,20 @@ export async function handleAfter(message, kind = afterCardKind(message), { lost
           await undoRows(last.rows ?? []);
           replaces = last.card ?? null;
           same = last.patients ?? null;
+          kept = same?.length ? (last.picks ?? null) : null;
         }
       }
       let patients = same?.length
         ? (await Promise.all(same.map(u => fromUuid(u).catch(() => null)))).filter(t => t?.actor)
-        : await patientsOf(message);
-      bm = kind === "medicine" && isBattleMedicine(message, actor);
+        : (await patientsOf(message)).filter(t => !picked || t.uuid === picked);
+      /* picked: what the check was is read as it was made (the fight may be over by now) */
+      bm = picked ? !!asked.picks?.bm : kind === "medicine" && isBattleMedicine(message, actor);
       /* 0.13.10: someone else's Battle Medicine rolled on this sheet counts as theirs */
       let other = null;
-      if (kind === "medicine" && !isBattleMedicine(message, actor, { own: true })) {
+      if (picked) {
+        const healer = asked.picks?.healer ? await fromUuid(asked.picks.healer).catch(() => null) : null;
+        if (healer) other = { healer, token: asked.picks.healerToken ? await fromUuid(asked.picks.healerToken).catch(() => null) : null };
+      } else if (kind === "medicine" && !isBattleMedicine(message, actor, { own: true })) {
         if (!patients.length && token?.actor) {
           /* found live: rolled from the card with only the patient selected (nothing targeted); the card naming the roller's own token is
              the patient */
@@ -462,7 +471,23 @@ export async function handleAfter(message, kind = afterCardKind(message), { lost
         } else if (!slugsOf(actor).includes("battle-medicine") || patients.some(t => t.actor === actor || t.actor?.uuid === actor.uuid))
           other = await battleMedicineFor(message, actor, patients);
       }
-      if (other) {
+      if (kind !== "demoralize" && !picked && !kept) {
+        const who = other?.healer ?? actor,
+          takes = kind === "medicine" ? patientLimit({ bm: bm || !!other, healer: slugsOf(who), rank: who.skills?.medicine?.rank }) : 1;
+        if (patients.length > 1) {
+          /* one left targeted from the last action: an enemy or a dead one isn't the patient; still too many, and only the GM knows */
+          const fit = patients.filter(t => !t.actor.isDead && !t.actor.isEnemyOf?.(who));
+          const from = fit.length ? fit : patients;
+          if (from.length <= takes) patients = from;
+          else {
+            picks = { takes, bm: bm || !!other, healer: other?.healer?.uuid ?? null, healerToken: other?.token?.uuid ?? null, from: from.map(t => row(t, t.actor, { state: "pick", what: kind === "medicine" ? (bm || other ? "battle-medicine" : "treat-wounds") : kind, takes })) };
+            patients = [];
+          }
+        }
+      }
+      if (picks) rows.push(...picks.from);
+      else if (picked && !patients.length) tellAsker("That patient is no longer on the scene, so nothing was put on.");
+      else if (other) {
         bm = true;
         await medicine(message, rows, { healer: other.healer, healerToken: other.token, bm, patients, degree });
         rows.push({
@@ -477,11 +502,26 @@ export async function handleAfter(message, kind = afterCardKind(message), { lost
       else await treat(message, rows, { kind, healer: actor, healerToken: token, degree, patients });
       roller = actor;
       used = patients.map(t => t.uuid);
+      if (kept) {
+        picks = kept;
+        if (used.length < kept.takes) rows.push(...kept.from.filter(r => !used.includes(r.token)));
+      }
     }
   } finally {
+    if (picked) {
+      /* the rows already there, less this one's button; as many picked as one check treats: nobody else is asked about */
+      const done = rows.some(r => r.token === picked && r.state !== "error"),
+        was = (asked.rows ?? []).filter(r => !(done && r.state === "pick" && r.token === picked)),
+        /* one already immune from before got nothing by this check: another can still be picked */
+        got = new Set([...was, ...rows].filter(r => ["on", "renewed", "already"].includes(r.state)).map(r => r.token));
+      rows.unshift(...(got.size >= (asked.picks?.takes ?? 1) ? was.filter(r => r.state !== "pick") : was));
+      used = [...got];
+      picks = asked.picks;
+      replaces = asked.replaces ?? null;
+    }
     /* review 0.6.1: written for every check card, even one that made nothing, and before the card's own write, so a reroll never finds
        an older card of the same kind */
-    if (roller)
+    if (roller && (!picked || roller.flags?.[ID]?.lastAfter?.card === message.id)) /* a later check of its own is the one a reroll replaces */
       await roller
         .update({
           [`flags.${ID}.lastAfter`]: new foundry.data.operators.ForcedReplacement({
@@ -490,11 +530,13 @@ export async function handleAfter(message, kind = afterCardKind(message), { lost
             at: Date.now(),
             rows,
             patients: used,
+            ...(picks ? { picks } : {}),
+            named: [...new Set([...used, ...(await patientsOf(message)).map(t => t.uuid)])],
           }),
         })
         .catch(e => console.warn(`${ID} | lastAfter`, e));
     if (rows.length)
-      await message.update({ [`flags.${ID}.after`]: { kind, rows, undone: false, at: Date.now(), ...(replaces ? { replaces } : {}) } });
+      await message.update({ [`flags.${ID}.after`]: { kind, rows, undone: false, at: Date.now(), ...(replaces ? { replaces } : {}), ...(picks ? { picks } : {}) } });
   }
   return message.flags?.[ID]?.after ?? null;
 }
@@ -508,9 +550,16 @@ export async function undoAfter(message) {
     if (roller?.flags?.[ID]?.lastAfter?.card === message.id)
       await roller.update({ [`flags.${ID}.lastAfter.replaced`]: true }).catch(e => console.warn(`${ID} | lastAfter`, e));
     await undoRows(after.rows ?? []);
+    /* 0.14.14: a wrong pick is put right on the card: the Undo asks again */
+    if (after.picks) return { [`flags.${ID}.after.rows`]: after.picks.from, [`flags.${ID}.after.undone`]: false };
   });
 }
 undoFor("after", undoAfter);
+
+/** 0.14.14: the GM picks the patient of a check that had more creatures targeted than it treats. */
+onAsk("afterPatient", (card, d) =>
+  (card?.flags?.[ID]?.after?.rows ?? []).some(r => r.state === "pick" && r.token === d.token) ? handleAfter(card, undefined, { picked: d.token }) : false
+);
 
 /** Take off what these rows put on, and give back the Shield spell, the bonus they replaced and the frightened they raised (the GM's
     Undo; a hero point's reroll, 0.6.1). */
@@ -559,6 +608,9 @@ export function renderAfter(message, html) {
   p.style.margin = "0";
   p.textContent = words.join(" ");
   box.append(p);
+  if (game.user.isGM && !after.undone)
+    for (const r of (after.rows ?? []).filter(r => r.state === "pick"))
+      box.append(button(r.name, () => askActiveGM(message, "afterPatient", { token: r.token }), { style: "margin-top:4px;", what: "pick", data: { acmAfterPatient: r.token } }));
   if (game.user.isGM && !after.undone && (after.rows ?? []).some(r => r.effect || r.removed || r.frightened)) {
     box.append(button("Undo", () => askUndo(message, "after"), { style: "margin-top:4px;", what: "undo", data: { acmUndoAfter: "1" } }));
   }

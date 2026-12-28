@@ -252,7 +252,7 @@ export async function handleCast(message, { blocked = [], secret = [], lost = fa
       const asked = (was.rows ?? []).find(r => r.limit != null)?.limit ?? null;
       let merged = [...(was.rows ?? []).filter(r => !(["flat", "pick"].includes(r.state) && only.includes(r.token))), ...rows.map(r => (picked ? { ...r, picked: true, limit: asked } : r))];
       /* 0.14.14: as many picked as the spell takes: the others aren't asked about any more */
-      if (asked != null && pickedCount(merged) >= asked) merged = merged.map(r => (r.state === "pick" ? { ...r, state: "spare" } : r));
+      if (asked != null && pickedCount(merged) >= asked) merged = merged.map(r => (r.state === "pick" || (r.picked && r.state === "choice") ? { ...r, state: "spare" } : r)); /* nor told to drag it onto one tried before */
       await message.update({ [`flags.${ID}.buff.rows`]: merged });
     } else {
       const buff = { effect: shape.effect.name, uuid: shape.effect.uuid, mode: shape.mode, aura, rows, undone: false, at: Date.now() };

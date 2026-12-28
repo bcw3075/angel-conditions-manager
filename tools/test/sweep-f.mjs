@@ -766,6 +766,230 @@ export async function sweepF(root = new URL("../../", import.meta.url).href) {
     }
   });
 
+  /* ---------- 0.14.14: what a first-level fight uses most (an outside review) ---------- */
+  const party = (...list) => {
+    for (const x of list) x.alliance = x.type === "npc" ? "opposition" : "party";
+    for (const x of list) {
+      x.isAllyOf = o => x !== o && x.alliance === o.alliance;
+      x.isEnemyOf = o => x.alliance !== o.alliance;
+    }
+    return list;
+  };
+  /** A Treat Wounds check with these creatures targeted; it is Battle Medicine for a healer with the feat in a fight. */
+  const treatWounds = (healer, outcome, targets, action = "treat-wounds") =>
+    ChatMessage.implementation.create({
+      actor: healer,
+      token: healer.token,
+      speaker: { actor: healer.id, token: healer.token.id },
+      flags: {
+        [ID]: { targets: targets.map(t => t.token.uuid) },
+        pf2e: { context: { type: "skill-check", outcome, options: [`action:${action}`], traits: ["healing", "manipulate"] } },
+      },
+    });
+  const feat = (a, slug) => a.createEmbeddedDocuments("Item", [{ type: "feat", name: slug, system: { slug, description: { value: "" } } }]);
+  const fx = a => a.itemTypes.effect.map(e => e.name).join("; ");
+  const after = m => (m.flags[ID].after?.rows ?? []).map(r => `${r.name} ${r.state}`);
+  const pick = (m, a) => S2.askActiveGM(m, "afterPatient", { token: a.token.uuid });
+  const S2 = await from("shared.mjs");
+  for (const [uuid, name] of [
+    [AL.FX.treatWounds, "Treat Wounds Immunity"],
+    [AL.FX.battleMedicine, "Battle Medicine Immunity"],
+  ])
+    w.know({ uuid, toObject: () => ({ _id: "x", type: "effect", name, system: { rules: [], duration: { value: 1, unit: "hours" } } }) });
+  const crew = async () => {
+    const h = w.actor({ name: "Healer" }),
+      a = w.actor({ name: "Ana", hp: 10, max: 20 }),
+      b = w.actor({ name: "Bo", hp: 10, max: 20 }),
+      g = w.actor({ name: "Goblin", type: "npc" });
+    party(h, a, b, g);
+    for (const x of [a, b]) await x.increaseCondition("wounded");
+    return { h, a, b, g };
+  };
+  await check("ae: Treat Wounds with two heroes targeted waits for the GM's pick; the other keeps wounded", async () => {
+    const { h, a, b } = await crew(),
+      m = await treatWounds(h, "success", [a, b]);
+    await A.handleAfter(m, "medicine");
+    assert.deepEqual(after(m), ["Ana pick", "Bo pick"]);
+    assert.deepEqual([conds(a), conds(b), fx(a), fx(b)], ["wounded 1", "wounded 1", "", ""]);
+    assert.match(AL.afterWords(m.flags[ID].after.rows).join(" "), /pick the patient \(Ana, Bo\)/);
+    assert.deepEqual(AL.afterWords(m.flags[ID].after.rows, { gm: false }), []);
+    await pick(m, b);
+    assert.deepEqual([conds(a), conds(b), fx(a), fx(b)], ["wounded 1", "", "", "Treat Wounds"]);
+    assert.deepEqual(after(m), ["Bo on", "Bo wounded"]);
+    await pick(m, a); /* pressed late on another page: nobody else */
+    assert.equal(fx(a), "");
+    await later(() => A.undoAfter(m));
+    assert.deepEqual([conds(b), fx(b), ...after(m)], ["wounded 1", "", "Ana pick", "Bo pick"]);
+    await pick(m, a);
+    assert.deepEqual([conds(a), conds(b), fx(a), fx(b)], ["", "wounded 1", "Treat Wounds", ""]);
+  });
+  await check("ae: a goblin left targeted isn't the patient; one alone is taken as targeted", async () => {
+    const { h, a, g } = await crew(),
+      m = await treatWounds(h, "success", [g, a]);
+    await A.handleAfter(m, "medicine");
+    assert.deepEqual([fx(a), fx(g), conds(a)], ["Treat Wounds", "", ""]);
+    const m2 = await treatWounds(h, "success", [g]);
+    await A.handleAfter(m2, "medicine");
+    assert.equal(fx(g), "Treat Wounds");
+  });
+  await check("ae: a neutral villager beside a hero is asked about, not passed over", async () => {
+    const { h, a, g } = await crew();
+    g.isEnemyOf = () => false;
+    const m = await treatWounds(h, "success", [g, a]);
+    await A.handleAfter(m, "medicine");
+    assert.deepEqual(after(m), ["Goblin pick", "Ana pick"]);
+  });
+  await check("ae: Ward Medic treats two as an expert; Battle Medicine is one all the same", async () => {
+    const { h, a, b } = await crew();
+    await feat(h, "ward-medic");
+    h.skills = { medicine: { rank: 2 } };
+    const m = await treatWounds(h, "success", [a, b]);
+    await A.handleAfter(m, "medicine");
+    assert.deepEqual([fx(a), fx(b)], ["Treat Wounds", "Treat Wounds"]);
+    const c = await crew();
+    await feat(c.h, "ward-medic");
+    await feat(c.h, "battle-medicine");
+    c.h.skills = { medicine: { rank: 2 } };
+    w.fight(c.h, c.a, c.b);
+    const m2 = await treatWounds(c.h, "success", [c.a, c.b]);
+    await A.handleAfter(m2, "medicine");
+    assert.deepEqual(after(m2), ["Ana pick", "Bo pick"]);
+    await pick(m2, c.a);
+    assert.deepEqual([fx(c.a), fx(c.b), conds(c.a)], ["Battle Medicine by Healer", "", "wounded 1"]);
+    w.peace();
+  });
+  await check("ae: a hero point's reroll of a picked check stays on the picked one", async () => {
+    const { h, a, b } = await crew(),
+      m = await treatWounds(h, "failure", [a, b]);
+    await A.handleAfter(m, "medicine");
+    await pick(m, b);
+    assert.deepEqual([fx(b), conds(b)], ["Treat Wounds", "wounded 1"]);
+    const m2 = await treatWounds(h, "success", [a, b]);
+    m2.flags.pf2e.context.isReroll = true;
+    w.messages.delete(m.id);
+    await A.handleAfter(m2, "medicine");
+    assert.deepEqual([fx(a), fx(b), conds(a), conds(b)], ["", "Treat Wounds", "wounded 1", ""]);
+  });
+  await check("ae: the reroll's Undo asks again; Ward Medic beside a goblin; a pick already immune leaves the other; the fight over before the pick", async () => {
+    let { h, a, b, g } = await crew();
+    const m = await treatWounds(h, "failure", [a, b]);
+    await A.handleAfter(m, "medicine");
+    await pick(m, b);
+    const m2 = await treatWounds(h, "success", [a, b]);
+    m2.flags.pf2e.context.isReroll = true;
+    w.messages.delete(m.id);
+    await A.handleAfter(m2, "medicine");
+    await later(() => A.undoAfter(m2));
+    assert.deepEqual([fx(b), conds(b), ...after(m2)], ["", "wounded 1", "Ana pick", "Bo pick"]);
+    await pick(m2, a);
+    assert.deepEqual([fx(a), fx(b)], ["Treat Wounds", ""]);
+    /* Ana is immune now: picked by mistake, Bo can still be picked */
+    const m3 = await treatWounds(h, "success", [a, b]);
+    await A.handleAfter(m3, "medicine");
+    await pick(m3, a);
+    assert.deepEqual(after(m3), ["Bo pick", "Ana before"]);
+    await pick(m3, b);
+    assert.equal(fx(b), "Treat Wounds");
+    ({ h, a, b, g } = await crew());
+    await feat(h, "ward-medic");
+    h.skills = { medicine: { rank: 2 } };
+    await A.handleAfter(await treatWounds(h, "success", [a, g]), "medicine");
+    assert.deepEqual([fx(a), fx(g)], ["Treat Wounds", ""]);
+    ({ h, a, b } = await crew());
+    await feat(h, "battle-medicine");
+    w.fight(h, a, b);
+    const m4 = await treatWounds(h, "success", [a, b]);
+    await A.handleAfter(m4, "medicine");
+    w.peace();
+    await pick(m4, a);
+    assert.deepEqual([fx(a), conds(a)], ["Battle Medicine by Healer", "wounded 1"]);
+  });
+  await check("dy: its own persistent damage, rolled as the next turn begins, doesn't move it; the turn is the one the blow came in", async () => {
+    const h = w.actor({ name: "Hero", hp: 0 }),
+      g = w.actor({ name: "Goblin", type: "npc" }),
+      p = w.actor({ name: "Friend" });
+    let f = w.fight(h, g, p);
+    f.next();
+    const was = f.turns[0].initiative;
+    await D.knockout(h, { dropped: true, origin: h.uuid });
+    assert.equal(f.turns.find(c => c.actor === h).initiative, was);
+    w.peace();
+    const h2 = w.actor({ name: "Hero", hp: 0 });
+    f = w.fight(g, p, h2);
+    const turn = f.combatant.id;
+    f.next(); /* the queue was slow: the friend's turn by now */
+    await D.knockout(h2, { dropped: true, origin: g.uuid, turn });
+    assert.ok(f.turns.find(c => c.actor === h2).initiative > f.turns.find(c => c.actor === g).initiative);
+    w.peace();
+  });
+  await check("dy: dropped by a reaction on a friend's turn: just before that turn, not before the attacker", async () => {
+    const h = w.actor({ name: "Hero", hp: 0 }),
+      g = w.actor({ name: "Goblin", type: "npc" }),
+      p = w.actor({ name: "Friend" }),
+      f = w.fight(g, h, p);
+    f.next();
+    f.next(); /* the friend's turn */
+    const [ig, , ip] = f.turns.map(c => c.initiative);
+    await D.knockout(h, { dropped: true, origin: g.uuid });
+    const i = f.turns.find(c => c.actor === h).initiative;
+    assert.ok(i > ip && i < ig, `${i}, between ${ip} and ${ig}`);
+    w.peace();
+  });
+  await check("dy: dropped on its own turn by a reaction: its initiative stays", async () => {
+    const h = w.actor({ name: "Hero", hp: 0 }),
+      g = w.actor({ name: "Goblin", type: "npc" }),
+      f = w.fight(h, g),
+      was = f.turns[0].initiative;
+    await D.knockout(h, { dropped: true, origin: g.uuid });
+    assert.equal(f.turns.find(c => c.actor === h).initiative, was);
+    w.peace();
+  });
+  await check("dy: healed and hit to 0 again before the first job ran: wounded went up, so dying 2", async () => {
+    const h = w.actor({ name: "Hero", hp: 0 });
+    await D.knockout(h, { dropped: true });
+    assert.match(conds(h), /dying 1/);
+    await D.healedUp(h, { hp: 5 }); /* HP is 0 again by now */
+    assert.match(conds(h), /wounded 1/);
+    assert.doesNotMatch(conds(h), /dying/);
+    await D.knockout(h, { dropped: true });
+    assert.match(conds(h), /dying 2/);
+    assert.equal(await D.healedUp(h, {}), null);
+  });
+  await check("dy: Orc Ferocity needs a reaction: not when stunned, nor when the Encounter Builder saw it used", async () => {
+    const orc = async () => {
+      const h = w.actor({ name: "Orc Hero", hp: 0 });
+      await feat(h, "orc-ferocity");
+      return h;
+    };
+    const free = await orc();
+    await D.knockout(free, { dropped: true });
+    assert.deepEqual([free.system.attributes.hp.value, conds(free)], [1, "wounded 1"]);
+    const st = await orc();
+    await st.increaseCondition("stunned");
+    await D.knockout(st, { dropped: true });
+    assert.match(conds(st), /dying 1/);
+    const get = game.modules.get;
+    try {
+      for (const used of [true, false]) {
+        const h = await orc();
+        w.fight(w.actor({ name: "Goblin", type: "npc" }), h);
+        const c = game.combat.turns.find(x => x.actor === h),
+          id = c.token?.id ?? c.tokenId;
+        game.modules.get = k =>
+          k === "lythara-encounter-builder"
+            ? { active: true, api: { fight: { reactionReady: () => null, partyReactions: { list: () => [{ id, used, cant: "at 0 HP" }] } } } }
+            : get.call(game.modules, k);
+        await D.knockout(h, { dropped: true });
+        assert.equal(/dying/.test(conds(h)), used, `used: ${used}`);
+        const card = w.messages.contents?.at(-1) ?? [...w.messages].at(-1);
+        assert.equal(card.flags[ID].dyingCard.facts?.reactionSpent ?? null, used ? "Orc Ferocity" : null);
+        w.peace();
+      }
+    } finally {
+      game.modules.get = get;
+    }
+  });
+
   if (failed.length) throw new Error(`${failed.length} failed\n${failed.join("\n")}`);
   return n;
 }

@@ -239,7 +239,7 @@ export function dyingWords(e) {
       : e.spared === "bounce"
         ? " Bounce Back: no wounded (once a day)."
         : "";
-  const moved = e.moved ? ` ${n}'s initiative moves to just before ${e.moved === true ? `the one that knocked ${n} out` : e.moved}.` : "";
+  const moved = e.moved ? ` ${n}'s initiative moves to just before ${e.moved === true ? "the creature whose turn it was" : e.moved}.` : "";
   const drops = e.items
     ? ` Drops ${e.items}.${e.kept ? ` ${e.kept} stays strapped on.` : ""}`
     : e.kept
