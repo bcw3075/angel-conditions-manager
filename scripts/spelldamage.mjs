@@ -248,7 +248,7 @@ function around(message, spell, rollFacts) {
   return [...scene.tokens].filter(t =>
     t.id === caster.id
       ? own
-      : t.actor?.isOfType?.("creature") && !(rollFacts.healing && corpse(t.actor)) && feetBetween(here, spaceOf(t, size), scene.grid?.distance ?? 5) <= reach && lineOfEffect(scene, caster, t)
+      : t.actor?.isOfType?.("creature") && !(rollFacts.healing && corpse(t.actor)) && feetBetween(here, spaceOf(t, size), scene.grid?.distance ?? 5) <= reach && Math.abs((t.elevation ?? 0) - (caster.elevation ?? 0)) <= reach && lineOfEffect(scene, caster, t)
   );
 }
 
@@ -294,7 +294,9 @@ function targetsOf(message, span, spell, rollFacts) {
     const hiddenIn = inside.filter(t => t.hidden && !pickedIds.has(t.id) && (rows[t.id] || (byPlayer && !settled)));
     return { tokens: [...picked, ...hiddenIn], from: "toolbelt", area };
   }
-  if (spell?.type === "spell" && pulses(textOf(spell), spell.system?.traits?.value)) {
+  const from = message.flags?.[ID]?.spellDamage?.from;
+  /* review: a card settled by the release before this one keeps the creatures it had */
+  if (spell?.type === "spell" && (!from || from === "pulse") && pulses(textOf(spell), spell.system?.traits?.value)) {
     const tokens = around(message, spell, rollFacts);
     if (tokens.length) return { tokens, from: "pulse" };
   }

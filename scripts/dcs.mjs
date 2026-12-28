@@ -700,21 +700,24 @@ function homeOf(message, variant, tokenId, s, origin) {
   const own = `${message.id}:${variant}:${tokenId}`,
     print = `${origin}|${tokenId}|${s.statistic ?? ""}|${s.roll ?? `${s.die}:${s.value}:${s.success}`}`,
     was = homes.get(print);
-  const moved = was && was.card !== message.id && !rowOf(was.card, was.variant, tokenId);
-  const at = homes.get(own) ?? { card: message.id, variant, home: moved ? was.home : message.id, key: moved ? was.key : own };
+  /* review: a card that was deleted moved nothing, and what was moved before a reload is kept on the card itself */
+  const moved = was && was.card !== message.id && game.messages.get(was.card) && !rowOf(was.card, was.variant, tokenId),
+    kept = message.flags?.[ID]?.saveHomes?.[variant]?.[tokenId];
+  const at = homes.get(own) ?? { card: message.id, variant, home: kept?.home ?? (moved ? was.home : message.id), key: kept?.key ?? (moved ? was.key : own) };
   homes.set(print, at);
   homes.set(own, at);
   while (homes.size > 2000) homes.delete(homes.keys().next().value);
   return at;
 }
-/** After a reload: the rows the recent cards carry, so one moved from now on is still known. */
-function learnHomes() {
-  for (const m of game.messages.contents.slice(-100)) {
-    const th = m.flags?.[TOOLBELT]?.targetHelper,
-      origin = th?.item ?? m.flags?.pf2e?.origin?.uuid;
-    if (origin) for (const [v, sv] of Object.entries(th?.saveVariants ?? {})) for (const [t, s] of Object.entries(sv?.saves ?? {})) homeOf(m, v, t, s, origin);
-  }
+function learnRows(message) {
+  const th = message.flags?.[TOOLBELT]?.targetHelper,
+    origin = th?.item ?? message.flags?.pf2e?.origin?.uuid;
+  if (origin)
+    for (const [v, sv] of Object.entries(th?.saveVariants ?? {}))
+      for (const [t, s] of Object.entries(sv?.saves ?? {})) homeOf(message, v, t, s, origin);
 }
+/** After a reload: the rows the recent cards carry, so one moved from now on is still known. */
+const learnHomes = () => game.messages.contents.slice(-100).forEach(learnRows);
 /** A card's Toolbelt save rows: keep each new save on its bearer. */
 export async function onToolbeltSaves(message) {
   const th = message?.flags?.[TOOLBELT]?.targetHelper;
@@ -726,6 +729,8 @@ export async function onToolbeltSaves(message) {
       const { key, home } = homeOf(message, variant, tokenId, s, origin),
         card = game.messages.get(home) ?? message,
         mark = `${key}:${s.value}:${s.success}`;
+      if (home !== message.id && !message.flags?.[ID]?.saveHomes?.[variant]?.[tokenId])
+        await message.update({ [`flags.${ID}.saveHomes.${variant}.${tokenId}`]: { home, key } });
       if (seen.has(mark)) continue;
       seen.add(mark);
       if (seen.size > 2000) seen.delete(seen.values().next().value); /* code review CM-15 (0.13.6): bounded */
@@ -798,6 +803,8 @@ export function dcHooks() {
       later(() => onSaveCard(message)); /* 0.14.1: the module's own Escape roll is a skill check */
   });
   Hooks.on("updateChatMessage", (message, change) => {
+    /* every GM's page follows the rows: another may be the active one when they move */
+    if (game.user.isGM && foundry.utils.hasProperty(change, `flags.${TOOLBELT}.targetHelper`)) learnRows(message);
     if (!isActiveGM() || !(on() || afflictOn() || spellSavesOn() || otherSavesOn()) || !foundry.utils.hasProperty(change, `flags.${TOOLBELT}.targetHelper`))
       return;
     later(() => onToolbeltSaves(message));

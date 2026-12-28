@@ -303,12 +303,24 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     const d = await damage(me, s, 8, [g]);
     await write(d, row(1, 5));
     assert.equal(lost(g), -18, "moved, not saved again");
+    /* the page is loaded again (the module's memory is gone), then Toolbelt touches the damage card */
+    const again = await import(new URL("scripts/dcs.mjs?again", root).href);
+    await again.onToolbeltSaves(d);
+    await idle();
+    assert.equal(lost(g), -18, "not put on again after a reload");
     await write(d, row(2, 12));
     assert.equal(lost(g), -4, "rerolled into a success");
     await write(d, row(1, 6));
     const d2 = await damage(me, s, 8, [g]);
     await write(d2, row(1, 6));
     assert.equal(lost(g), -36, "a second round's save with the same die");
+    /* the chat is cleared: the same roll on a new cast is a new save */
+    const before = lost(g);
+    game.messages.delete?.(d2.id);
+    if (game.messages.get(d2.id)) await d2.delete();
+    const c3 = await cast(me, s, g);
+    await write(c3, row(1, 6));
+    assert.equal(lost(g), before - 10, "after the cards were deleted");
     globalThis.fromUuid = known;
   });
   await check("he-6 Force Barrage: three shards rolled one by one at one target all count", async () => {
@@ -492,6 +504,17 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     Object.assign(a.token, { x: 2000, y: 1000 });
     await damage(a, s, 3);
     assert.deepEqual([a, b, c, g].map(lost), [6, 3, 3, 3]);
+    b.token.elevation = 60;
+    Object.assign(b.token, { x: 2000, y: 1100 });
+    const high = lost(b);
+    const last = await damage(a, s, 3);
+    assert.equal(lost(b), high, "flying 60 feet up");
+    /* a card settled by the release before keeps its own list */
+    b.token.elevation = 0;
+    await last.update({ [`flags.${ID}.spellDamage.from`]: "toolbelt" });
+    await last.update({ [`flags.${TB}.targetHelper.targets`]: [a.token.uuid] });
+    await idle();
+    assert.equal(lost(b), high, "an old card touched again");
     for (const [n, want] of [["Garden of Healing", true], ["Heal", false], ["Earth's Bile", false]])
       assert.equal(LG.pulses(BOOK.spells[n].system.description.value, BOOK.spells[n].system.traits.value), want, n);
     assert.equal(LG.pulses("<p>A creature other than you that enters the area or ends its turn within the area takes 2d6 cold damage.</p>", ["aura"]), false);
