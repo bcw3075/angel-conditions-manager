@@ -90,6 +90,8 @@ const WHY = {
   stopped: "is no longer being Sustained",
   gm: "was ended by the GM",
   "ran-out": "has run its time",
+  overflow: "can't last through an overflow impulse",
+  unconscious: "can't last while its bearer is unconscious",
 };
 
 /** A tied item's words: "Slowed 1 on Goblin" (gm) or "Slowed 1" (a player, who may not see the creature's name). */

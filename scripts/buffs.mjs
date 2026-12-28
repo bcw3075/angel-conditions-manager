@@ -276,6 +276,8 @@ export function renderLine(message, html) {
   if (game.user.isGM && !buff.undone && (buff.rows ?? []).some(r => r.effect || r.old || r.imm)) {
     box.append(button("Undo", () => askUndo(message, "buff"), { style: "margin-top:4px;", what: "undo", data: { acmUndo: "1" } }));
   }
+  /* 0.14.11: an action's own effect is on: PF2e's button would put on a second one (it comes back with the Undo) */
+  if (buff.own && !buff.undone) for (const b of html.querySelectorAll("button[data-action=applyEffect], button[data-action=apply-effect]")) b.style.display = "none";
   const content = html.querySelector(".message-content");
   if (content) content.after(box);
   else html.append(box);

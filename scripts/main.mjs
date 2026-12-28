@@ -40,6 +40,7 @@ import { maneuverKind } from "./maneuverlogic.mjs";
 import { maneuverHooks, maneuverCardKind, handleManeuver, renderManeuver, grip, turnEdge, holdersOf } from "./maneuvers.mjs";
 import { dcHooks, renderDcs, dcsOf, setDC, rollReduce, handleReduce, recordOf } from "./dcs.mjs";
 import { renderRider, strikeHit } from "./riders.mjs";
+import { selfEffectHooks } from "./selfeffects.mjs";
 import { attackRider } from "./attackriders.mjs";
 import { asksOpen, asksSettled, auraHooks, auraSavesOn, deathPowersOf, renderDeath, sweepOld } from "./aurasaves.mjs";
 import { renderSpellSaves, renderAreaSave, riderLeft, saveReads, saveSettled, tiedHooks } from "./spellsaves.mjs";
@@ -151,7 +152,7 @@ Hooks.once("init", () => {
   });
   game.settings.register(ID, "buffs", {
     name: "Put buff spell effects on by themselves",
-    hint: "When a player or the GM casts a spell with no damage, save or attack whose text links one spell effect (Shield, Heroism, Haste, Bless, Courageous Anthem...), put it on its target, the caster, or the allies its emanation catches. The cast card says who got it and has an Undo for the GM. With PF2e Bard Helper, its songs stay its own, and an ally it leaves out only for sharing no language with the bard (an animal companion) gets the song too.",
+    hint: "When a player or the GM casts a spell with no damage, save or attack whose text links one spell effect (Shield, Heroism, Haste, Bless, Courageous Anthem...), put it on its target, the caster, or the allies its emanation catches. The cast card says who got it and has an Undo for the GM. An action's own effect (a stance, Channel Elements, Rage) goes on its user the same way when nothing has to be rolled first; a stance replaces the one before it, and stances, the kinetic aura and Rage end when their bearer falls unconscious, the kinetic aura with an overflow impulse too. With PF2e Bard Helper, its songs stay its own, and an ally it leaves out only for sharing no language with the bard (an animal companion) gets the song too.",
     scope: "world",
     config: true,
     type: Boolean,
@@ -368,6 +369,7 @@ Hooks.once("init", () => {
   turnHooks();
   dyingHooks();
   mirrorHooks();
+  selfEffectHooks(); /* 0.14.11 */
 });
 
 Hooks.on("preCreateChatMessage", (message, data, options, userId) => {

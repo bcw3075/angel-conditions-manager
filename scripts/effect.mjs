@@ -74,7 +74,7 @@ export async function restoreCopies(actor, docs, options = {}) {
 }
 
 /** Put a spell effect on a creature. opts: { caster (the casting actor), token (its token document), spell (the spell item),
-    rank (the cast rank: the effect's level), self (the creature is the caster), cast (the cast card's id) }.
+    rank (the cast rank: the effect's level), self (the creature is the caster), cast (the cast card's id), item (0.14.11: the action whose own effect it is) }.
     Answers { state, effect?, old? }: state "on" (made), "renewed" (the same caster's earlier copy replaced: a recast starts it
     again), "already" (this cast's copy is there: from this module or, within the last 10 s, from another module or PF2e's own
     card), "immune" (with immune: the trait), "missing" (the source can't be found), "choice" (it asks a choice nobody here can
@@ -82,7 +82,7 @@ export async function restoreCopies(actor, docs, options = {}) {
 export async function applyEffect(
   actor,
   uuid,
-  { caster = null, token = null, spell = null, rank = null, self = false, cast = null, selections = null } = {}
+  { caster = null, token = null, spell = null, rank = null, self = false, cast = null, selections = null, item = null } = {}
 ) {
   if (!actor || !uuid) return { state: "missing" };
   const mine = effectsFrom(actor, uuid, caster);
@@ -100,10 +100,12 @@ export async function applyEffect(
   if (data.system?.level && rank) data.system.level.value = rank;
   if (caster)
     data.system.context = {
-      origin: { actor: caster.uuid, token: token?.uuid ?? null, item: spell?.uuid ?? null, spellcasting: null, rollOptions: [] },
+      origin: { actor: caster.uuid, token: token?.uuid ?? null, item: (spell ?? item)?.uuid ?? null, spellcasting: null, rollOptions: item?.getOriginData?.().rollOptions ?? [] },
       target: { actor: actor.uuid, token: actor.getActiveTokens?.(false, true)?.[0]?.uuid ?? null },
       roll: null,
     };
+  /* 0.14.11: an action's own effect carries the action's traits, as PF2e's button gives it (a stance is told by them) */
+  if (item && data.system) data.system.traits = { ...(data.system.traits ?? {}), value: (item.system?.traits?.value ?? []).filter(t => !CONFIG.PF2E?.effectTraits || t in CONFIG.PF2E.effectTraits) };
   /* 0.14.1 (part 2): answers already known (a save's degree), by the rule's place in the effect's rules */
   if (selections)
     (data.system?.rules ?? []).forEach((r, i) => {
