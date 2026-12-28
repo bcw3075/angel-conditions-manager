@@ -43,7 +43,7 @@ Dying, wounded and unconscious by the rules: knocked out at 0 HP, damage while d
 - `deleteItem` of dying (not hushed) → `dyingLost`: wounded, unconscious kept at 0 HP. `createItem` of unconscious on a character (not hushed) → the held items dropped, with a card.
 - `pf2e.startTurn` (active GM) → `recoveryTurn`: the prompt card (`flags.<id>.recoveryTurn`) or the roll.
 - Cards: `flags.<id>.dyingCard` { kind, actor, words, snap, items, made, facts, undone }, stamped `handled`; `renderDying` draws the GM's Undo and the owner's Recovery Check button. An Undo or "Knocked out instead" click on any GM page goes to the active GM's page by shared.mjs's one request (0.13.5: `askUndo`, and `askActiveGM` with "dyingInstead"), which does it in its queue.
-- The initiative move: `initiativeBefore` (halfway to the next higher initiative, or 1 above), saved with `turnEvents: false`, then the turn saved again on the creature whose turn it is (`diff: false`), the traps doc's fix.
+- The initiative move: which place is `moverFor` (dying.mjs), given the turn read in the hook, never the attacker; then `initiativeBefore` (halfway to the next higher initiative, or 1 above), saved with `turnEvents: false`, then the turn saved again on the creature whose turn it is (`diff: false`), the traps doc's fix.
 - `treatWoundsEnds(actor)` and `putWoundedBack` (after.mjs's Treat Wounds, its Undo and a hero point's reroll).
 - API: `dyingOf`, `knockout`, `hurt`, `healedUp`, `recovery(id)`, `damageTaken(id)`, `recoveryTurn(combatant)`, `undoDying(id)`.
 
