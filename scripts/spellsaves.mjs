@@ -426,7 +426,7 @@ export async function onSpellSave(saver, save, message, slot) {
   }
   /* 0.14.11: "While a creature is frightened by this ability, it is off-guard to the gorilla": said, for a condition that did go on */
   if (r && !r.gm) {
-    const got = [...new Set(rows.filter(x => x.state === "on" && x.slug).map(x => x.slug))];
+    const got = [...new Set(rows.filter(x => x.state === "on" && x.cond).map(x => x.cond))];
     for (const t of whileIt(html, got)) if (!rows.some(x => ["gm", "rest"].includes(x.state) && x.text?.includes(t))) rows.push({ state: "rest", name, text: t, hidden: true });
   }
   /* 0.14.7: what a failed basic save adds in a plain sentence ("Creatures that fail the save also take 1d4 persistent fire damage"): its

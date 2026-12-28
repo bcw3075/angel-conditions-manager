@@ -1,0 +1,32 @@
+---
+feature: attack-riders
+files: [scripts/attackriders.mjs, scripts/attacklogic.mjs]
+functions: []
+dependsOn: [module, spell-saves, spell-damage, mirror-image]
+since: 0.14.11
+---
+What a spell attack's hit gives beyond its damage goes on the target by itself: Ignition's persistent fire on a critical hit, Tangle Vine's slower Speeds (and immobilized on a critical hit), a dazzled or deafened in the text.
+
+## Decisions
+- **Read from the spell's own words, by degree** (0.14.11): result paragraphs, or plain sentences ("On a critical success, the target is also deafened for 1 round"). A critical hit with nothing of its own gets what a hit gives.
+- **The spell's damage isn't read here**: it belongs to [spell-damage.md](spell-damage.md), and a doubling "on a critical hit" is the damage's too.
+- **A spell that also asks for a save is left alone**: its results are the save's, read by [spell-saves.md](spell-saves.md).
+- **A hit that didn't land gives nothing**: one lost to a flat check, or one that struck a Mirror Image.
+- **A hero point's reroll** takes off what the first result gave, then puts on the new result.
+- **What the module can't do is said to the GM** (a push, a penalty with no effect to put on).
+- **A linked effect goes on the target** only when the words give the target something (a penalty, a weakness); the caster's own gain is never put on the target.
+- **The Runner's attacks are the Runner's** (cm-1). Part of the spell saves setting.
+
+## How it works
+`attackRider` (main.mjs) queues `onSpellAttack` once the card's flat checks and the target's Mirror Image are queued. It gets the words of the attack's degree (`attackWords`, `attackResult`) and hands them to the save reader, `onSpellSave`, in the slot "attack", so the line, the Undo and the reroll are the save reader's own.
+
+## Checks
+- (ar-1) {live} {player} Tangle Vine hits: the target's Speeds drop by 10 feet for 1 round; a critical hit also immobilizes it; the Escape DC is on the line; the GM's Undo takes it all off.
+- (ar-2) {live} {player} Ignition critically hits: the persistent fire goes on once, beside the doubled damage; a plain hit gives none.
+- (ar-3) {live} A miss rerolled with a hero point into a hit puts the condition on; a hit rerolled into a miss takes it off.
+
+## Traps
+- "Double damage on a critical hit and 2 bleed damage" is one sentence: the doubling is the damage's, the bleed is read here.
+
+## Open items
+- An attack spell that gives the caster something (a retreat, a boon) is left to be done by hand.

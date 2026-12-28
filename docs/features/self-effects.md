@@ -1,0 +1,33 @@
+---
+feature: self-effects
+files: [scripts/selfeffects.mjs, scripts/selfeffectlogic.mjs]
+functions: []
+dependsOn: [module, effects, buffs, spell-ending]
+since: 0.14.11
+---
+An action's own effect goes on by itself when the action is used (a stance, Channel Elements, Rage), a drink's effect goes on whoever drank it, and what can't last while its bearer is unconscious, or past an overflow impulse, comes off.
+
+## Decisions
+- **An action's own effect goes on at once** (0.14.11; Rhea, 2026-12-27: the Conditions Manager should handle "all the partys powers, buffs, abilitys"). PF2e's card only offers an "Apply effect" button. A stance's effect always goes on; another action's only when its text asks for no roll and no hit first ("If you hit", "Attempt a check"), since those may not have happened. PF2e's button is hidden while the effect is on, so nobody puts on a second one.
+- **One stance at a time**: entering a stance takes the old stance off; the Undo puts the old one back.
+- **What ends unconscious**: a stance ("until you get knocked out"), the kinetic aura ("deactivates if you're knocked out") and Rage ("until you fall unconscious"), on one card with one Undo.
+- **An overflow impulse ends the kinetic aura**, and the stance impulses linked to it.
+- **A drink's effect** goes on when the text of an elixir, a mutagen or a potion links exactly one effect. It goes on the user, or on the one ally the user had targeted within 5 feet (a drink fed to a fallen friend); an enemy target never gets it. The healing roll stays PF2e's button.
+- **A choice stays the player's**: an effect that asks one isn't put on; PF2e's button asks it on the player's own page.
+- **The Runner's cards are the Runner's** (cm-1). All of this is part of the buffs setting.
+
+## How it works
+`selfEffectHooks` (main.mjs) listens on the active GM's page. `selfEffectItem` picks PF2e's self-effect card, `goesOnAtOnce` reads the action's text, and `handleSelfEffect` puts the effect on. `isDrinkCard` picks PF2e's "used" card, `drinkEffect` reads the one linked effect, and `handleDrink` picks the drinker. Both write the same `buff` record as a cast buff, with `own: true`, so [buffs.md](buffs.md) draws the line and does the Undo. What ends writes a `spellEnd` record with why "overflow" or "unconscious", which [spell-ending.md](spell-ending.md) shows and undoes.
+
+## Checks
+- (sfx-1) {live} {player} A player enters a stance from the sheet: the effect goes on, PF2e's button is gone; a second stance replaces the first; the GM's Undo brings the first back.
+- (sfx-2) {live} {player} Channel Elements puts the kinetic aura on once (with Kineticist's Companion on); an overflow impulse ends it, and the Undo brings it back.
+- (sfx-3) {live} A raging or stance-holding hero falls unconscious: the effects end on one card; the Undo brings them back.
+- (sfx-4) {live} {player} An Elixir of Life drunk, and one fed to an adjacent targeted ally: the effect lands on the drinker each time; PF2e's healing button still heals.
+
+## Traps
+- PF2e's "used" card of a consumable has no `context` and no roll options, even when it carries the healing roll.
+- Elixir of Life's effect chooses its value by `parent:origin:item` roll options, so `applyEffect` is given the item.
+
+## Open items
+- None.
