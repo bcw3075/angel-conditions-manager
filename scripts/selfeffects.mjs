@@ -4,8 +4,9 @@
    aura ends with an overflow impulse. Runs on the active GM's page. */
 import { ID, applyEffect, nameHidden } from "./effect.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
-import { esc, gmIds, isActiveGM, later, tokenOf } from "./shared.mjs";
-import { KINETIC_AURA, endsUnconscious, goesOnAtOnce, inStance, isStance, overflows } from "./selfeffectlogic.mjs";
+import { itemOf } from "./counteract.mjs";
+import { docSync, esc, gmIds, isActiveGM, later, tokenOf } from "./shared.mjs";
+import { KINETIC_AURA, drinkEffect, endsUnconscious, goesOnAtOnce, inStance, isStance, overflows } from "./selfeffectlogic.mjs";
 
 const on = () => {
   try {
@@ -30,13 +31,33 @@ export function selfEffectItem(message) {
 
 /** Put an action's own effect on its user. One that asks a choice stays with PF2e's button, which asks it on the user's own page. */
 export async function handleSelfEffect(message, item) {
-  const actor = message.actor;
-  if (!actor || message.flags?.[ID]?.buff || !/data-action="apply-?effect"/i.test(message.content ?? "")) return null; /* applied already */
-  const traits = [...(item.system?.traits?.value ?? [])],
-    token = message.token ?? tokenOf(actor),
-    uuid = item.system.selfEffect.uuid,
-    before = inStance(traits) ? (actor.itemTypes?.effect ?? []).filter(e => isStance(factsOf(e))) : [];
-  const res = await applyEffect(actor, uuid, { caster: actor, token, item, self: true, cast: message.id });
+  if (!message.actor || message.flags?.[ID]?.buff || !/data-action="apply-?effect"/i.test(message.content ?? "")) return null; /* applied already */
+  return putOn(message, item, item.system.selfEffect.uuid, message.actor, message.token ?? tokenOf(message.actor));
+}
+
+/** Is this PF2e's "used" card of an elixir, a mutagen or a potion? */
+export const isDrinkCard = message => {
+  const o = message?.flags?.pf2e?.origin;
+  return on() && o?.type === "consumable" && !o.rollOptions && !!message.actor && !message.flags?.[ID]?.buff && !ownedElsewhere(message);
+};
+/** The effect a drink's text links goes on whoever drank it: its user, or the one ally in reach they had targeted (fed to a fallen friend). */
+export async function handleDrink(message) {
+  const item = await itemOf(message),
+    uuid = drinkEffect({ html: item?.system?.description?.value, category: item?.system?.category });
+  if (!uuid || message.flags?.[ID]?.buff) return null;
+  const user = message.actor,
+    mine = message.token ?? tokenOf(user),
+    aimed = message.flags?.[ID]?.targets ?? [],
+    t = aimed.length === 1 ? docSync(aimed[0]) : null;
+  const fed = t?.actor && t.actor !== user && t.actor.isAllyOf?.(user) && mine?.object && t.object && mine.object.distanceTo(t.object) <= 5;
+  return putOn(message, item, uuid, fed ? t.actor : user, fed ? t : mine);
+}
+
+/** Put an item's effect on a creature and write the buff record its card shows, with the GM's Undo. A choice is left to PF2e's own ways. */
+async function putOn(message, item, uuid, actor, token) {
+  const stance = inStance(item.system?.traits?.value),
+    before = stance ? (actor.itemTypes?.effect ?? []).filter(e => isStance(factsOf(e))) : [];
+  const res = await applyEffect(actor, uuid, { caster: message.actor, token, item, self: actor === message.actor, cast: message.id });
   if (!["on", "renewed"].includes(res.state)) return null;
   const left = before.filter(e => actor.items.has(e.id) && e.id !== res.effect.id);
   const old = [...(res.old ?? []), ...left.map(e => e.toObject())];
@@ -58,7 +79,7 @@ export async function handleSelfEffect(message, item) {
     },
   ];
   await message.update({
-    [`flags.${ID}.buff`]: { effect: res.effect.name, uuid, mode: "self", own: true, aura: false, rows, undone: false, at: Date.now() },
+    [`flags.${ID}.buff`]: { effect: res.effect.name, uuid, mode: actor === message.actor ? "self" : "target", own: true, aura: false, rows, undone: false, at: Date.now() },
   });
   return rows;
 }
@@ -86,6 +107,7 @@ export function selfEffectHooks() {
     if (!isActiveGM()) return;
     const item = selfEffectItem(message);
     if (item) later(() => handleSelfEffect(message, item), "an action's own effect");
+    if (isDrinkCard(message)) later(() => handleDrink(message), "a drink's effect");
     /* PF2e's use card of an overflow impulse (never its damage or save cards, which come after) */
     const origin = message.flags?.pf2e?.origin;
     if (!on() || !origin || message.flags.pf2e.context || message.rolls?.length || ownedElsewhere(message) || !overflows(message.item?.system?.traits?.value)) return;

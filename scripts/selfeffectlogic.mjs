@@ -17,6 +17,13 @@ export function goesOnAtOnce({ html, traits, actionType, effect }) {
   return !/\[\[\/act|@Check\[|\bsuccess\b|\bsucceed|\bfail(?:s|ed|ure)?\b|\bhits?\b(?!\s+points?)/i.test(t.replace(/<[^>]+>/g, " "));
 }
 
+/** The effect a drink gives: the one effect the text of an elixir, a mutagen or a potion links, or null (none, or several to choose from). */
+export function drinkEffect({ html, category }) {
+  if (!["elixir", "mutagen", "potion"].includes(category)) return null;
+  const all = [...new Set([...String(html ?? "").matchAll(/@UUID\[(Compendium\.[\w-]+\.[\w-]*effects[\w-]*\.Item\.[^\]]+)\]/g)].map(m => m[1]))];
+  return all.length === 1 ? all[0] : null;
+}
+
 /** Does an effect end when its bearer is knocked out? A stance ("until you get knocked out"), the kinetic aura ("deactivates if you're
     knocked out") and Rage ("until you fall unconscious"). */
 export const endsUnconscious = e => isStance(e) || e.source === KINETIC_AURA || e.source === RAGE;

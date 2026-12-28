@@ -54,7 +54,7 @@ const slugOf = item =>
 /* ---------- which cards ---------- */
 
 /** The item a card is about, now (a consumable's card may outlive it: its uuid or source then). */
-async function itemOf(message) {
+export async function itemOf(message) {
   if (message.item) return message.item;
   const o = message.flags?.pf2e?.origin;
   if (!o) return null;

@@ -105,7 +105,7 @@ export async function applyEffect(
       roll: null,
     };
   /* 0.14.11: an action's own effect carries the action's traits, as PF2e's button gives it (a stance is told by them) */
-  if (item && data.system) data.system.traits = { ...(data.system.traits ?? {}), value: (item.system?.traits?.value ?? []).filter(t => !CONFIG.PF2E?.effectTraits || t in CONFIG.PF2E.effectTraits) };
+  if (["feat", "action"].includes(item?.type) && data.system) data.system.traits = { ...(data.system.traits ?? {}), value: (item.system?.traits?.value ?? []).filter(t => !CONFIG.PF2E?.effectTraits || t in CONFIG.PF2E.effectTraits) };
   /* 0.14.1 (part 2): answers already known (a save's degree), by the rule's place in the effect's rules */
   if (selections)
     (data.system?.rules ?? []).forEach((r, i) => {
@@ -116,13 +116,18 @@ export async function applyEffect(
   const opts = new Set([
     ...(self ? (actor.getRollOptions?.() ?? []) : []),
     ...(caster?.level != null ? [`item:origin:level:${caster.level}`] : []),
+    /* 0.14.11: a choice that rests on the item it came from (Elixir of Life: which elixir) */
+    ...(item
+      ? ["parent:origin:item", `parent:origin:item:slug:${item.slug}`, ...(data.system.context?.origin?.rollOptions ?? []).map(o => `parent:${o}`)]
+      : []),
   ]);
   for (const r of data.system?.rules ?? []) {
     if (r.key !== "ChoiceSet" || r.selection != null || !Array.isArray(r.choices)) continue;
     const preds = r.choices.map(c => JSON.stringify(c.predicate ?? [])).join(" ");
+    const known = item ? preds.replace(/"parent:origin:item\b[^"]*"/g, '"or"') : preds;
     if (
-      /\b(origin|parent|item):/.test(preds.replace(/"item:origin:level"/g, "")) ||
-      (!self && /"[^"]+"/.test(preds.replace(/"(gte|lte|gt|lt|item:origin:level)"/g, "")))
+      /\b(origin|parent|item):/.test(known.replace(/"item:origin:level"/g, "")) ||
+      (!self && /"[^"]+"/.test(known.replace(/"(or|and|not|gte|lte|gt|lt|item:origin:level)"/g, "")))
     )
       continue;
     let bad = false;
