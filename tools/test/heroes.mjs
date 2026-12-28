@@ -1,0 +1,601 @@
+/* What a first-level party really brings to a fight (0.14.11), in the stand-in world: PF2e 8.7.2's own spells, stances, drinks and effects
+   (fixtures/heroes.json), played as a table does. Each expected answer is worked out from the rules (Archives of Nethys) and the text, not
+   from the code. `node tools/test/heroes.mjs <repo>` runs them against another copy of the module. */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { world } from "./world.mjs";
+
+const ID = "angel-conditions-manager",
+  TB = "pf2e-toolbelt",
+  DEGREES = ["criticalFailure", "failure", "success", "criticalSuccess"],
+  BOOK = JSON.parse(readFileSync(new URL("./fixtures/heroes.json", import.meta.url)));
+
+export async function heroTests(root = new URL("../../", import.meta.url).href) {
+  const from = f => import(new URL(`scripts/${f}`, root).href);
+  const w = world();
+  const { later } = await from("shared.mjs");
+  foundry.applications = { ux: { TextEditor: { implementation: { enrichHTML: async t => t } } } };
+  foundry.data.operators.ForcedDeletion ??= class {};
+  const formulas = s => [...s.matchAll(/@Damage\[((?:[^[\]]|\[[^\]]*\])*)\]/g)].map(m => m[1].split("|")[0]);
+  globalThis.document = {
+    createElement: () => ({
+      querySelectorAll() {
+        return formulas(this.innerHTML).map(formula => ({ dataset: { formula } }));
+      },
+    }),
+  };
+  /* every roll the module makes itself comes to 10, so what it adds (persistent damage here comes off as 10) stands apart */
+  CONFIG.Dice.rolls[0].prototype.evaluate = async function () {
+    Object.defineProperty(this, "total", { value: 10, configurable: true, writable: true });
+    return this;
+  };
+  game.pf2e.Predicate = class {
+    constructor(p) {
+      this.p = p;
+    }
+    test(o) {
+      const has = new Set(o),
+        t = x => (typeof x === "string" ? has.has(x) : x.not ? !t(x.not) : x.or ? x.or.some(t) : x.and ? x.and.every(t) : false);
+      return (Array.isArray(this.p) ? this.p : [this.p]).every(t);
+    }
+  };
+  const BU = await from("buffs.mjs"),
+    LO = await from("logic.mjs"),
+    SD = await from("spelldamage.mjs"),
+    SS = await from("spellsaves.mjs"),
+    SL = await from("spellsavelogic.mjs"),
+    DC = await from("dcs.mjs"),
+    SE = await from("spellend.mjs"),
+    SO = await from("sources.mjs"),
+    AL = await from("auralogic.mjs");
+  const AR = await from("attackriders.mjs").catch(() => null),
+    SF = await from("selfeffects.mjs").catch(() => null); /* not in 0.14.10 */
+  DC.dcHooks();
+  SD.spellDamageHooks();
+  SE.spellEndHooks();
+  SS.tiedHooks?.();
+  SF?.selfEffectHooks();
+  Hooks.on("createChatMessage", m => {
+    if (LO.isCastCard(m))
+      later(async () => {
+        await SO.recordRunning(m);
+        await BU.handleCast(m);
+      });
+  });
+  if (AR) Hooks.on("createChatMessage", m => queueMicrotask(() => AR.attackRider(m)));
+  for (const [uuid, e] of Object.entries(BOOK.effects))
+    w.know({
+      uuid,
+      name: e.name,
+      type: "effect",
+      system: e.system,
+      toObject: () =>
+        structuredClone({ name: e.name, type: "effect", img: "", flags: {}, _stats: { compendiumSource: uuid }, system: e.system }),
+    });
+  const idle = async () => {
+    for (let i = 0; i < 8; i++) {
+      await new Promise(r => setTimeout(r, 1));
+      await later(() => null, "idle");
+    }
+  };
+
+  const failed = [];
+  let n = 0;
+  const check = async (name, fn) => {
+    try {
+      await fn();
+      n++;
+    } catch (e) {
+      failed.push(`${name}: ${String(e.message).split("\n").slice(0, 12).join("\n  ")}`);
+    }
+    w.peace();
+    canvas.scene = null;
+  };
+  const actor = (o = {}) => {
+    const a = w.actor({ hp: 50, max: 50, ...o });
+    a.alliance = a.type === "npc" ? "foe" : "party";
+    a.isAllyOf = b => a.alliance === b.alliance;
+    a.level = 1;
+    a.toggleRollOption = async () => null;
+    if (o.undead) {
+      a.modeOfBeing = "undead";
+      a.traits.add("undead");
+      a.attributes.hp.negativeHealing = true;
+    }
+    if (o.at) Object.assign(a.token, { x: o.at[0] * 100, y: o.at[1] * 100, width: 1, height: 1 });
+    return a;
+  };
+  const goblin = (o = {}) => actor({ type: "npc", name: "Goblin", ...o });
+  const merge = (a, b) => {
+    for (const [k, v] of Object.entries(b))
+      if (v && typeof v === "object" && !Array.isArray(v) && a[k] && typeof a[k] === "object") merge(a[k], v);
+      else a[k] = v;
+  };
+  let made = 0;
+  const item = (name, who, { overlay = null } = {}) => {
+    const src = structuredClone(BOOK.spells[name] ?? BOOK.actions[name] ?? BOOK.items[name]),
+      system = src.system;
+    if (overlay) merge(system, Object.values(system.overlays).find(x => x.name === overlay || x.system.time?.value === overlay).system);
+    /* SpellPF2e#prepareBaseData, 8.7.2 */
+    for (const p of Object.values(system.damage ?? {})) {
+      p.kinds = new Set(p.kinds?.length ? p.kinds : ["damage"]);
+      if (system.defense?.save?.statistic) p.kinds.add("damage");
+    }
+    /* the packs' build gives every item its slug */
+    system.slug ??= name
+      .toLowerCase()
+      .replace(/['’]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    const id = `h${++made}`;
+    return w.know({
+      id,
+      uuid: `Item.${id}`,
+      type: src.type,
+      name,
+      slug: system.slug,
+      rank: system.level?.value ?? 1,
+      actor: who,
+      flags: {},
+      system,
+      description: system.description.value,
+      spellcasting: { statistic: { dc: { value: 17 } } },
+      toObject: () => structuredClone({ name, type: src.type, flags: {}, system: src.system }),
+    });
+  };
+  const post = async (who, it, context, { flags = {}, ...more } = {}) => {
+    const m = await ChatMessage.implementation.create({
+      actor: who,
+      item: it,
+      token: who.token,
+      speaker: { token: who.token.id },
+      ...more,
+      flags: {
+        pf2e: {
+          origin: { type: it.type, uuid: it.uuid, castRank: it.rank, rollOptions: context ? [] : ["origin:action:slug:cast-a-spell"] },
+          ...(context ? { context } : { casting: { id: "x" } }),
+        },
+        ...flags,
+      },
+    });
+    await idle();
+    return m;
+  };
+  const at = list => ({ [ID]: { targets: list.map(a => a.token.uuid) } });
+  /* the marks a person sets on the damage card with PF2e Toolbelt */
+  const picks = (...list) => ({ ...at(list), [TB]: { targetHelper: { targets: list.map(a => a.token.uuid) } } });
+  const cast = (who, it, ...t) => post(who, it, null, { flags: at(t) });
+  const save = (who, it, d, { stat = it.system.defense?.save?.statistic ?? "reflex", options = [], context = {} } = {}) =>
+    post(who, it, {
+      type: "saving-throw",
+      outcome: DEGREES[d],
+      dc: { value: 17, slug: stat },
+      domains: ["saving-throw", stat],
+      options,
+      ...context,
+    });
+  const attack = (who, it, t, d, more = {}) =>
+    post(who, it, { type: "spell-attack-roll", outcome: DEGREES[d], target: { token: t.token.uuid, actor: t.uuid }, ...more });
+  const damage = (who, it, total, t = [], flags = at(t)) => {
+    const parts = Object.values(it.system.damage ?? {}),
+      r = new w.DamageRoll("1d8", total);
+    r.kinds = new Set(parts.flatMap(p => [...p.kinds]));
+    r.instances = parts.map(p => ({ type: p.type }));
+    return post(who, it, { type: "damage-roll", options: [] }, { rolls: [r], flags });
+  };
+  const persistentLink = (who, it, t, total) => {
+    const r = new w.DamageRoll("1", total);
+    r.instances = [{ type: "fire", persistent: true }];
+    return post(who, it, { type: "damage-roll", options: [] }, { rolls: [r], flags: at([t]) });
+  };
+  const lost = a => a.system.attributes.hp.value - 50;
+  const conds = a =>
+    a.itemTypes.condition
+      .map(c => `${c.slug}${c.value == null ? "" : ` ${c.value}`}`)
+      .sort()
+      .join(", ");
+  const fx = a =>
+    a.itemTypes.effect
+      .map(e => e.name)
+      .sort()
+      .join(", ");
+  const rows = m => Object.values(m.flags[ID]?.spellSaves ?? {}).flatMap(s => s.rows);
+  const me = actor({ name: "Caster" });
+
+  /* ---------- spell attacks: Player Core ---------- */
+  await check("he-1 Tangle Vine: a critical hit immobilizes and slows, a hit only slows, a miss nothing; the Undo clears it", async () => {
+    for (const [d, on, cond] of [
+      [3, "Spell Effect: Tangle Vine", "immobilized"],
+      [2, "Spell Effect: Tangle Vine", ""],
+      [1, "", ""],
+    ]) {
+      const g = goblin(),
+        s = item("Tangle Vine", me);
+      await cast(me, s, g);
+      const m = await attack(me, s, g, d);
+      assert.deepEqual([fx(g), conds(g)], [on, cond], DEGREES[d]);
+      if (d > 1) {
+        assert.ok(
+          rows(m).some(r => /Escape/.test(r.text ?? "")),
+          "the Escape isn't said"
+        );
+        await SS.undoSpellSaves(m, "attack");
+        assert.deepEqual([fx(g), conds(g)], ["", ""], "undone");
+      }
+    }
+  });
+  await check("he-2 Ignition and Needle Darts: persistent damage on a critical hit only, beside the doubled damage", async () => {
+    for (const name of ["Ignition", "Needle Darts"])
+      for (const [d, want] of [
+        [3, -26],
+        [2, -8],
+        [1, 0],
+      ]) {
+        const g = goblin(),
+          s = item(name, me);
+        await cast(me, s, g);
+        await attack(me, s, g, d);
+        await damage(me, s, 8, [g]);
+        assert.equal(lost(g), want, `${name}, ${DEGREES[d]}`);
+      }
+  });
+  await check("he-3 a spell attack rerolled with a hero point: the first result's rider comes off, the second's goes on", async () => {
+    const g = goblin(),
+      s = item("Tangle Vine", me);
+    await cast(me, s, g);
+    let m = await attack(me, s, g, 3);
+    await m.delete();
+    m = await attack(me, s, g, 1, { isReroll: true });
+    assert.deepEqual([fx(g), conds(g)], ["", ""]);
+    const h = goblin();
+    m = await attack(me, s, h, 1);
+    await m.delete();
+    await attack(me, s, h, 2, { isReroll: true });
+    assert.equal(fx(h), "Spell Effect: Tangle Vine");
+  });
+  await check("he-4 Percussive Impact deafens in its plain sentence on a critical hit only", async () => {
+    for (const [d, want] of [
+      [3, /deafened/],
+      [2, /^$/],
+    ]) {
+      const g = goblin(),
+        s = item("Percussive Impact", me);
+      await cast(me, s, g);
+      await attack(me, s, g, d);
+      assert.match(conds(g), want, DEGREES[d]);
+    }
+  });
+
+  /* ---------- saves and damage ---------- */
+  await check(
+    "he-5 Earth's Bile: the persistent damage rolled from its link first doesn't stand in for the spell's own damage",
+    async () => {
+      const g = goblin(),
+        s = item("Earth's Bile", me);
+      await cast(me, s, g);
+      await save(g, s, 1);
+      await persistentLink(me, s, g, 1);
+      await damage(me, s, 8, [g]);
+      assert.equal(lost(g), -18);
+    }
+  );
+  await check("he-6 Force Barrage: three shards rolled one by one at one target all count", async () => {
+    const g = goblin(),
+      s = item("Force Barrage", me);
+    await cast(me, s, g);
+    for (let i = 0; i < 3; i++) await damage(me, s, 3, [g]);
+    assert.equal(lost(g), -9);
+  });
+  await check(
+    "he-7 basic saves (Electric Arc, Frostbite): nothing, half, all, double; Frostbite's weakness only on a critical failure",
+    async () => {
+      for (const name of ["Electric Arc", "Frostbite"])
+        for (const [d, want] of [
+          [3, 0],
+          [2, -4],
+          [1, -8],
+          [0, -16],
+        ]) {
+          const g = goblin(),
+            s = item(name, me);
+          await cast(me, s, g);
+          await save(g, s, d);
+          await damage(me, s, 8, [g]);
+          assert.deepEqual([lost(g), fx(g)], [want, name === "Frostbite" && !d ? "Spell Effect: Frostbite" : ""], `${name}, ${DEGREES[d]}`);
+        }
+    }
+  );
+  await check("he-8 Fear by degree, and nothing on a mindless undead", async () => {
+    for (const [d, want] of [
+      [3, ""],
+      [2, "frightened 1"],
+      [1, "frightened 2"],
+      [0, "fleeing, frightened 3"],
+    ]) {
+      const g = goblin(),
+        s = item("Fear", me);
+      await cast(me, s, g);
+      await save(g, s, d);
+      assert.equal(conds(g), want);
+    }
+    const z = goblin({ undead: true }),
+      s = item("Fear", me);
+    z.attributes.immunities = [{ type: "mental" }];
+    await cast(me, s, z);
+    await save(z, s, 0);
+    assert.equal(conds(z), "");
+  });
+  await check("he-9 Grease: falling prone from its Reflex save or an Acrobatics check to Balance; an object's save never", async () => {
+    for (const [type, stat] of [
+      ["saving-throw", "reflex"],
+      ["skill-check", "acrobatics"],
+    ])
+      for (const [d, want] of [
+        [2, ""],
+        [1, "prone"],
+        [0, "prone"],
+      ]) {
+        const g = goblin(),
+          s = item("Grease", me);
+        await cast(me, s, g);
+        await save(g, s, d, { stat, options: ["area-effect", "inflicts:prone"], context: { type, domains: [stat] } });
+        assert.equal(conds(g), want, `${type} ${DEGREES[d]}`);
+      }
+    const g = goblin(),
+      s = item("Grease", me);
+    await cast(me, s, g);
+    await save(g, s, 0);
+    assert.equal(conds(g), "");
+  });
+
+  /* ---------- healing ---------- */
+  await check(
+    "he-10 Heal by kind: heals the living, harms the undead by its save, and says so when the wrong version is rolled",
+    async () => {
+      for (const [overlay, undead, want] of [
+        ["1", false, 12],
+        ["1", true, -12],
+        ["3", false, 12],
+        ["3", true, -12],
+        ["Heal (vs. Living)", false, 12],
+        ["Heal (vs. Living)", true, 0],
+        ["Heal (vs. Undead)", false, 0],
+        ["Heal (vs. Undead)", true, -12],
+      ]) {
+        const t = actor({ name: "Target", type: undead ? "npc" : "character", max: 100, undead }),
+          s = item("Heal", me, { overlay });
+        await cast(me, s, t);
+        await damage(me, s, 12, [t]);
+        if (undead) await save(t, s, 1);
+        assert.equal(lost(t), want, `${overlay} at ${undead ? "undead" : "living"}`);
+      }
+    }
+  );
+  await check("he-11 Lay on Hands: an ally is healed and gets +2 AC; the champion's own body is healed with no AC bonus", async () => {
+    const champion = actor({ name: "Champion", max: 100 }),
+      ally = actor({ name: "Ally", max: 100 }),
+      s = item("Lay on Hands", champion, { overlay: "Lay on Hands (Healing)" });
+    await cast(champion, s, ally);
+    await damage(champion, s, 6, [ally]);
+    assert.deepEqual([lost(ally), fx(ally)], [6, "Spell Effect: Lay on Hands"]);
+    await cast(champion, s, champion);
+    await damage(champion, s, 6, [champion]);
+    assert.deepEqual([lost(champion), fx(champion)], [6, ""]);
+  });
+  await check(
+    "he-12 Garden of Healing heals those picked; when it ends they can't be healed by another for 10 minutes; the Undo clears that",
+    async () => {
+      const a = actor({ name: "Healer", max: 100 }),
+        b = actor({ name: "Ally", max: 100 }),
+        s = item("Garden of Healing", a);
+      await cast(a, s);
+      await damage(a, s, 3, [], picks(a, b));
+      assert.deepEqual([lost(a), lost(b)], [3, 3]);
+      await w.pass(61);
+      await idle();
+      const ended = w.cards("spellEnd").at(-1);
+      assert.deepEqual([fx(a), fx(b)], ["Spell Effect: Garden of Healing", "Spell Effect: Garden of Healing"]);
+      await cast(a, s);
+      await damage(a, s, 3, [], picks(b));
+      assert.equal(lost(b), 3, "healed again inside the 10 minutes");
+      await SE.undoSpellEnd(ended);
+      assert.equal(fx(b), "");
+    }
+  );
+  const table = (...list) => {
+    const tokens = [],
+      scene = { id: "s1", grid: { size: 100, distance: 5 }, tokens, regions: [] };
+    tokens.contents = tokens;
+    tokens.get = i => tokens.find(t => t.id === i);
+    canvas.scene = scene;
+    for (const a of list) {
+      a.token.parent = scene;
+      tokens.push(a.token);
+    }
+    return scene;
+  };
+  const area = (scene, card, it, areaShape, x, y, feet) => {
+    const r = {
+      id: `r${++made}`,
+      parent: scene,
+      flags: { pf2e: { messageId: card.id, origin: { type: "spell", uuid: it.uuid }, areaShape } },
+      testPoint: p => Math.hypot(p.x - x * 100, p.y - y * 100) <= feet * 20,
+    };
+    scene.regions.push(r);
+    Hooks.call("createRegion", r);
+  };
+  await check("he-13 an emanation follows its caster: after a move, the allies beside them now are healed", async () => {
+    const a = actor({ name: "Healer", max: 100, at: [10, 10] }),
+      b = actor({ name: "Near", max: 100, at: [11, 10] }),
+      c = actor({ name: "Far", max: 100, at: [21, 10] }),
+      scene = table(a, b, c),
+      s = item("Garden of Healing", a),
+      m = await cast(a, s);
+    area(scene, m, s, "emanation", 10.5, 10.5, 12);
+    await damage(a, s, 3, [], picks(a, b));
+    await w.pass(6);
+    Object.assign(a.token, { x: 2000, y: 1000 });
+    await damage(a, s, 3, [], picks(c));
+    assert.deepEqual([lost(b), lost(c)], [3, 3]);
+  });
+  await check("he-14 a sustained burst aimed anew each round (Earth's Bile) strikes who is in the new burst, not the old one", async () => {
+    const a = actor({ name: "Caster", at: [10, 10] }),
+      g = goblin({ at: [20, 20] }),
+      h = goblin({ at: [30, 30] }),
+      scene = table(a, g, h),
+      s = item("Earth's Bile", a),
+      m = await cast(a, s);
+    w.fight(a, g, h);
+    area(scene, m, s, "burst", 20.5, 20.5, 10);
+    await damage(a, s, 6);
+    await save(g, s, 2);
+    await w.pass(6);
+    area(scene, m, s, "burst", 30.5, 30.5, 10);
+    await damage(a, s, 6);
+    await save(h, s, 2);
+    assert.deepEqual([lost(g), lost(h)], [-3, -3]);
+  });
+  await check("he-15 an impulse's area damage (Flying Flame) waits for its save", async () => {
+    const g = goblin(),
+      s = item("Flying Flame", me),
+      r = new w.DamageRoll("1d6", 4);
+    r.instances = [{ type: "fire" }];
+    await post(me, s, { type: "damage-roll", options: [] }, { rolls: [r], flags: at([g]) });
+    assert.equal(lost(g), 0);
+    await save(g, s, 1, { stat: "reflex" });
+    assert.equal(lost(g), -4);
+  });
+  await check("he-16 Runic Weapon: the one weapon an ally holds is taken; with two the choice is asked", async () => {
+    const weapon = (a, id) =>
+        a.items.set(id, { id, _id: id, type: "weapon", category: "simple", flags: {}, system: { traits: {} }, getRollOptions: () => [] }),
+      a = actor({ name: "Fighter" }),
+      s = item("Runic Weapon", me);
+    weapon(a, "sword");
+    let m = await cast(me, s, a);
+    assert.equal(m.flags[ID].buff.rows[0].state, "on");
+    weapon(a, "dagger");
+    m = await cast(me, item("Runic Weapon", me), a);
+    assert.equal(m.flags[ID].buff.rows[0].state, "choice");
+  });
+
+  /* ---------- an action's own effect ---------- */
+  const use = async (a, name, { plain = false } = {}) => {
+    const it = item(name, a);
+    a.items.set(it.id, it);
+    const m = await ChatMessage.implementation.create({
+      actor: a,
+      item: it,
+      token: a.token,
+      speaker: { token: a.token.id },
+      content: '<button type="button" data-action="applyEffect"></button>',
+      flags: { pf2e: { origin: { type: it.type, uuid: it.uuid }, ...(plain ? {} : { context: { type: "self-effect", item: it.id } }) } },
+    });
+    await idle();
+    return m;
+  };
+  await check(
+    "he-17 a stance goes on as it is entered and the old one goes; the Undo brings it back; a hit-first action waits",
+    async () => {
+      const a = actor({ name: "Monk" });
+      await use(a, "Channeler's Stance");
+      assert.equal(fx(a), "Effect: Channeler's Stance");
+      const m = await use(a, "Wolf Stance");
+      assert.equal(fx(a), "Stance: Wolf Stance");
+      await BU.undo(m);
+      await idle();
+      assert.equal(fx(a), "Effect: Channeler's Stance");
+      await use(a, "Intimidating Strike");
+      assert.equal(fx(a), "Effect: Channeler's Stance");
+    }
+  );
+  await check("he-18 Channel Elements puts the kinetic aura on; an overflow impulse ends it; the Undo brings it back", async () => {
+    const a = actor({ name: "Kineticist" });
+    await use(a, "Channel Elements");
+    assert.equal(fx(a), "Effect: Kinetic Aura");
+    await use(a, "Hail of Splinters", { plain: true });
+    assert.equal(fx(a), "");
+    await SE.undoSpellEnd(w.cards("spellEnd").at(-1));
+    await idle();
+    assert.equal(fx(a), "Effect: Kinetic Aura");
+  });
+  await check("he-19 knocked unconscious: a stance, the kinetic aura and Rage end on one card, one Undo", async () => {
+    const a = actor({ name: "Barbarian" });
+    a.toggleRollOption = async () => null;
+    for (const x of ["Wolf Stance", "Channel Elements", "Rage"]) await use(a, x);
+    const before = fx(a),
+      cards = w.cards("spellEnd").length;
+    assert.match(before, /Aura.*Rage.*Wolf/);
+    await a.createEmbeddedDocuments("Item", [{ type: "condition", name: "Unconscious", system: { slug: "unconscious" } }]);
+    await idle();
+    assert.doesNotMatch(fx(a), /Aura|Wolf|Effect: Rage(?:,|$)/);
+    assert.equal(w.cards("spellEnd").length, cards + 1);
+    await SE.undoSpellEnd(w.cards("spellEnd").at(-1));
+    await idle();
+    assert.equal(fx(a), before);
+  });
+  await check("he-20 a drink's effect goes on whoever drank it: the user, or the ally in reach it was fed to, never an enemy", async () => {
+    for (const [name, fed, on] of [
+      ["Elixir of Life (Minor)", null, "me"],
+      ["Bestial Mutagen (Lesser)", null, "me"],
+      ["Healing Potion (Minor)", null, null],
+      ["Elixir of Life (Minor)", "ally", "ally"],
+      ["Elixir of Life (Minor)", "foe", "me"],
+    ]) {
+      const a = actor({ name: "Drinker" }),
+        who = { me: a, ally: actor({ name: "Ally" }), foe: goblin() };
+      for (const x of Object.values(who)) x.token.object = { distanceTo: () => 5 };
+      const it = item(name, a);
+      await ChatMessage.implementation.create({
+        actor: a,
+        token: a.token,
+        speaker: { token: a.token.id },
+        content: "",
+        flags: { pf2e: { origin: { type: "consumable", uuid: it.uuid } }, ...at(fed ? [who[fed]] : []) },
+      });
+      await idle();
+      assert.deepEqual(
+        Object.entries(who)
+          .filter(([, x]) => fx(x))
+          .map(([k]) => k),
+        on ? [on] : [],
+        `${name}, fed to ${fed ?? "nobody"}`
+      );
+    }
+  });
+
+  /* ---------- what a monster's words say, read whole ---------- */
+  const words = (own, slugs) => {
+    const html = BOOK.powers[own].html;
+    return slugs ? SL.whileIt(html, slugs) : SL.readSaves(html, { basic: /\|basic/.test(html) });
+  };
+  await check("he-21 a swarm's bites say the venom a failed save brings; a display's off-guard while frightened is said", async () => {
+    assert.match(JSON.stringify(words("Centipede Swarm: Swarming Bites").degrees[1]), /centipede swarm venom/i);
+    assert.match(words("Gorilla: Frightening Display", ["frightened"]).join(" "), /off-guard/i);
+    assert.deepEqual(words("Gorilla: Frightening Display", ["prone"]), []);
+  });
+  await check("he-22 powers at death are read however they are worded", async () => {
+    for (const [k, name] of [
+      ["Tooth Fairy Swarm: Plaque Burst", "Tooth Fairy Swarm"],
+      ["Flaming Skull: Fiery Explosion", "Flaming Skull"],
+    ])
+      assert.ok(AL.deathPower(BOOK.powers[k].html, { name }), k);
+  });
+
+  if (failed.length) throw new Error(`${failed.length} failed\n${failed.join("\n")}`);
+  return n;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const other = process.argv[2] ? pathToFileURL(`${process.argv[2].replace(/\/$/, "")}/`).href : undefined;
+  heroTests(other).then(
+    n => {
+      console.log(`heroes: ${n} checks passed`);
+      process.exit(0);
+    },
+    e => {
+      console.error(e.message);
+      process.exit(1);
+    }
+  );
+}

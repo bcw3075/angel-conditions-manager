@@ -1,0 +1,1998 @@
+{
+ "spells": {
+  "Tangle Vine": {
+   "type": "spell",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "traits": {
+     "value": [
+      "attack",
+      "cantrip",
+      "concentrate",
+      "manipulate",
+      "plant",
+      "wood"
+     ]
+    },
+    "damage": {},
+    "defense": null,
+    "area": null,
+    "target": {
+     "value": "1 creature"
+    },
+    "range": {
+     "value": "30 feet"
+    },
+    "duration": {
+     "sustained": false,
+     "value": ""
+    },
+    "time": {
+     "value": "2"
+    },
+    "description": {
+     "value": "<p>A vine appears from thin air, flicking from your hand and lashing itself to the target. Attempt a spell attack roll against the target.</p>\n<p>@UUID[Compendium.pf2e.spell-effects.Item.TwtUIEyenrtAbeiX]{Spell Effect: Tangle Vine}</p>\n<hr />\n<p><strong>Critical Success</strong> The target gains the @UUID[Compendium.pf2e.conditionitems.Item.Immobilized]{Immobilized} condition and takes a –10-foot circumstance penalty to its Speeds for 1 round. It can attempt to @UUID[Compendium.pf2e.actionspf2e.Item.SkZAQRkLLkmBQNB9]{Escape} against your spell DC to remove the penalty and the immobilized condition.</p>\n<p><strong>Success</strong> The target takes a –10-foot circumstance penalty to its Speeds for 1 round. It can attempt to Escape against your spell DC to remove the penalty.</p>\n<p><strong>Failure</strong> The target is unaffected.</p>\n<hr />\n<p><strong>Heightened (2nd)</strong> The effects last for 2 rounds.</p>\n<p><strong>Heightened (4th)</strong> The effects last for 1 minute.</p>"
+    }
+   }
+  },
+  "Ignition": {
+   "type": "spell",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "traits": {
+     "value": [
+      "attack",
+      "cantrip",
+      "concentrate",
+      "fire",
+      "manipulate"
+     ]
+    },
+    "damage": {
+     "cQDyW0QpjJ38MlSi": {
+      "applyMod": false,
+      "category": null,
+      "formula": "2d4",
+      "kinds": [
+       "damage"
+      ],
+      "materials": [],
+      "type": "fire"
+     }
+    },
+    "defense": null,
+    "area": null,
+    "target": {
+     "value": "1 creature"
+    },
+    "range": {
+     "value": "30 feet"
+    },
+    "duration": {
+     "sustained": false,
+     "value": ""
+    },
+    "time": {
+     "value": "2"
+    },
+    "overlays": {
+     "eOCNn2ohYAvsYZjn": {
+      "_id": "eOCNn2ohYAvsYZjn",
+      "overlayType": "override",
+      "sort": 1,
+      "system": {}
+     },
+     "xYyA7CV1GaFTRjBQ": {
+      "_id": "xYyA7CV1GaFTRjBQ",
+      "name": "Ignition (Melee)",
+      "overlayType": "override",
+      "sort": 2,
+      "system": {
+       "damage": {
+        "cQDyW0QpjJ38MlSi": {
+         "formula": "2d6"
+        }
+       },
+       "heightening": {
+        "damage": {
+         "cQDyW0QpjJ38MlSi": "1d6"
+        }
+       },
+       "range": {
+        "value": "touch"
+       }
+      }
+     }
+    },
+    "description": {
+     "value": "<p>You snap your fingers and point at a target, which begins to smolder. Make a spell attack roll against the target's AC, dealing 2d4 fire damage on a hit. If the target is within your melee reach, you can choose to make a melee spell attack with the flame instead of a ranged spell attack, which increases all the spell's damage dice to d6s.</p><hr /><p><strong>Critical Success</strong> The target takes double damage and 1d4 persistent fire damage.</p>\n<p><strong>Success</strong> The target takes full damage.</p><hr /><p><strong>Heightened (+1)</strong> The initial damage increases by 1d4 and the persistent fire damage on a critical hit increases by 1d4.</p>\n<p>@Damage[(@item.rank)d4[persistent,fire]]{Scaling Persistent Fire Damage}</p>\n<p>@Damage[(@item.rank)d6[persistent,fire]]{Scaling Persistent Fire Damage (Melee)}</p>"
+    }
+   }
+  },
+  "Needle Darts": {
+   "type": "spell",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "traits": {
+     "value": [
+      "attack",
+      "cantrip",
+      "concentrate",
+      "manipulate",
+      "metal"
+     ]
+    },
+    "damage": {
+     "71hLuboTBYkwkqiR": {
+      "applyMod": false,
+      "category": null,
+      "formula": "3d4",
+      "kinds": [
+       "damage"
+      ],
+      "materials": [],
+      "type": "piercing"
+     }
+    },
+    "defense": null,
+    "area": null,
+    "target": {
+     "value": "1 creature"
+    },
+    "range": {
+     "value": "60 feet"
+    },
+    "duration": {
+     "sustained": false,
+     "value": ""
+    },
+    "time": {
+     "value": "2"
+    },
+    "overlays": {
+     "1gZuxDZYlG9YSzyW": {
+      "_id": "1gZuxDZYlG9YSzyW",
+      "name": "Needle Darts (Adamantine)",
+      "overlayType": "override",
+      "sort": 2,
+      "system": {
+       "damage": {
+        "71hLuboTBYkwkqiR": {
+         "category": null,
+         "materials": [
+          "adamantine"
+         ]
+        }
+       }
+      }
+     },
+     "E2DbTTDjNlTp0ztA": {
+      "_id": "E2DbTTDjNlTp0ztA",
+      "name": "Needle Darts (Silver)",
+      "overlayType": "override",
+      "sort": 4,
+      "system": {
+       "damage": {
+        "71hLuboTBYkwkqiR": {
+         "category": null,
+         "materials": [
+          "silver"
+         ]
+        }
+       }
+      }
+     },
+     "ZbRcMkLoWzgq5XvU": {
+      "_id": "ZbRcMkLoWzgq5XvU",
+      "name": "Needle Darts (Cold Iron)",
+      "overlayType": "override",
+      "sort": 3,
+      "system": {
+       "damage": {
+        "71hLuboTBYkwkqiR": {
+         "category": null,
+         "materials": [
+          "cold-iron"
+         ]
+        }
+       }
+      }
+     },
+     "hk5Z57VxDZI5WAgq": {
+      "_id": "hk5Z57VxDZI5WAgq",
+      "name": "Needle Darts",
+      "overlayType": "override",
+      "sort": 1,
+      "system": {}
+     }
+    },
+    "description": {
+     "value": "<p>You shape three needles out of a piece of metal in your possession and send them flying in a tight group toward one target. Make a spell attack roll against your target's AC. The needles deal 3d4 piercing damage and might cause bleeding.</p>\n<p>The needles impart any special properties of the metal that forms them; for instance, cold iron needles deal additional damage to creatures with weakness to cold iron. All the needles are made of the same metal, and the metal returns to you after the attack.</p><hr /><p><strong>Critical Success</strong> The target takes double damage and @Damage[(@item.level)[bleed]] damage.</p>\n<p><strong>Success</strong> The target takes full damage.</p><hr /><p><strong>Heightened (+1)</strong> You send one additional needle, increasing the regular damage by 1d4 and increasing the persistent bleed damage on a critical hit by 1.</p>"
+    }
+   }
+  },
+  "Earth's Bile": {
+   "type": "spell",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "traits": {
+     "value": [
+      "animist",
+      "earth",
+      "fire",
+      "focus"
+     ]
+    },
+    "damage": {
+     "INFFw4nT75jXjS4B": {
+      "applyMod": false,
+      "category": null,
+      "formula": "1d4",
+      "kinds": [
+       "damage"
+      ],
+      "materials": [],
+      "type": "fire"
+     },
+     "Ri9pmfc1Jkvm7j0x": {
+      "applyMod": false,
+      "category": null,
+      "formula": "1d4",
+      "kinds": [
+       "damage"
+      ],
+      "materials": [],
+      "type": "bludgeoning"
+     }
+    },
+    "defense": {
+     "save": {
+      "basic": true,
+      "statistic": "reflex"
+     }
+    },
+    "area": {
+     "type": "burst",
+     "value": 10
+    },
+    "target": {
+     "value": ""
+    },
+    "range": {
+     "value": "30 feet"
+    },
+    "duration": {
+     "sustained": true,
+     "value": "1 minute"
+    },
+    "time": {
+     "value": "1"
+    },
+    "description": {
+     "value": "<p>Your apparition is the will of lava and magma made manifest, the earth's molten blood unleashing devastating bursts of liquid stone and unquenchable fire at your command. When you Cast this Spell and the first time you Sustain it each round thereafter, choose an area within range. Each creature in the area takes 1d4 fire damage, 1d4 bludgeoning damage, and @Damage[(ceil(@item.rank/2))[persistent,fire]] damage (the persistent fire damage is negated on a successful save).</p><hr /><p><strong>Heightened (+2)</strong> The fire and bludgeoning damage each increase by 1d4, and the persistent fire damage increases by 1.</p>"
+    }
+   }
+  },
+  "Grease": {
+   "type": "spell",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "traits": {
+     "value": [
+      "concentrate",
+      "manipulate"
+     ]
+    },
+    "damage": {},
+    "defense": null,
+    "area": null,
+    "target": {
+     "value": "4 contiguous 5-foot squares or 1 object of 1 Bulk or less"
+    },
+    "range": {
+     "value": "30 feet"
+    },
+    "duration": {
+     "sustained": false,
+     "value": "1 minute"
+    },
+    "time": {
+     "value": "2"
+    },
+    "description": {
+     "value": "<p>You conjure grease, choosing an area or target.</p><ul><li><p><strong>Area</strong> <strong>[4 contiguous @Template[square|distance:5]{5-foot squares}]</strong> All solid ground in the area is covered with grease. Each creature standing on the greasy surface must succeed at a @Check[reflex|against:spell|options:area-effect,inflicts:prone] save or an @Check[acrobatics|against:spell|rollerRole:target|options:area-effect,inflicts:prone] check against your spell DC or fall @UUID[Compendium.pf2e.conditionitems.Item.Prone]{Prone}. Creatures using an action to move onto the greasy surface during the spell's duration must attempt either a @Check[reflex|against:spell|options:area-effect,action:balance] save or an @Check[acrobatics|against:spell|rollerRole:target|options:area-effect,action:balance] check to @UUID[Compendium.pf2e.actionspf2e.Item.M76ycLAqHoAgbcej]{Balance}. A creature that Steps or Crawls doesn't have to attempt a check or save.</p></li><li><p><strong>Target</strong> <strong>[1 object of Bulk 1 or less]</strong> If you Cast the Spell on an unattended object, anyone trying to pick up the object must succeed at an @Check[acrobatics|against:spell|rollerRole:target] check or @Check[reflex|against:spell] save against your spell DC to do so. If you target an attended object, the creature that has the object must attempt an Acrobatics check or Reflex save. On a failure, the holder or wielder takes a –2 circumstance penalty to all checks that involve using the object; on a critical failure, the holder or wielder releases the item. The object lands in an adjacent square of the GM's choice. If you Cast this Spell on a worn object, the wearer gains a +2 circumstance bonus to Fortitude saves against attempts to @UUID[Compendium.pf2e.actionspf2e.Item.PMbdMWc2QroouFGD]{Grapple} them.</p>\n<p>@UUID[Compendium.pf2e.spell-effects.Item.HoXZUuIjIPARIapt]{Spell Effect: Grease}</p></li></ul>"
+    }
+   }
+  },
+  "Garden of Healing": {
+   "type": "spell",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "traits": {
+     "value": [
+      "animist",
+      "aura",
+      "emotion",
+      "focus",
+      "healing",
+      "mental"
+     ]
+    },
+    "damage": {
+     "J1hHMzwleLLa292j": {
+      "applyMod": false,
+      "category": null,
+      "formula": "1d4",
+      "kinds": [
+       "healing"
+      ],
+      "materials": [],
+      "type": "untyped"
+     }
+    },
+    "defense": null,
+    "area": {
+     "type": "emanation",
+     "value": 10
+    },
+    "target": {
+     "value": ""
+    },
+    "range": {
+     "value": ""
+    },
+    "duration": {
+     "sustained": true,
+     "value": "1 minute"
+    },
+    "time": {
+     "value": "1"
+    },
+    "description": {
+     "value": "<p>Spirits of comfort and respite swirl around you, trailing visions of growing grass and blooming blossoms. When you cast this spell and the first time you Sustain it on each subsequent round, you generate a pulse of renewing energy that heals each creature within the emanation for 1d4 Hit Points. The calm of this effect lingers; once this spell ends, any creature that has been affected by its healing gains a +1 circumstance bonus to saves against emotion effects for 10 minutes but does not receive any healing from additional castings of the spell while the bonus persists.</p>\n<p>@UUID[Compendium.pf2e.spell-effects.Item.JhxAUu3JEyERedMd]{Spell Effect: Garden of Healing}</p><hr /><p><strong>Heightened (+1)</strong> The healing granted by the spell's pulse increases by 1d4 Hit Points.</p>"
+    }
+   }
+  },
+  "Force Barrage": {
+   "type": "spell",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "traits": {
+     "value": [
+      "concentrate",
+      "force",
+      "manipulate"
+     ]
+    },
+    "damage": {
+     "0": {
+      "applyMod": false,
+      "category": null,
+      "formula": "1d4+1",
+      "kinds": [
+       "damage"
+      ],
+      "materials": [],
+      "type": "force"
+     }
+    },
+    "defense": null,
+    "area": null,
+    "target": {
+     "value": "1 creature"
+    },
+    "range": {
+     "value": "120 feet"
+    },
+    "duration": {
+     "sustained": false,
+     "value": ""
+    },
+    "time": {
+     "value": "1 to 3"
+    },
+    "overlays": {},
+    "description": {
+     "value": "<p>You fire a shard of solidified magic toward a creature that you can see. It automatically hits and deals 1d4+1 force damage. For each additional action you use when Casting the Spell, increase the number of shards you shoot by one, to a maximum of three shards for 3 actions. You choose the target for each shard individually. If you shoot more than one shard at the same target, combine the damage before applying bonuses or penalties to damage, resistances, weaknesses, and so forth.</p>\n<hr />\n<p><strong>Heightened (+2)</strong> You fire one additional shard with each action you spend.</p>"
+    }
+   }
+  },
+  "Fear": {
+   "type": "spell",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "traits": {
+     "value": [
+      "concentrate",
+      "emotion",
+      "fear",
+      "manipulate",
+      "mental"
+     ]
+    },
+    "damage": {},
+    "defense": {
+     "save": {
+      "basic": false,
+      "statistic": "will"
+     }
+    },
+    "area": null,
+    "target": {
+     "value": "1 creature"
+    },
+    "range": {
+     "value": "30 feet"
+    },
+    "duration": {
+     "sustained": false,
+     "value": "varies"
+    },
+    "time": {
+     "value": "2"
+    },
+    "description": {
+     "value": "<p>You plant fear in the target; it must attempt a Will save.</p>\n<hr />\n<p><strong>Critical Success</strong> The target is unaffected.</p>\n<p><strong>Success</strong> The target is @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 1}.</p>\n<p><strong>Failure</strong> The target is @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 2}.</p>\n<p><strong>Critical Failure</strong> The target is @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 3} and @UUID[Compendium.pf2e.conditionitems.Item.Fleeing]{Fleeing} for 1 round.</p>\n<hr />\n<p><strong>Heightened (3rd)</strong> You can target up to five creatures.</p>"
+    }
+   }
+  },
+  "Lay on Hands": {
+   "type": "spell",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "traits": {
+     "value": [
+      "champion",
+      "focus",
+      "healing",
+      "manipulate",
+      "vitality"
+     ]
+    },
+    "damage": {},
+    "defense": null,
+    "area": null,
+    "target": {
+     "value": "1 willing living creature or 1 undead creature"
+    },
+    "range": {
+     "value": "touch"
+    },
+    "duration": {
+     "sustained": false,
+     "value": ""
+    },
+    "time": {
+     "value": "1"
+    },
+    "overlays": {
+     "a33QUFoKgoOprovO": {
+      "name": "Lay on Hands (Vs. Undead)",
+      "overlayType": "override",
+      "sort": 2,
+      "system": {
+       "damage": {
+        "37YW4ZGhxx7Y2mdI": {
+         "applyMod": false,
+         "category": null,
+         "formula": "1d6",
+         "kinds": [
+          "damage"
+         ],
+         "materials": [],
+         "type": "vitality"
+        }
+       },
+       "defense": {
+        "save": {
+         "basic": true,
+         "statistic": "fortitude"
+        }
+       },
+       "heightening": {
+        "damage": {
+         "37YW4ZGhxx7Y2mdI": "1d6"
+        },
+        "interval": 1,
+        "type": "interval"
+       }
+      }
+     },
+     "uLuOg62dVyxvbW66": {
+      "name": "Lay on Hands (Healing)",
+      "overlayType": "override",
+      "sort": 1,
+      "system": {
+       "damage": {
+        "b39tbePoPlJSzLku": {
+         "applyMod": false,
+         "category": null,
+         "formula": "6",
+         "kinds": [
+          "healing"
+         ],
+         "materials": [],
+         "type": "vitality"
+        }
+       },
+       "defense": null,
+       "heightening": {
+        "damage": {
+         "b39tbePoPlJSzLku": "6"
+        },
+        "interval": 1,
+        "type": "interval"
+       }
+      }
+     }
+    },
+    "description": {
+     "value": "<p>Your hands become infused with powerful vitality, capable of healing a living creature or damaging an undead creature with a touch.</p><ul><li><strong>Willing Living Creature</strong> The target regains 6 Hit Points. If the target is someone other than yourself, it also gains a +2 status bonus to AC for 1 round.</li><li><strong>Undead Creature</strong> The target takes 1d6 vitality damage with a basic Fortitude save; on a failure, the target also takes a –2 status penalty to AC for 1 round.</li></ul><hr /><p><strong>Heightened (+1)</strong> The amount of healing increases by 6, and the damage to an undead target increases by 1d6.</p>\n<p>@UUID[Compendium.pf2e.spell-effects.Item.lyLMiauxIVUM3oF1]{Spell Effect: Lay on Hands}</p>"
+    }
+   }
+  },
+  "Runic Weapon": {
+   "type": "spell",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "traits": {
+     "value": [
+      "concentrate",
+      "manipulate"
+     ]
+    },
+    "damage": {},
+    "defense": null,
+    "area": null,
+    "target": {
+     "value": "1 weapon that is unattended or wielded by a willing creature"
+    },
+    "range": {
+     "value": "touch"
+    },
+    "duration": {
+     "sustained": false,
+     "value": "1 minute"
+    },
+    "time": {
+     "value": "2"
+    },
+    "description": {
+     "value": "<p>The weapon glimmers with magic as temporary runes carve down its length. The target becomes a <em>+1 striking weapon</em>, gaining a +1 item bonus to attack rolls and increasing the number of weapon damage dice to two.</p>\n<hr />\n<p><strong>Heightened (6th)</strong> The weapon is <em>+2 greater striking</em>.</p>\n<p><strong>Heightened (9th)</strong> The weapon is <em>+3 major striking</em>.</p>\n<p>@UUID[Compendium.pf2e.spell-effects.Item.GnWkI3T3LYRlm3X8]{Spell Effect: Runic Weapon}</p>"
+    }
+   }
+  },
+  "Heal": {
+   "type": "spell",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "traits": {
+     "value": [
+      "healing",
+      "manipulate",
+      "vitality"
+     ]
+    },
+    "damage": {
+     "0": {
+      "applyMod": false,
+      "category": null,
+      "formula": "1d8",
+      "kinds": [
+       "damage",
+       "healing"
+      ],
+      "materials": [],
+      "type": "vitality"
+     }
+    },
+    "defense": {
+     "save": {
+      "basic": true,
+      "statistic": "fortitude"
+     }
+    },
+    "area": null,
+    "target": {
+     "value": "1 willing living creature or 1 undead"
+    },
+    "range": {
+     "value": "varies"
+    },
+    "duration": {
+     "sustained": false,
+     "value": ""
+    },
+    "time": {
+     "value": "1 to 3"
+    },
+    "overlays": {
+     "37gy7l19tik74o4s": {
+      "name": "Heal (vs. Living)",
+      "overlayType": "override",
+      "sort": 2,
+      "system": {
+       "damage": {
+        "0": {
+         "formula": "1d8+8",
+         "kinds": [
+          "healing"
+         ]
+        }
+       },
+       "defense": null,
+       "heightening": {
+        "damage": {
+         "0": "1d8+8"
+        }
+       },
+       "range": {
+        "value": "30 feet"
+       },
+       "time": {
+        "value": "2"
+       },
+       "traits": {
+        "value": [
+         "concentrate",
+         "healing",
+         "manipulate",
+         "vitality"
+        ]
+       }
+      }
+     },
+     "7qdtetowq348s9oc": {
+      "overlayType": "override",
+      "sort": 1,
+      "system": {
+       "range": {
+        "value": "touch"
+       },
+       "time": {
+        "value": "1"
+       }
+      }
+     },
+     "7vbvdrv2cl87sqta": {
+      "overlayType": "override",
+      "sort": 4,
+      "system": {
+       "area": {
+        "type": "emanation",
+        "value": 30
+       },
+       "range": {
+        "value": ""
+       },
+       "target": {
+        "value": "all living and undead creatures"
+       },
+       "time": {
+        "value": "3"
+       },
+       "traits": {
+        "value": [
+         "concentrate",
+         "healing",
+         "manipulate",
+         "vitality"
+        ]
+       }
+      }
+     },
+     "lfxcoz2d3f8j2zq1": {
+      "name": "Heal (vs. Undead)",
+      "overlayType": "override",
+      "sort": 3,
+      "system": {
+       "damage": {
+        "0": {
+         "kinds": [
+          "damage"
+         ]
+        }
+       },
+       "range": {
+        "value": "30 feet"
+       },
+       "target": {
+        "value": "1 undead"
+       },
+       "time": {
+        "value": "2"
+       },
+       "traits": {
+        "value": [
+         "concentrate",
+         "healing",
+         "manipulate",
+         "vitality"
+        ]
+       }
+      }
+     }
+    },
+    "description": {
+     "value": "<p>You channel vital energy to heal the living or damage the undead. If the target is a willing living creature, you restore 1d8 Hit Points. If the target is undead, you deal that amount of vitality damage to it, and it gets a basic Fortitude save. The number of actions you spend when Casting this Spell determines its targets, range, area, and other parameters.</p>\n<p><span class=\"action-glyph\">1</span> The spell has a range of touch.</p>\n<p><span class=\"action-glyph\">2</span> (concentrate) The spell has a range of 30 feet. If you're healing a living creature, increase the Hit Points restored by 8.</p>\n<p><span class=\"action-glyph\">3</span> (concentrate) You disperse vital energy in a 30-foot emanation. This targets all living and undead creatures in the burst.</p><hr /><p><strong>Heightened (+1)</strong> The amount of healing or damage increases by 1d8, and the extra healing for the 2-action version increases by 8.</p>"
+    }
+   }
+  },
+  "Frostbite": {
+   "type": "spell",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "traits": {
+     "value": [
+      "cantrip",
+      "cold",
+      "concentrate",
+      "manipulate"
+     ]
+    },
+    "damage": {
+     "3bsJUDEgedKhPx6T": {
+      "applyMod": false,
+      "category": null,
+      "formula": "2d4",
+      "kinds": [
+       "damage"
+      ],
+      "materials": [],
+      "type": "cold"
+     }
+    },
+    "defense": {
+     "save": {
+      "basic": true,
+      "statistic": "fortitude"
+     }
+    },
+    "area": null,
+    "target": {
+     "value": "1 creature"
+    },
+    "range": {
+     "value": "60 feet"
+    },
+    "duration": {
+     "sustained": false,
+     "value": ""
+    },
+    "time": {
+     "value": "2"
+    },
+    "description": {
+     "value": "<p>An orb of biting cold coalesces around your target, freezing its body. The target takes 2d4 cold damage with a basic Fortitude save. On a critical failure, the target also gains weakness 1 to bludgeoning until the start of your next turn.</p>\n<p>@UUID[Compendium.pf2e.spell-effects.Item.DdqWMj7cuf4S1bgr]{Spell Effect: Frostbite}</p>\n<hr />\n<p><strong>Heightened (+1)</strong> The damage increases by 1d4 and the weakness on a critical failure increases by 1.</p>"
+    }
+   }
+  },
+  "Electric Arc": {
+   "type": "spell",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "traits": {
+     "value": [
+      "cantrip",
+      "concentrate",
+      "electricity",
+      "manipulate"
+     ]
+    },
+    "damage": {
+     "0": {
+      "applyMod": false,
+      "category": null,
+      "formula": "2d4",
+      "kinds": [
+       "damage"
+      ],
+      "materials": [],
+      "type": "electricity"
+     }
+    },
+    "defense": {
+     "save": {
+      "basic": true,
+      "statistic": "reflex"
+     }
+    },
+    "area": null,
+    "target": {
+     "value": "1 or 2 creatures"
+    },
+    "range": {
+     "value": "30 feet"
+    },
+    "duration": {
+     "sustained": false,
+     "value": ""
+    },
+    "time": {
+     "value": "2"
+    },
+    "description": {
+     "value": "<p>An arc of lightning leaps from one target to another. Each target takes 2d4 electricity damage with a basic Reflex save.</p>\n<hr />\n<p><strong>Heightened (+1)</strong> The damage increases by 1d4.</p>"
+    }
+   }
+  },
+  "Percussive Impact": {
+   "type": "spell",
+   "system": {
+    "level": {
+     "value": 3
+    },
+    "traits": {
+     "value": [
+      "attack",
+      "concentrate",
+      "manipulate",
+      "sonic"
+     ]
+    },
+    "damage": {
+     "1kBezKdL9iXSMfzn": {
+      "applyMod": false,
+      "category": null,
+      "formula": "4d8",
+      "kinds": [
+       "damage"
+      ],
+      "materials": [],
+      "type": "bludgeoning"
+     },
+     "rcaspoacHgRYSM72": {
+      "applyMod": false,
+      "category": "splash",
+      "formula": "1d4",
+      "kinds": [
+       "damage"
+      ],
+      "materials": [],
+      "type": "sonic"
+     }
+    },
+    "defense": null,
+    "area": null,
+    "target": {
+     "value": "1 creature"
+    },
+    "range": {
+     "value": "60 feet"
+    },
+    "duration": {
+     "sustained": false,
+     "value": ""
+    },
+    "time": {
+     "value": "2"
+    },
+    "description": {
+     "value": "<p>You lob a compressed ball of sound at a foe. The ball explodes on impact, unleashing a powerful blast of sound. Make a spell attack roll. If you hit, you deal 4d8 bludgeoning damage plus 1d4 sonic splash damage. On a critical success, the target is also @UUID[Compendium.pf2e.conditionitems.Item.Deafened]{Deafened} for 1 round.</p><hr /><p><strong>Heightened (+2)</strong> The bludgeoning damages increases by 4d8, the sonic splash damage increases by 1d4, and the duration of the deafened condition increases by 2 rounds.</p>"
+    }
+   }
+  }
+ },
+ "effects": {
+  "Compendium.pf2e.spell-effects.Item.DdqWMj7cuf4S1bgr": {
+   "name": "Spell Effect: Frostbite",
+   "system": {
+    "slug": "spell-effect-frostbite",
+    "duration": {
+     "expiry": "turn-start",
+     "sustained": false,
+     "unit": "rounds",
+     "value": 1
+    },
+    "rules": [
+     {
+      "key": "Weakness",
+      "type": "bludgeoning",
+      "value": "@item.level"
+     }
+    ],
+    "traits": {
+     "value": []
+    },
+    "level": {
+     "value": 1
+    },
+    "description": {
+     "value": ""
+    }
+   }
+  },
+  "Compendium.pf2e.spell-effects.Item.JhxAUu3JEyERedMd": {
+   "name": "Spell Effect: Garden of Healing",
+   "system": {
+    "slug": "spell-effect-garden-of-healing",
+    "duration": {
+     "expiry": "turn-start",
+     "sustained": false,
+     "unit": "minutes",
+     "value": 10
+    },
+    "rules": [
+     {
+      "key": "FlatModifier",
+      "predicate": [
+       "item:trait:emotion"
+      ],
+      "selector": "saving-throw",
+      "type": "circumstance",
+      "value": 1
+     }
+    ],
+    "traits": {
+     "value": []
+    },
+    "level": {
+     "value": 1
+    },
+    "description": {
+     "value": ""
+    }
+   }
+  },
+  "Compendium.pf2e.spell-effects.Item.HoXZUuIjIPARIapt": {
+   "name": "Spell Effect: Grease",
+   "system": {
+    "slug": "spell-effect-grease",
+    "duration": {
+     "expiry": "turn-start",
+     "sustained": false,
+     "unit": "minutes",
+     "value": 1
+    },
+    "rules": [
+     {
+      "choices": [
+       {
+        "label": "PF2E.SpecificRule.SpellEffectGrease.AttendedObject",
+        "value": "attended"
+       },
+       {
+        "label": "PF2E.SpecificRule.SpellEffectGrease.WornObject",
+        "value": "worn"
+       }
+      ],
+      "key": "ChoiceSet",
+      "prompt": "PF2E.SpecificRule.SpellEffectGrease.Prompt",
+      "rollOption": "grease"
+     },
+     {
+      "key": "FlatModifier",
+      "predicate": [
+       "grease:attended",
+       "involves-greased-object"
+      ],
+      "selector": "check",
+      "type": "circumstance",
+      "value": -2
+     },
+     {
+      "key": "FlatModifier",
+      "predicate": [
+       "action:grapple",
+       "grease:worn"
+      ],
+      "selector": "fortitude",
+      "slug": "grease-vs-grapple",
+      "type": "circumstance",
+      "value": 2
+     }
+    ],
+    "traits": {
+     "value": []
+    },
+    "level": {
+     "value": 1
+    },
+    "description": {
+     "value": ""
+    }
+   }
+  },
+  "Compendium.pf2e.spell-effects.Item.lyLMiauxIVUM3oF1": {
+   "name": "Spell Effect: Lay on Hands",
+   "system": {
+    "slug": "spell-effect-lay-on-hands",
+    "duration": {
+     "expiry": "turn-start",
+     "sustained": false,
+     "unit": "rounds",
+     "value": 1
+    },
+    "rules": [
+     {
+      "key": "FlatModifier",
+      "selector": "ac",
+      "type": "status",
+      "value": 2
+     },
+     {
+      "key": "AdjustModifier",
+      "mode": "downgrade",
+      "predicate": [
+       "self:mode:undead"
+      ],
+      "selector": "ac",
+      "slug": "lay-on-hands",
+      "value": -2
+     }
+    ],
+    "traits": {
+     "rarity": "common",
+     "value": []
+    },
+    "level": {
+     "value": 1
+    },
+    "description": {
+     "value": ""
+    }
+   }
+  },
+  "Compendium.pf2e.spell-effects.Item.GnWkI3T3LYRlm3X8": {
+   "name": "Spell Effect: Runic Weapon",
+   "system": {
+    "slug": "spell-effect-runic-weapon",
+    "duration": {
+     "expiry": "turn-start",
+     "sustained": false,
+     "unit": "minutes",
+     "value": 1
+    },
+    "rules": [
+     {
+      "choices": {
+       "ownedItems": true,
+       "types": [
+        "weapon"
+       ]
+      },
+      "flag": "weapon",
+      "key": "ChoiceSet",
+      "prompt": "PF2E.SpecificRule.Prompt.Weapon"
+     },
+     {
+      "fromEquipment": false,
+      "itemId": "{item|flags.system.rulesSelections.weapon}",
+      "key": "ItemAlteration",
+      "mode": "upgrade",
+      "property": "runes-potency",
+      "value": "ternary(gte(@item.level,9),3,ternary(gte(@item.level,6),2,1))"
+     },
+     {
+      "fromEquipment": false,
+      "itemId": "{item|flags.system.rulesSelections.weapon}",
+      "key": "ItemAlteration",
+      "mode": "upgrade",
+      "property": "runes-striking",
+      "value": "ternary(gte(@item.level,9),3,ternary(gte(@item.level,6),2,1))"
+     }
+    ],
+    "traits": {
+     "rarity": "common",
+     "value": []
+    },
+    "level": {
+     "value": 1
+    },
+    "description": {
+     "value": ""
+    }
+   }
+  },
+  "Compendium.pf2e.spell-effects.Item.TwtUIEyenrtAbeiX": {
+   "name": "Spell Effect: Tangle Vine",
+   "system": {
+    "slug": "spell-effect-tangle-vine",
+    "duration": {
+     "expiry": "turn-start",
+     "sustained": false,
+     "unit": "rounds",
+     "value": 1
+    },
+    "rules": [
+     {
+      "choices": [
+       {
+        "label": "PF2E.Check.Result.Degree.Check.success",
+        "value": "success"
+       },
+       {
+        "label": "PF2E.Check.Result.Degree.Check.criticalSuccess",
+        "value": "critical-success"
+       }
+      ],
+      "key": "ChoiceSet",
+      "prompt": "PF2E.SpecificRule.Prompt.DegreeOfSuccess",
+      "rollOption": "tangle-vine"
+     },
+     {
+      "key": "FlatModifier",
+      "selector": "all-speeds",
+      "type": "circumstance",
+      "value": -10
+     },
+     {
+      "inMemoryOnly": true,
+      "key": "GrantItem",
+      "predicate": [
+       "tangle-vine:critical-success"
+      ],
+      "uuid": "Compendium.pf2e.conditionitems.Item.Immobilized"
+     }
+    ],
+    "traits": {
+     "rarity": "common",
+     "value": []
+    },
+    "level": {
+     "value": 1
+    },
+    "description": {
+     "value": ""
+    }
+   }
+  },
+  "Compendium.pf2e.feat-effects.Item.BZPPcHtYugsNKz4Z": {
+   "name": "Effect: Channeler's Stance",
+   "system": {
+    "slug": "effect-channelers-stance",
+    "duration": {
+     "expiry": null,
+     "sustained": false,
+     "unit": "encounter",
+     "value": -1
+    },
+    "rules": [
+     {
+      "key": "RollOption",
+      "option": "channelers-stance",
+      "placement": "spellcasting",
+      "toggleable": true
+     },
+     {
+      "key": "FlatModifier",
+      "predicate": [
+       "channelers-stance",
+       "item:damage:category:energy",
+       {
+        "or": [
+         "item:tag:apparition-spell",
+         {
+          "and": [
+           "item:trait:animist",
+           "item:trait:focus"
+          ]
+         }
+        ]
+       }
+      ],
+      "selector": "spell-damage",
+      "slug": "channelers-stance-damage",
+      "type": "status",
+      "value": "@spell.rank"
+     },
+     {
+      "key": "FlatModifier",
+      "predicate": [
+       "channelers-stance",
+       {
+        "or": [
+         "item:trait:void",
+         "item:trait:vitality"
+        ]
+       }
+      ],
+      "selector": "spell-healing",
+      "slug": "channelers-stance-healing",
+      "type": "status",
+      "value": "@spell.rank"
+     }
+    ],
+    "traits": {
+     "value": []
+    },
+    "level": {
+     "value": 1
+    },
+    "description": {
+     "value": ""
+    }
+   }
+  },
+  "Compendium.pf2e.feat-effects.Item.pLurcSPQb2gjAzoP": {
+   "name": "Effect: Kinetic Aura",
+   "system": {
+    "slug": "effect-kinetic-aura",
+    "duration": {
+     "expiry": null,
+     "sustained": false,
+     "unit": "unlimited",
+     "value": -1
+    },
+    "rules": [
+     {
+      "adjustName": false,
+      "choices": [
+       {
+        "label": "PF2E.Foot.Preformatted.5",
+        "predicate": [
+         "feat:aura-shaping"
+        ],
+        "value": 5
+       },
+       {
+        "label": "PF2E.Foot.Preformatted.10",
+        "value": 10
+       },
+       {
+        "label": "PF2E.Foot.Preformatted.15",
+        "predicate": [
+         "feat:aura-shaping"
+        ],
+        "value": 15
+       },
+       {
+        "label": "PF2E.Foot.Preformatted.20",
+        "predicate": [
+         "feat:aura-shaping"
+        ],
+        "value": 20
+       },
+       {
+        "label": "PF2E.Foot.Preformatted.25",
+        "predicate": [
+         "feat:aura-shaping",
+         {
+          "gte": [
+           "self:level",
+           15
+          ]
+         }
+        ],
+        "value": 25
+       },
+       {
+        "label": "PF2E.Foot.Preformatted.30",
+        "predicate": [
+         "feat:aura-shaping",
+         {
+          "gte": [
+           "self:level",
+           20
+          ]
+         }
+        ],
+        "value": 30
+       }
+      ],
+      "flag": "auraRadius",
+      "key": "ChoiceSet",
+      "prompt": "PF2E.SpecificRule.Kineticist.KineticGate.Prompt.AuraSize"
+     },
+     {
+      "key": "Aura",
+      "level": "@actor.level",
+      "priority": 99,
+      "radius": "@item.flags.system.rulesSelections.auraRadius",
+      "slug": "kinetic-aura",
+      "traits": [
+       "primal"
+      ]
+     },
+     {
+      "key": "ActiveEffectLike",
+      "mode": "override",
+      "path": "flags.system.kineticist.auraRadius",
+      "value": "@item.flags.system.rulesSelections.auraRadius"
+     }
+    ],
+    "traits": {
+     "value": []
+    },
+    "level": {
+     "value": 1
+    },
+    "description": {
+     "value": ""
+    }
+   }
+  },
+  "Compendium.pf2e.feat-effects.Item.MaepXeSHiMoWDm7u": {
+   "name": "Effect: Rage Temporary Hit Points Immunity",
+   "system": {
+    "slug": "effect-rage-temporary-hit-points-immunity",
+    "duration": {
+     "expiry": "turn-start",
+     "sustained": false,
+     "unit": "minutes",
+     "value": 1
+    },
+    "rules": [
+     {
+      "key": "ActiveEffectLike",
+      "mode": "override",
+      "path": "flags.system.rageTempHP",
+      "phase": "beforeDerived",
+      "value": 0
+     }
+    ],
+    "traits": {
+     "value": []
+    },
+    "level": {
+     "value": 1
+    },
+    "description": {
+     "value": ""
+    }
+   }
+  },
+  "Compendium.pf2e.feat-effects.Item.z3uyCMBddrPK5umr": {
+   "name": "Effect: Rage",
+   "system": {
+    "slug": "effect-rage",
+    "duration": {
+     "expiry": "turn-start",
+     "sustained": false,
+     "unit": "minutes",
+     "value": 1
+    },
+    "rules": [
+     {
+      "key": "ActiveEffectLike",
+      "mode": "upgrade",
+      "path": "flags.system.rageTempHP",
+      "value": 1
+     },
+     {
+      "key": "ActiveEffectLike",
+      "mode": "upgrade",
+      "path": "flags.system.rageTempHP",
+      "phase": "beforeDerived",
+      "predicate": [
+       {
+        "nor": [
+         "self:type:familiar",
+         "self:type:hazard",
+         "self:type:vehicle"
+        ]
+       }
+      ],
+      "value": "@actor.level + @actor.abilities.con.mod"
+     },
+     {
+      "key": "TempHP",
+      "value": "@actor.flags.system.rageTempHP"
+     },
+     {
+      "key": "RollOption",
+      "option": "rage"
+     }
+    ],
+    "traits": {
+     "rarity": "common",
+     "value": []
+    },
+    "level": {
+     "value": 1
+    },
+    "description": {
+     "value": ""
+    }
+   }
+  },
+  "Compendium.pf2e.feat-effects.Item.b2kWJuCPj1rDMdwz": {
+   "name": "Stance: Wolf Stance",
+   "system": {
+    "slug": "stance-wolf-stance",
+    "duration": {
+     "expiry": "turn-start",
+     "sustained": false,
+     "unit": "encounter",
+     "value": -1
+    },
+    "rules": [
+     {
+      "category": "unarmed",
+      "damage": {
+       "base": {
+        "damageType": "piercing",
+        "dice": 1,
+        "die": "d8"
+       }
+      },
+      "group": "brawling",
+      "img": "systems/pf2e/icons/features/feats/wolf-stance.webp",
+      "key": "Strike",
+      "label": "PF2E.SpecificRule.Stance.Attack.WolfJaws",
+      "range": null,
+      "slug": "wolf-jaws",
+      "traits": [
+       "agile",
+       "backstabber",
+       "finesse",
+       "unarmed",
+       "nonlethal"
+      ]
+     },
+     {
+      "itemType": "weapon",
+      "key": "ItemAlteration",
+      "mode": "add",
+      "predicate": [
+       "item:id:{item|id}",
+       "self:flanking"
+      ],
+      "property": "traits",
+      "value": "trip"
+     }
+    ],
+    "traits": {
+     "rarity": "common",
+     "value": []
+    },
+    "level": {
+     "value": 0
+    },
+    "description": {
+     "value": ""
+    }
+   }
+  },
+  "Compendium.pf2e.equipment-effects.Item.fIpzDpuwLdIS4tW5": {
+   "name": "Effect: Bestial Mutagen (Lesser)",
+   "system": {
+    "slug": "effect-bestial-mutagen-lesser",
+    "duration": {
+     "expiry": "turn-start",
+     "sustained": false,
+     "unit": "minutes",
+     "value": 1
+    },
+    "rules": [
+     {
+      "key": "FlatModifier",
+      "selector": [
+       "athletics",
+       "unarmed-attack-roll"
+      ],
+      "type": "item",
+      "value": 1
+     },
+     {
+      "key": "FlatModifier",
+      "selector": [
+       "reflex",
+       "acrobatics",
+       "stealth"
+      ],
+      "value": -2
+     },
+     {
+      "baseType": "jaws",
+      "category": "unarmed",
+      "damage": {
+       "base": {
+        "damageType": "piercing",
+        "dice": 1,
+        "die": "d6"
+       }
+      },
+      "group": "brawling",
+      "img": "icons/creatures/abilities/mouth-teeth-long-red.webp",
+      "key": "Strike",
+      "label": "PF2E.Weapon.Base.jaws",
+      "range": null,
+      "slug": "jaws",
+      "traits": [
+       "unarmed"
+      ]
+     },
+     {
+      "baseType": "claw",
+      "category": "unarmed",
+      "damage": {
+       "base": {
+        "damageType": "slashing",
+        "dice": 1,
+        "die": "d4"
+       }
+      },
+      "group": "brawling",
+      "img": "icons/commodities/claws/claw-bear-brown-grey.webp",
+      "key": "Strike",
+      "label": "PF2E.Weapon.Base.claw",
+      "range": null,
+      "slug": "claw",
+      "traits": [
+       "unarmed",
+       "agile"
+      ]
+     },
+     {
+      "itemType": "weapon",
+      "key": "ItemAlteration",
+      "mode": "add",
+      "predicate": [
+       "item:id:{item|id}"
+      ],
+      "property": "other-tags",
+      "value": "bestial-mutagen-strike"
+     }
+    ],
+    "traits": {
+     "rarity": "common",
+     "value": []
+    },
+    "level": {
+     "value": 1
+    },
+    "description": {
+     "value": ""
+    }
+   }
+  },
+  "Compendium.pf2e.equipment-effects.Item.lPRuIRbu0rHBkoKY": {
+   "name": "Effect: Elixir of Life",
+   "system": {
+    "slug": "effect-elixir-of-life",
+    "duration": {
+     "expiry": "turn-start",
+     "sustained": false,
+     "unit": "minutes",
+     "value": 10
+    },
+    "rules": [
+     {
+      "adjustName": false,
+      "choices": [
+       {
+        "predicate": [
+         {
+          "or": [
+           "parent:origin:item:slug:elixir-of-life-minor",
+           {
+            "not": "parent:origin:item"
+           }
+          ]
+         }
+        ],
+        "value": "Compendium.pf2e.equipment-srd.Item.Elixir of Life (Minor)"
+       },
+       {
+        "predicate": [
+         {
+          "or": [
+           "parent:origin:item:slug:elixir-of-life-lesser",
+           {
+            "not": "parent:origin:item"
+           }
+          ]
+         }
+        ],
+        "value": "Compendium.pf2e.equipment-srd.Item.Elixir of Life (Lesser)"
+       },
+       {
+        "predicate": [
+         {
+          "or": [
+           "parent:origin:item:slug:elixir-of-life-moderate",
+           {
+            "not": "parent:origin:item"
+           }
+          ]
+         }
+        ],
+        "value": "Compendium.pf2e.equipment-srd.Item.Elixir of Life (Moderate)"
+       },
+       {
+        "predicate": [
+         {
+          "or": [
+           "parent:origin:item:slug:elixir-of-life-greater",
+           {
+            "not": "parent:origin:item"
+           }
+          ]
+         }
+        ],
+        "value": "Compendium.pf2e.equipment-srd.Item.Elixir of Life (Greater)"
+       },
+       {
+        "predicate": [
+         {
+          "or": [
+           "parent:origin:item:slug:elixir-of-life-major",
+           {
+            "not": "parent:origin:item"
+           }
+          ]
+         }
+        ],
+        "value": "Compendium.pf2e.equipment-srd.Item.Elixir of Life (Major)"
+       },
+       {
+        "predicate": [
+         {
+          "or": [
+           "parent:origin:item:slug:elixir-of-life-true",
+           {
+            "not": "parent:origin:item"
+           }
+          ]
+         }
+        ],
+        "value": "Compendium.pf2e.equipment-srd.Item.Elixir of Life (True)"
+       }
+      ],
+      "key": "ChoiceSet",
+      "prompt": "PF2E.SpecificRule.Prompt.EquipmentVariety",
+      "rollOption": "elixir-of-life"
+     },
+     {
+      "key": "FlatModifier",
+      "predicate": [
+       {
+        "or": [
+         "item:trait:disease",
+         "item:trait:poison"
+        ]
+       }
+      ],
+      "selector": "saving-throw",
+      "slug": "elixir-of-life-bonus",
+      "type": "item",
+      "value": 1
+     },
+     {
+      "key": "AdjustModifier",
+      "mode": "upgrade",
+      "predicate": [
+       {
+        "or": [
+         "elixir-of-life:elixir-of-life-moderate",
+         "elixir-of-life:elixir-of-life-greater"
+        ]
+       }
+      ],
+      "selector": "saving-throw",
+      "slug": "elixir-of-life-bonus",
+      "value": 2
+     },
+     {
+      "key": "AdjustModifier",
+      "mode": "upgrade",
+      "predicate": [
+       "elixir-of-life:elixir-of-life-major"
+      ],
+      "selector": "saving-throw",
+      "slug": "elixir-of-life-bonus",
+      "value": 3
+     },
+     {
+      "key": "AdjustModifier",
+      "mode": "upgrade",
+      "predicate": [
+       "elixir-of-life:elixir-of-life-true"
+      ],
+      "selector": "saving-throw",
+      "slug": "elixir-of-life-bonus",
+      "value": 4
+     }
+    ],
+    "traits": {
+     "rarity": "common",
+     "value": []
+    },
+    "level": {
+     "value": 1
+    },
+    "description": {
+     "value": ""
+    }
+   }
+  }
+ },
+ "actions": {
+  "Channeler's Stance": {
+   "type": "feat",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "traits": {
+     "value": [
+      "animist",
+      "stance"
+     ]
+    },
+    "actionType": {
+     "value": "action"
+    },
+    "selfEffect": {
+     "name": "Effect: Channeler's Stance",
+     "uuid": "Compendium.pf2e.feat-effects.Item.BZPPcHtYugsNKz4Z"
+    },
+    "category": "class",
+    "description": {
+     "value": "<p>You enter a stance that allows power to flow through you. While in this stance, whenever you cast or Sustain an apparition spell or vessel spell that deals energy damage, you gain a status bonus to the spell's damage equal to the spell's rank.</p>\n<p>Each time you Cast a Spell that has the vitality or void traits and that restores Hit Points while in this stance, the spells' targets gain a status bonus to the initial amount of healing received equal to the spell's rank. This bonus healing does not apply to healing over time effects (such as fast healing or regeneration).</p>"
+    }
+   }
+  },
+  "Channel Elements": {
+   "type": "action",
+   "system": {
+    "traits": {
+     "value": [
+      "aura",
+      "kineticist",
+      "primal"
+     ]
+    },
+    "actionType": {
+     "value": "action"
+    },
+    "selfEffect": {
+     "name": "Effect: Kinetic Aura",
+     "uuid": "Compendium.pf2e.feat-effects.Item.pLurcSPQb2gjAzoP"
+    },
+    "category": "offensive",
+    "description": {
+     "value": "<p><strong>Requirements</strong> Your kinetic gate isn't active.</p>\n<hr />\n<p>You tap into your kinetic gate to make elements flow around you. Your kinetic aura activates, and as a part of this action, you can use a 1-action Elemental Blast or a 1-action stance impulse. Your kinetic aura is a 10-foot emanation where pieces of your kinetic element (or all your kinetic elements, if you can channel more than one) flow around you. The kinetic aura can't damage anything or affect the environment around you unless another ability allows it to. Channel Elements has the traits of all your kinetic elements.</p>\n<p>Your kinetic aura automatically deactivates if you're knocked out, you use an impulse with the overflow trait, or you Dismiss the aura. Though you can't use new impulses while your kinetic aura is deactivated, ones you already used remain, and you can still Sustain any that can be sustained. Stance impulses are linked to your kinetic aura and end when the aura deactivates.</p>"
+    }
+   }
+  },
+  "Wolf Stance": {
+   "type": "feat",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "traits": {
+     "value": [
+      "monk",
+      "stance"
+     ]
+    },
+    "actionType": {
+     "value": "action"
+    },
+    "selfEffect": {
+     "name": "Stance: Wolf Stance",
+     "uuid": "Compendium.pf2e.feat-effects.Item.b2kWJuCPj1rDMdwz"
+    },
+    "category": "class",
+    "description": {
+     "value": "<p><strong>Requirements</strong> You are unarmored</p><hr /><p>You enter the stance of a wolf, low to the ground with your hands held like fangs. You can make wolf jaw unarmed attacks. These deal 1d8 piercing damage; are in the brawling group; and have the agile, backstabber, finesse, nonlethal, and unarmed traits.</p>\n<p>If you're flanking a target while in Wolf Stance, your wolf jaw unarmed attacks also gain the trip trait.</p>"
+    }
+   }
+  },
+  "Rage": {
+   "type": "action",
+   "system": {
+    "traits": {
+     "value": [
+      "barbarian",
+      "concentrate",
+      "emotion",
+      "mental"
+     ]
+    },
+    "actionType": {
+     "value": "action"
+    },
+    "selfEffect": {
+     "name": "Effect: Rage",
+     "uuid": "Compendium.pf2e.feat-effects.Item.z3uyCMBddrPK5umr"
+    },
+    "category": "offensive",
+    "description": {
+     "value": "<p><strong>Requirements</strong> You aren't @UUID[Compendium.pf2e.conditionitems.Item.Fatigued]{Fatigued} or raging.</p><hr /><p>You tap into your inner fury and begin raging. You gain a number of temporary Hit Points equal to your level plus your Constitution modifier. While you are raging:</p><ul><li>You deal 2 additional damage on melee Strikes. This additional damage is halved if your weapon or unarmed attack is agile.</li><li><p>You can't use actions with the concentrate trait unless they also have the rage trait. You can @UUID[Compendium.pf2e.actionspf2e.Item.BlAOM2X92SI6HMtJ]{Seek} while raging.</p></li></ul><p>Rage lasts for 1 minute, until you fall @UUID[Compendium.pf2e.conditionitems.Item.Unconscious]{Unconscious}, or until the encounter ends, whichever comes first. You can't voluntarily stop raging. When you stop raging, you lose any remaining temporary Hit Points from Rage, and can't gain temporary Hit Points from using the Rage action again for 1 minute.</p>\n<p>@UUID[Compendium.pf2e.feat-effects.Item.MaepXeSHiMoWDm7u]{Effect: Rage Temporary Hit Points Immunity}</p>"
+    }
+   }
+  },
+  "Intimidating Strike": {
+   "type": "feat",
+   "system": {
+    "level": {
+     "value": 2
+    },
+    "traits": {
+     "value": [
+      "barbarian",
+      "emotion",
+      "fear",
+      "fighter",
+      "mental"
+     ]
+    },
+    "actionType": {
+     "value": "action"
+    },
+    "category": "class",
+    "description": {
+     "value": "<p>Your blow not only wounds creatures but also shatters their confidence. Make a melee Strike. If you hit and deal damage, the target is @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 1}, or @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 2} on a critical hit.</p>"
+    }
+   }
+  },
+  "Flying Flame": {
+   "type": "feat",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "traits": {
+     "value": [
+      "fire",
+      "impulse",
+      "kineticist",
+      "primal"
+     ]
+    },
+    "actionType": {
+     "value": "action"
+    },
+    "category": "class",
+    "description": {
+     "value": "<p>A Tiny shape of flame appears, taking a form of your choice—such as a bird, an arrow, or a simple sphere. It Flies from you up to 30 feet in a path you choose. Each creature it passes through takes @Damage[(floor((@actor.level -1)/2)+1)d6[fire]] damage with a @Check[reflex|against:kineticist|basic] save against your class DC. A creature attempts only one save, even if the flame passes through it multiple times.</p>\n<hr />\n<p><strong>Level (+2)</strong> The damage increases by 1d6.</p>"
+    }
+   }
+  },
+  "Hail of Splinters": {
+   "type": "feat",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "traits": {
+     "value": [
+      "impulse",
+      "kineticist",
+      "overflow",
+      "primal",
+      "wood"
+     ]
+    },
+    "actionType": {
+     "value": "action"
+    },
+    "category": "class",
+    "description": {
+     "value": "<p>A fusillade of jagged splinters flies from you. Creatures in a @Template[cone|distance:30] take @Damage[(floor((@actor.level -1)/2)+1)d4[piercing],(floor((@actor.level -1)/2)+1)d4[persistent,bleed]|options:area-damage] damage with a @Check[reflex|against:kineticist|basic|options:area-effect] save against your class DC.</p>\n<hr />\n<p><strong>Level (+2)</strong> Each type of damage increases by 1d4.</p>"
+    }
+   }
+  }
+ },
+ "items": {
+  "Elixir of Life (Minor)": {
+   "type": "consumable",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "traits": {
+     "value": [
+      "alchemical",
+      "consumable",
+      "elixir",
+      "healing"
+     ]
+    },
+    "category": "elixir",
+    "description": {
+     "value": "<p><strong>Activate</strong> <span class=\"action-glyph\">A</span> (manipulate)</p><hr /><p>Elixirs of life accelerate a living creature's natural healing processes and immune system. Upon drinking this elixir, you regain @Damage[1d6[healing]] Hit Points and gain +1 item bonus to saving throws against diseases and poisons for 10 minutes.</p>\n<p>@UUID[Compendium.pf2e.equipment-effects.Item.lPRuIRbu0rHBkoKY]{Effect: Elixir of Life}</p>"
+    }
+   }
+  },
+  "Bestial Mutagen (Lesser)": {
+   "type": "consumable",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "traits": {
+     "value": [
+      "alchemical",
+      "consumable",
+      "elixir",
+      "mutagen",
+      "polymorph"
+     ]
+    },
+    "category": "mutagen",
+    "description": {
+     "value": "<p><strong>Activate</strong> <span class=\"action-glyph\">A</span> (manipulate)</p><hr /><p>Your features transform into something bestial and lumbering.</p>\n<p><strong>Benefit</strong> You gain a +1 item bonus to Athletics checks and unarmed attack rolls. You gain a claw unarmed attack (1d4 slashing damage) with the agile trait and a jaws unarmed attack (1d6 piercing damage). @UUID[Compendium.pf2e.equipment-srd.Item.DxCuJKynlnMQZHgp]{Striking} runes don't modify the damage caused by these attacks.</p>\n<p><strong>Drawback</strong> You take a -2 penalty to Reflex saves, Acrobatics checks, and Stealth Checks.</p>\n<p><strong>Duration</strong> 1 minute.</p>\n<p>@UUID[Compendium.pf2e.equipment-effects.Item.fIpzDpuwLdIS4tW5]{Effect: Bestial Mutagen (Lesser)}</p>"
+    }
+   }
+  },
+  "Healing Potion (Minor)": {
+   "type": "consumable",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "traits": {
+     "value": [
+      "consumable",
+      "healing",
+      "magical",
+      "potion",
+      "vitality"
+     ]
+    },
+    "category": "potion",
+    "description": {
+     "value": "<p><strong>Activate</strong> <span class=\"action-glyph\">A</span> (manipulate)</p><hr /><p>A <em>healing potion</em> is a vial of a ruby-red liquid that imparts a tingling sensation as the drinker's wounds heal rapidly. When you drink a <em>healing potion</em>, you regain @Damage[1d8[healing]] Hit Points.</p>"
+    }
+   }
+  }
+ },
+ "powers": {
+  "Centipede Swarm: Swarming Bites": {
+   "traits": [],
+   "html": "<p>Each enemy in the swarm's space takes @Damage[1d8[piercing]|options:area-damage] damage (@Check[reflex|dc:20|basic|options:area-effect] save) plus centipede swarm venom.</p>"
+  },
+  "Tooth Fairy Swarm: Plaque Burst": {
+   "traits": [],
+   "html": "<p>When killed, a tooth fairy swarm bursts into sticky, foul-smelling white dust. Each creature in a @Template[emanation|distance:15] must succeed at a @Check[fortitude|dc:20] save or become @UUID[Compendium.pf2e.conditionitems.Item.Sickened]{Sickened 1} (@UUID[Compendium.pf2e.conditionitems.Item.Sickened]{Sickened 2} on a critical failure).</p>"
+  },
+  "Flaming Skull: Fiery Explosion": {
+   "traits": [],
+   "html": "<p>When destroyed, a flaming skull explodes in a blast of fire and bone that deals @Damage[1d6[piercing],1d6[fire]]{1d6 piercing damage plus 1d6 fire damage} to each adjacent creature (@Check[reflex|dc:18|basic] save).</p>"
+  },
+  "Gorilla: Frightening Display": {
+   "traits": [
+    "auditory",
+    "emotion",
+    "fear",
+    "mental"
+   ],
+   "html": "<p>The gorilla beats its chest in a terrifying display. Creatures within @Template[emanation|distance:30]{30 feet} must attempt a @Check[will|dc:20|options:area-effect,inflicts:frightened,inflicts:off-guard] save.</p>\n<p>While a creature is frightened by this ability, it is @UUID[Compendium.pf2e.conditionitems.Item.Off-Guard] to the gorilla.</p>\n<hr />\n<p><strong>Critical Success</strong> No effect and temporarily immune for 1 minute.</p>\n<p><strong>Success</strong> The creature is unaffected.</p>\n<p><strong>Failure</strong> The creature is @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 1}.</p>\n<p><strong>Critical Failure</strong> The creature is @UUID[Compendium.pf2e.conditionitems.Item.Frightened]{Frightened 2}.</p>"
+  },
+  "Shambling Plague Zombie: Zombie Rot": {
+   "traits": [
+    "disease",
+    "divine",
+    "void"
+   ],
+   "html": "<p>An infected creature can't heal damage it takes from zombie rot until it has been cured of the disease.</p>\n<hr />\n<p><strong>Saving Throw</strong> @Check[fortitude|dc:18]</p>\n<p><strong>Stage 1</strong> carrier with no ill effect (1 day)</p>\n<p><strong>Stage 2</strong> @Damage[1d6[void]] damage (1 day)</p>\n<p><strong>Stage 3</strong> @Damage[1d6[void]] damage (1 day)</p>\n<p><strong>Stage 4</strong> @Damage[1d6[void]] damage (1 day)</p>\n<p><strong>Stage 5</strong> dead, rising as a plague zombie immediately</p>"
+  },
+  "Boggard Swampseer: Destructive Croak": {
+   "traits": [
+    "sonic"
+   ],
+   "html": "<p>The swampseer utters a powerful croak that deals @Damage[4d6[sonic]|options:area-damage] damage to any non-boggard within a @Template[emanation|distance:15] (@Check[fortitude|dc:19|basic|options:area-effect] save); any creature with the @UUID[Compendium.pf2e.conditionitems.Item.Frightened] condition takes additional sonic damage equal to twice the value of its frightened condition.</p>\n<p>The boggard can't use Destructive Croak again for [[/gmr 1d4 #Recharge Destructive Croak]]{1d4 rounds}.</p>"
+  }
+ }
+}

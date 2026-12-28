@@ -241,6 +241,9 @@ export function world({ time = 1000 } = {}) {
         made.push(it);
         if (it.type === "effect")
           for (const r of (it.system.rules ?? []).filter(x => x.key === "GrantItem")) {
+            /* 0.14.11: a grant that rests on the effect's own choice (Tangle Vine: immobilized on a critical success only) */
+            const chosen = (it.system.rules ?? []).filter(x => x.key === "ChoiceSet" && x.rollOption && x.selection != null).map(x => `${x.rollOption}:${x.selection}`);
+            if (Array.isArray(r.predicate) && !r.predicate.every(p => typeof p !== "string" || chosen.includes(p))) continue;
             const src = conditionSource(String(r.uuid).split(".").pop().toLowerCase()),
               v = r.alterations?.find(a => a.property === "badge-value")?.value;
             if (v) src.system.value.value = v;
