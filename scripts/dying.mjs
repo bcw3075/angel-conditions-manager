@@ -95,6 +95,8 @@ async function hushed(actor, fn) {
   }
 }
 /* review 15: only this page's own changes are ours: a player's change made meanwhile still counts */
+/* 0.14.14: hit points are told by the write itself (OURS): a GM who sets them by hand while a job still runs, on this page, still counts */
+const OURS = { [ID]: { ours: true } };
 const isQuiet = (actor, userId = game.user.id) => !!actor && userId === game.user.id && quiet.has(actor.uuid);
 
 const valueOf = (actor, slug) => Number(actor?.getCondition?.(slug)?.value) || 0;
@@ -241,7 +243,7 @@ async function restore(actor, s, { keepHp = false } = {}) {
   if (!s) return;
   await hushed(actor, async () => {
     if (!keepHp && (hpOf(actor) !== s.hp || Number(actor.system?.attributes?.hp?.temp ?? 0) !== s.temp))
-      await actor.update({ "system.attributes.hp.value": s.hp, "system.attributes.hp.temp": s.temp });
+      await actor.update({ "system.attributes.hp.value": s.hp, "system.attributes.hp.temp": s.temp }, { ...OURS });
     await setValue(actor, "dying", s.dying);
     await setValue(actor, "wounded", s.wounded);
     if (!s.dying) await setUnconscious(actor, s.unconscious);
@@ -469,7 +471,7 @@ export async function knockout(actor, facts = {}) {
         : null;
     if (fer && !snap.unconscious && heroCantReact(actor, combatant)) facts.reactionSpent = "Orc Ferocity"; /* said to the GM on the card */
     else if (fer && !snap.unconscious) {
-      await actor.update({ "system.attributes.hp.value": 1, ...(fer.temp != null ? { "system.attributes.hp.temp": fer.temp } : {}) });
+      await actor.update({ "system.attributes.hp.value": 1, ...(fer.temp != null ? { "system.attributes.hp.temp": fer.temp } : {}) }, { ...OURS });
       const from = snap.wounded;
       await actor.increaseCondition("wounded");
       const [e] = await actor.createEmbeddedDocuments("Item", [
@@ -578,7 +580,7 @@ const lastTurnOf = combatant => combatant.flags?.pf2e?.roundOfLastTurn ?? null;
 async function monsterFerocity(actor, token, combatant, snap, facts, { name, hours }) {
   const made = [],
     at = combatant ? { combatant: combatant.id, turn: lastTurnOf(combatant) } : null; /* read first: the turn may go on meanwhile */
-  await actor.update({ "system.attributes.hp.value": 1 });
+  await actor.update({ "system.attributes.hp.value": 1 }, { ...OURS });
   await notDead(actor, combatant);
   await actor.increaseCondition("wounded");
   if (hours) {
@@ -914,6 +916,23 @@ async function recoveryOf(actor, combatant) {
   return { card: m?.id ?? null };
 }
 
+/** 0.14.14: is a turn's Recovery Check card out of date? The creature got up or was knocked out anew since, or a later turn asked again
+    (an unanswered card stays in the chat, and its button would roll for the new dying). A change the GM undid doesn't count. */
+export function overtaken(message) {
+  const who = message.flags[ID].recoveryTurn.actor,
+    all = game.messages.contents,
+    at = all.findIndex(m => m.id === message.id);
+  return (
+    at >= 0 &&
+    all.slice(at + 1).some(m => {
+      const f = m.flags?.[ID];
+      return (
+        f?.recoveryTurn?.actor === who || (f?.dyingCard?.actor === who && !f.dyingCard.undone && ["healed", "lost", "knockout", "ferocity"].includes(f.dyingCard.kind))
+      );
+    })
+  );
+}
+
 /** A creature's own critical failure on the save its damage came from, when PF2e Toolbelt's Target Helper applied the damage from its
     save row (0.13.2, u-8: Toolbelt applies a row with the damage card's own roll options, which hold no target's save result, so
     `check:outcome:critical-failure` never reaches the damage-taken card). Read from the newest card for that item whose Toolbelt
@@ -1182,11 +1201,15 @@ export function renderDying(message, html) {
         );
     } else return;
   } else {
-    if (t.rolled) return;
+    if (t.rolled || overtaken(message)) return;
     const doc = docSync(t.actor),
       actor = doc?.actor ?? doc;
     if (!actor?.isOwner) return;
-    box.append(button("Recovery Check", `Flat check DC ${t.dc}`, () => actor.rollRecovery()));
+    box.append(
+      button("Recovery Check", `Flat check DC ${t.dc}`, () =>
+        overtaken(message) ? ui.notifications.warn("That check is from before: it no longer counts.") : actor.rollRecovery()
+      )
+    );
   }
   const content = html.querySelector(".message-content");
   if (content) content.after(box);
@@ -1205,7 +1228,7 @@ export function dyingHooks() {
     if (foundry.utils.hasProperty(changes, "system.attributes.hp.value")) options[ID] = { ...(options[ID] ?? {}), hpWas: hpOf(actor) };
   });
   Hooks.on("updateActor", (actor, changes, options, userId) => {
-    if (!isActiveGM() || !on() || isQuiet(actor, userId) || !foundry.utils.hasProperty(changes, "system.attributes.hp.value")) return;
+    if (!isActiveGM() || !on() || options[ID]?.ours || !foundry.utils.hasProperty(changes, "system.attributes.hp.value")) return;
     if (options.fromTroop) return; /* 0.14.4: a troop's other tokens follow the one that was hit */
     if ("finePowder" in options) return; /* PF2e's applyDamage: its damage-taken card says more (critical, nonlethal) */
     if (options.damageUndo) {

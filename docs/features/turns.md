@@ -61,6 +61,7 @@ Turn start and end: stunned lowers the actions a creature regains, frightened go
 - (tn-18) {live} 0.14.4: frightened 2 on a creature within 40 feet of a scarecrow: its turn end stops at 1; further off it goes to 0.
 - (tn-19) {unit} 0.14.4: regeneration switched off, the dead not healed, eidolons, auras' wordings (`tools/test/sweep-d.mjs`).
 - (tn-20) {unit} 0.14.11: Next Turn pressed fast across a round, with the queue free and busy (`tools/test/sweep-f.mjs`).
+- (tn-21) {unit} 0.14.14: a familiar or other companion with its own place in the tracker acts on its own turn, not on its master's as well (`tools/test/sweep-d.mjs`).
 
 ## Traps
 - When the last turn of a round ends, `pf2e.endTurn` fires after the combat has moved on, so `combat.round` is already the next round; the round the turn belonged to is `combat.previous.round` (seen live, 0.7.0).

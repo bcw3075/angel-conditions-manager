@@ -541,6 +541,50 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     await idle();
     assert.equal(D.dyingOf(f).dying, 2);
   });
+  await check("0.14.14: a familiar with its own place in the fight gets no check on its master's turn, one on its own", async () => {
+    const m = w.actor({}),
+      f = w.actor({ type: "familiar", player: true, name: "Familiar" });
+    m.familiar = f;
+    const c = fight(m, f);
+    await down(f);
+    const at = a => said(() => D.recoveryTurn(turnOf(c, a)));
+    assert.deepEqual([(await at(m)).length, (await at(f)).length], [0, 1]);
+  });
+  await check("0.14.14: a Recovery Check card from before the hero got up, or from an earlier turn, no longer counts", async () => {
+    const h = w.actor({}),
+      c = fight(h);
+    await down(h);
+    const [first] = await said(() => D.recoveryTurn(c.turns[0]));
+    assert.equal(D.overtaken(first), false);
+    await h.applyDamage({ damage: -5 });
+    await idle();
+    assert.equal(D.overtaken(first), true);
+    await down(h);
+    assert.equal(D.overtaken(first), true);
+    const [second] = await said(() => D.recoveryTurn(c.turns[0]));
+    assert.equal(D.overtaken(second), false);
+    await h.applyDamage({ damage: 3 }); /* hurt while dying: the check is still owed */
+    await idle();
+    assert.equal(D.overtaken(second), false);
+    const [third] = await said(() => D.recoveryTurn(c.turns[0]));
+    assert.deepEqual([D.overtaken(second), D.overtaken(third)], [true, false]);
+  });
+  await check("0.14.14: hit points the GM sets by hand while the knockout is still being worked through count", async () => {
+    const h = w.actor({}),
+      inc = h.increaseCondition;
+    let once = true;
+    h.increaseCondition = async function (...x) {
+      if (once) {
+        once = false;
+        await h.update({ "system.attributes.hp.value": 6 });
+      }
+      return inc.apply(this, x);
+    };
+    await down(h);
+    await idle();
+    assert.equal(once, false);
+    assert.deepEqual([hp(h), D.dyingOf(h).dying, h.hasCondition("unconscious")], [6, 0, false]);
+  });
   await check("D4 an eidolon's frightened and stunned go down on its summoner's turn", async () => {
     const s = w.actor({}),
       e = w.actor({ traits: ["eidolon"] }),

@@ -720,6 +720,22 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     await idle();
     assert.equal(effects(g), "");
   });
+  await check("0.14.14: a fight that ends takes a badly failed Disarm's off-guard with it, and leaves a grip", async () => {
+    const r = w.actor({ name: "Hero" }),
+      g = npc(),
+      s = await sword(g),
+      f = fight(r, g);
+    strikes(g, attackOf("Longsword", s.id));
+    await act(r, g, "disarm", 0);
+    assert.notEqual(effects(r), "");
+    await act(r, g, "grapple", 2);
+    const grip = effects(g);
+    assert.notEqual(grip, "");
+    w.peace();
+    w.call("deleteCombat", f);
+    await idle();
+    assert.deepEqual([effects(r), effects(g)], ["", grip]);
+  });
   await check("B20: Disarm never takes jaws for a weapon", async () => {
     const r = w.actor({ name: "Hero" }),
       wolf = npc({ name: "Wolf" }),

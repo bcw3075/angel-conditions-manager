@@ -65,6 +65,7 @@ Basic actions' results and fascinated: Grapple, Trip, Shove, Disarm, Feint and E
 - (mv-17) {unit} 0.14.11: seven basic actions, every degree undone and rerolled into every other; the GM's pick taken back; a mindless target (`tools/test/sweep-f.mjs`).
 - (mv-18) {unit} 0.14.13: a stamped Grapple and Feint end as hand-rolled ones at every degree; Trip, Shove, Disarm and Escape on such a card, and any other stamp, are left alone (sf-22 in `tools/test/sweep-f.mjs`).
 - (mv-19) {live} 0.14.13: with an Encounter Runner that hands over: a monster's Grapple step grips its target until the end of the monster's next turn, its Feint makes the target off-guard to its next melee attack, each told once and never put on twice.
+- (mv-20) {unit} 0.14.14: a fight that ends takes what waited for one of its turns (a badly failed Disarm's off-guard, a Feint's) with it; a grip stays (`tools/test/sweep-b.mjs`).
 
 ## Traps
 - PF2e's action cards (Grapple, Trip, Shove, Disarm, Feint, Escape) are `skill-check` cards with `action:<slug>` options; Escape's target (the creature escaped from) is the card's context target but has no `target:signature` option (read live, PF2e 8.7.2).

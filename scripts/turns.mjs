@@ -36,7 +36,7 @@ export function actorsOfTurn(combatant) {
       if (t.actor && !out.includes(t.actor) && sameTroop(t, combatant.token)) out.push(t.actor);
   if (actor.isOfType?.("character")) {
     const own = a => !!(combatant.parent ?? combatant.combat)?.combatants?.some?.(c => c.actor === a);
-    if (actor.familiar) out.push(actor.familiar);
+    if (actor.familiar && !own(actor.familiar)) out.push(actor.familiar); /* 0.14.14: one with a place of its own has its own turn */
     /* review 12: a minion goes with its own master: PF2e's link when it has one (a familiar's master), otherwise the character a
        player who owns it has as their own */
     const scene = combatant.token?.parent ?? game.scenes.current;

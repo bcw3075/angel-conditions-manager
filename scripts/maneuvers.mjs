@@ -1041,6 +1041,16 @@ export function maneuverHooks() {
     if (!a || !b || (a.x === b.x && a.y === b.y)) return;
     later(() => grapplerMoved(tokenDoc));
   });
+  /* 0.14.14: what waits for a turn of a fight that is over would wait for good; a grip stays (its creature may still hold on) */
+  Hooks.on("deleteCombat", combat => {
+    if (!isActiveGM() || !on()) return;
+    later(async () => {
+      for (const actor of new Set([...creaturesAround().map(x => x.actor), ...[...(combat.combatants ?? [])].map(c => c.actor)])) {
+        const gone = heldOver(actor).filter(e => e.flags[ID].maneuver.ends?.combat === combat.id && !e.flags[ID].maneuver.grip);
+        if (gone.length) await actor.deleteEmbeddedDocuments("Item", gone.map(e => e.id));
+      }
+    });
+  });
   /* 0.14.4: a grappler that can't hold any more */
   Hooks.on("updateCombatant", (c, ch) => {
     if (isActiveGM() && ch?.defeated) afterDown(() => isDefeated(c) && grapplerOut(tokensOf(c.actor), "is defeated", { gone: true }));
