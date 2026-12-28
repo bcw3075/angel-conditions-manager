@@ -20,13 +20,14 @@ import {
   undoFor,
   undoOnce,
   sameTroop,
+  oncePerTroop,
   troopOf,
   takeDamageBack,
   damageKept,
   tellAsker,
 } from "./shared.mjs";
 import { lineOfEffect, ownedElsewhere } from "./buffs.mjs";
-import { feetBetween, spaceOf } from "./logic.mjs";
+import { feetBetween, spaceOf, wallWords } from "./logic.mjs";
 import {
   degreeOf,
   planTarget,
@@ -239,17 +240,20 @@ function around(message, spell, rollFacts) {
   const caster = casterToken(message),
     scene = caster?.parent,
     rec = message.flags?.[ID]?.spellDamage;
-  if (!scene) return [];
-  if (rec?.from === "pulse") return Object.keys(rec.rows ?? {}).map(id => scene.tokens.get(id)).filter(t => t?.actor);
+  if (!scene) return { tokens: [] };
+  if (rec?.from === "pulse") return { tokens: Object.keys(rec.rows ?? {}).map(id => scene.tokens.get(id)).filter(t => t?.actor) };
   const size = scene.grid?.size ?? 100,
     here = spaceOf(caster, size),
     reach = Number(spell.area?.value ?? spell.system?.area?.value) || 0,
     own = healsItsCaster(textOf(spell)) && meets(rollFacts, natureOf(caster.actor)) === "heal";
-  return [...scene.tokens].filter(t =>
+  const near = [...scene.tokens].filter(t =>
     t.id === caster.id
       ? own
-      : t.actor?.isOfType?.("creature") && !(rollFacts.healing && corpse(t.actor)) && feetBetween(here, spaceOf(t, size), scene.grid?.distance ?? 5) <= reach && Math.abs((t.elevation ?? 0) - (caster.elevation ?? 0)) <= reach && lineOfEffect(scene, caster, t)
+      : t.actor?.isOfType?.("creature") && !(rollFacts.healing && corpse(t.actor)) && feetBetween(here, spaceOf(t, size), scene.grid?.distance ?? 5) <= reach && Math.abs((t.elevation ?? 0) - (caster.elevation ?? 0)) <= reach
   );
+  /* 0.14.12: who is in reach but wholly behind a wall, for the GM's line */
+  const tokens = near.filter(t => t.id === caster.id || lineOfEffect(scene, caster, t));
+  return { tokens, walled: oncePerTroop(near.filter(t => !tokens.includes(t) && !tokens.some(x => sameTroop(x, t)))).map(t => t.name) };
 }
 
 /** The damage card's targets, as token documents, and where they came from. An area spell whose area was placed takes the creatures in
@@ -297,8 +301,9 @@ function targetsOf(message, span, spell, rollFacts) {
   const from = message.flags?.[ID]?.spellDamage?.from;
   /* review: a card settled by the release before this one keeps the creatures it had */
   if (spell?.type === "spell" && (!from || from === "pulse") && pulses(textOf(spell), spell.system?.traits?.value)) {
-    const tokens = around(message, spell, rollFacts);
-    if (tokens.length) return { tokens, from: "pulse" };
+    const { tokens, walled } = around(message, spell, rollFacts);
+    /* with everyone in reach behind a wall it reaches nobody, whoever is targeted (review) */
+    if (tokens.length || walled?.length || from) return { tokens, from: "pulse", walled };
   }
   if (tb.length) return { tokens: tb, from: "toolbelt" };
   const kept = fromList(message.flags?.[ID]?.targets ?? []);
@@ -474,11 +479,14 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
     types: [...new Set((roll.instances ?? []).map(i => i.type).filter(Boolean))],
   };
   const span = spanOf(message);
-  const { tokens: found, from, area } = targetsOf(message, span, spell, rollFacts);
+  const { tokens: found, from, area, walled } = targetsOf(message, span, spell, rollFacts);
   /* 0.14.3: who an area caught is settled once: a creature that walks in later isn't hit by an old roll read again */
   const asked = partyAsked(message);
   const tokens = from === "area" && rec.area ? found.filter(t => rec.rows[t.id]) : found;
-  if (!tokens.length) return null;
+  if (!tokens.length) {
+    if (walled?.length && !rec.from) await message.update({ [`flags.${ID}.spellDamage`]: { rows: {}, from, walled, at: Date.now(), world: game.time.worldTime } });
+    return null;
+  }
   /* 0.14.10: the party's reactions come before the damage: until they are answered only the save rows of an area are given out */
   if (asked.hold) {
     if (from === "area" && !rec.area && toolbeltOn() && message.flags?.[TB]?.targetHelper) {
@@ -695,6 +703,7 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
     from,
     area: area?.id ?? rec.area ?? null,
     ...stoodAt(message, area, rec),
+    ...(walled?.length ? { walled } : {}),
     at: rec.at ?? Date.now(),
     world: rec.world ?? game.time.worldTime,
   };
@@ -835,6 +844,7 @@ export function renderSpellDamage(message, html) {
     .filter(([, r]) => !r.twin) /* a troop is named once */
     .map(([id, r]) => ({ ...r, inRow: inRow.has(id) }));
   const words = damageWords(rows, { gm, undone: !!rec.undone });
+  if (gm && !rec.undone && rec.walled?.length) words.push(wallWords(rec.walled));
   /* second review: a card where every row came to nothing keeps an Undo too, so the GM can get Toolbelt's buttons back */
   const undo = gm && !rec.undone && rows.some(r => r.state === "applied" || r.state === "none");
   if (!words.length && !undo) return;

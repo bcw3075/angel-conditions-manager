@@ -809,6 +809,65 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     assert.equal(fx(a), "");
   });
 
+  /* a wall as Foundry tests it: does the line cross it? squares: where it stands, in squares */
+  const walls = (scene, ...list) => {
+    canvas.scene = scene;
+    const side = (p, q, r) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
+    CONFIG.Canvas = {
+      polygonBackends: {
+        move: {
+          testCollision: (p, q) =>
+            list.some(([x0, y0, x1, y1]) => {
+              const a = { x: x0 * 100, y: y0 * 100 },
+                b = { x: x1 * 100, y: y1 * 100 };
+              return side(p, q, a) !== side(p, q, b) && side(a, b, p) !== side(a, b, q);
+            }),
+        },
+      },
+    };
+  };
+  await check("he-37 a slab 5 feet wide beside the healer (Garden of Healing): only those straight behind it are cut off, and the GM is told who", async () => {
+    try {
+      const a = actor({ name: "Healer", max: 100, at: [7, 5] }),
+        b = actor({ name: "Aside", max: 100, at: [8, 7] }),
+        g = goblin({ max: 100, at: [6, 6] }),
+        c = actor({ name: "Corner", max: 100, at: [6, 7] }),
+        d = actor({ name: "Behind", max: 100, at: [7, 7] }),
+        h = goblin({ max: 100, at: [7, 6] }),
+        s = item("Garden of Healing", a),
+        scene = table(a, b, g, c, d, h);
+      walls(scene, [7, 6, 8, 6]);
+      await cast(a, s);
+      const m = await damage(a, s, 3);
+      assert.deepEqual([a, b, g, c, d, h].map(lost), [3, 3, 3, 3, 0, 0]);
+      assert.deepEqual(m.flags[ID].spellDamage.walled, ["Behind", "Goblin"]);
+      /* a closed wall the whole way cuts them all off; one that runs through the healer's own square too */
+      for (const y of [6, 5.8]) {
+        walls(scene, [-50, y, 50, y]);
+        await w.pass(6);
+        const was = [b, g, c, d, h].map(lost);
+        const n = await damage(a, s, 3);
+        assert.deepEqual([b, g, c, d, h].map(lost), was, `a long wall at ${y}`);
+        assert.equal(n.flags[ID].spellDamage.walled.length, 5);
+      }
+      /* a pulse of vitality doesn't heal its undead caster either: with everyone else behind the wall nobody is, whoever was targeted */
+      const z = actor({ name: "Undead healer", max: 100, undead: true, at: [7, 5] }),
+        e = actor({ name: "Targeted", max: 100, at: [7, 6] }),
+        r = item("Garden of Healing", z);
+      for (const p of Object.values(r.system.damage)) p.type = "vitality";
+      walls(table(z, e), [-50, 6, 50, 6]);
+      await cast(z, r, e);
+      const k = await damage(z, r, 3, [], at([e]));
+      assert.deepEqual([z, e].map(lost), [0, 0]);
+      assert.deepEqual(k.flags[ID].spellDamage.walled, ["Targeted"]);
+      await k.update({ [`flags.${TB}.targetHelper.targets`]: [e.token.uuid] });
+      await idle();
+      assert.equal(lost(e), 0, "the card touched again");
+    } finally {
+      delete CONFIG.Canvas;
+    }
+  });
+
   if (failed.length) throw new Error(`${failed.length} failed\n${failed.join("\n")}`);
   return n;
 }

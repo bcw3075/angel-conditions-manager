@@ -252,6 +252,18 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
     assert.equal((await fires("armor", { type: "slashing" })).n, 0);
     assert.equal((await fires("armor", { type: "fire", crit: true, dealt: { crit: true } })).n, 0);
   });
+  await check("0.14.12: a splash past a wall: who is wholly behind it is left out, and the GM is told", async () => {
+    CONFIG.Canvas = { polygonBackends: { move: { testCollision: () => true } } };
+    try {
+      await fires("armor", { type: "slashing", crit: true, dealt: { crit: true } });
+      const c = w.cards("trigger")[0].flags[ID].trigger;
+      assert.deepEqual([c.rows.length, c.done], [0, ["(GM) Fighter is close enough but wholly behind a wall, so not affected."]]);
+    } finally {
+      delete CONFIG.Canvas;
+    }
+    await fires("armor", { type: "slashing", crit: true, dealt: { crit: true } });
+    assert.equal(w.cards("trigger")[0].flags[ID].trigger.rows.length, 1);
+  });
   await check("E9: 'damage from an effect with the metal trait' fires", async () => {
     assert.equal((await fires("metal", { type: "slashing", options: ["item:type:spell", "item:trait:metal"], dealt: { traits: ["metal"], attack: false } })).n, 1);
   });

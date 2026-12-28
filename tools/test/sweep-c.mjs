@@ -191,6 +191,24 @@ export async function sweepC(root = new URL("../../", import.meta.url).href) {
     const dirge = { system: { area: { areaType: "emanation", type: "burst", value: 30 }, description: { value: "<p>Enemies within the area are Frightened 1.</p>" } } };
     assert.deepEqual(LOW.areaFoesOf(dirge), [{ slug: "frightened", value: 1 }]);
   });
+  await check("0.14.12: an emanation's allies past a wall: a short slab cuts off only who is straight behind it, on the GM's line alone", async () => {
+    const [me, aside, behind] = scene(someone("Bard"), someone("Fighter", { at: 1 }), someone("Monk", { at: 2 }));
+    const was = canvas.scene;
+    canvas.scene = me.token.parent;
+    /* a slab on the right side of the Fighter's square; the Fighter is in the way of nothing */
+    CONFIG.Canvas = { polygonBackends: { move: { testCollision: (a, b) => Math.min(a.x, b.x) < 200 && Math.max(a.x, b.x) > 200 } } };
+    try {
+      const m = await cast(me, spell(me, "Rallying Song", { target: "you and allies in the area", area: { type: "emanation", value: 60 }, duration: "1 round", text: "You and all allies in the area gain a +1 status bonus to attack rolls." }));
+      assert.equal(rows(m), "Bard on, Fighter on, Monk wall");
+      assert.equal(effects(behind), "");
+      assert.match(gmLine(m), /Monk is close enough but wholly behind a wall, so not affected\./);
+      assert.doesNotMatch(playerLine(m), /Monk/);
+    } finally {
+      delete CONFIG.Canvas;
+      canvas.scene = was;
+    }
+    assert.ok(aside);
+  });
   await check("C15: Foresight goes on its caster; Lay on Hands still doesn't", async () => {
     const [me] = scene(someone("Oracle"));
     const text =

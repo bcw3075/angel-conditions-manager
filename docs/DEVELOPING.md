@@ -32,10 +32,10 @@ Since 0.13.6 a GitHub Action runs the unit tests (and doccheck) on every push to
 | after-effects | `docs/features/after-effects.md` | scripts/after.mjs, scripts/afterlogic.mjs | 16 |
 | attack-riders | `docs/features/attack-riders.md` | scripts/attackriders.mjs, scripts/attacklogic.mjs | 4 |
 | aura-saves | `docs/features/aura-saves.md` | scripts/aurasaves.mjs, scripts/auralogic.mjs | 36 |
-| buffs | `docs/features/buffs.md` | scripts/buffs.mjs, scripts/logic.mjs, scripts/bardgaps.mjs, scripts/bardgaplogic.mjs | 24 |
+| buffs | `docs/features/buffs.md` | scripts/buffs.mjs, scripts/logic.mjs, scripts/bardgaps.mjs, scripts/bardgaplogic.mjs | 26 |
 | champion | `docs/features/champion.md` | scripts/champion.mjs, scripts/championlogic.mjs | 5 |
 | counteract | `docs/features/counteract.md` | scripts/counteract.mjs, scripts/counteractlogic.mjs | 14 |
-| damage-abilities | `docs/features/damage-abilities.md` | scripts/triggers.mjs, scripts/triggerlogic.mjs, tools/test/fixtures/damage-triggers.json | 13 |
+| damage-abilities | `docs/features/damage-abilities.md` | scripts/triggers.mjs, scripts/triggerlogic.mjs, tools/test/fixtures/damage-triggers.json | 14 |
 | dcs | `docs/features/dcs.md` | scripts/dcs.mjs, scripts/dclogic.mjs | 21 |
 | dying | `docs/features/dying.md` | scripts/dying.mjs, scripts/dyinglogic.mjs | 26 |
 | effects | `docs/features/effects.md` | scripts/effect.mjs | 11 |
@@ -52,7 +52,7 @@ Since 0.13.6 a GitHub Action runs the unit tests (and doccheck) on every push to
 | self-effects | `docs/features/self-effects.md` | scripts/selfeffects.mjs, scripts/selfeffectlogic.mjs | 6 |
 | smite | `docs/features/smite.md` | scripts/smite.mjs, scripts/smitelogic.mjs | 9 |
 | sources | `docs/features/sources.md` | scripts/sources.mjs, scripts/sourcelogic.mjs | 13 |
-| spell-damage | `docs/features/spell-damage.md` | scripts/spelldamage.mjs, scripts/spelldamagelogic.mjs | 19 |
+| spell-damage | `docs/features/spell-damage.md` | scripts/spelldamage.mjs, scripts/spelldamagelogic.mjs | 21 |
 | spell-ending | `docs/features/spell-ending.md` | scripts/spellend.mjs, scripts/spellendlogic.mjs | 12 |
 | spell-saves | `docs/features/spell-saves.md` | scripts/spellsaves.mjs, scripts/spellsavelogic.mjs | 56 |
 | strike-riders | `docs/features/strike-riders.md` | scripts/riders.mjs, scripts/riderlogic.mjs | 21 |

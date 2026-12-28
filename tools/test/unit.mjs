@@ -1923,7 +1923,7 @@ t("basic save shares and the card's words", () => {
   const pl = T.triggerWords(c, { gm: false, showDC: false });
   assert.equal(pl[1], "3 poison damage (1d4) to each creature adjacent, basic Reflex save.");
   assert.ok(!pl.some(w => w.startsWith("Goblin")));
-  assert.match(T.triggerWords({ ...c, rows: [] }).join(" "), /Nobody else is in reach/);
+  assert.match(T.triggerWords({ ...c, rows: [] }).join(" "), /Nobody else is affected/);
   assert.match(T.triggerWords({ name: "Blob", ability: "Split", parts: [], rows: [], gm: true }).at(-1), /^For the GM to apply/);
   assert.equal(T.triggerWords({ name: "Blob", ability: "Split", parts: [], rows: [], gm: true }, { gm: false }).length, 1);
   assert.match(T.triggerWords({ ...c, undone: true }).at(-1), /Undone by the GM/);

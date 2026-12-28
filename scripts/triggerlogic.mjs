@@ -704,7 +704,7 @@ export function triggerWords(c, { gm = true, showDC = gm } = {}) {
     }
   }
   const rows = (c.rows ?? []).filter(r => gm || !r.hidden);
-  if (c.parts?.some(p => p.kind === "splash") && !rows.length) out.push("Nobody else is in reach.");
+  if (c.parts?.some(p => p.kind === "splash") && !rows.length) out.push("Nobody else is affected.");
   for (const r of rows) {
     if (r.state === "waiting") out.push(`${r.name}: to roll the save.`);
     else if (r.state === "saved")

@@ -188,6 +188,25 @@ export const spaceOf = (t, gridSize) => ({
   h: Math.max(1, Math.round(t.height ?? 1)),
 });
 
+/** 0.14.12: the points of a creature's space its line of effect is tried from, in pixels: the middle first, then its corners and sides half a foot
+    in, and the middle of every square of a bigger one. t: { x, y, width, height } with x, y in pixels and the size in squares. */
+export function spacePoints(t, gridSize) {
+  const along = n => [...new Set([n / 2, 0.1, n - 0.1, ...Array.from({ length: Math.floor(n) }, (_, i) => i + 0.5)])];
+  const w = Math.max(0.5, t.width ?? 1),
+    h = Math.max(0.5, t.height ?? 1);
+  return along(w).flatMap(i => along(h).map(j => ({ x: t.x + i * gridSize, y: t.y + j * gridSize })));
+}
+
+/** 0.14.12: is there a free line between two spaces? The rule: only a creature entirely behind a solid barrier is cut off, and a small gap
+    is enough (tried from points half a foot in, so nearly every gap is found). Any line from a point of one to a point of the other will do; a point its own middle can't reach is past a wall that cuts through the
+    space, so it doesn't count. a, b: point lists, the middle first; blocked(from, to): does a wall stop that line? */
+export function anyLine(a, b, blocked) {
+  if (!blocked(a[0], b[0])) return true;
+  const own = list => list.filter((p, i) => !i || !blocked(list[0], p)),
+    to = own(b);
+  return own(a).some(p => to.some(q => !blocked(p, q)));
+}
+
 /** The card's words. rows: [{ name, state, immune?, hidden? }]; states: on, renewed, already, immune, choice, missing, error,
     foe (not an ally: left to the GM), gm (no target picked), notself (the spell is only for others),
     undead (an undead target of a spell that treats undead differently: left to the GM), living (a target that isn't undead of a spell that
@@ -227,12 +246,17 @@ export function cardWords(effectName, rows, { undone = false, aura = false, gm =
   if (dead.length) out.push(`${list(dead)} ${dead.length === 1 ? "is" : "are"} dead: left to the GM.`);
   const foe = by(["foe"]);
   if (foe.length) out.push(`${list(foe)} ${foe.length === 1 ? "isn't an ally" : "aren't allies"}: left to the GM.`);
+  const wall = by(["wall"]);
+  if (wall.length) out.push(wallWords(wall));
   if (rows.some(r => r.state === "gm")) out.push(`No target was picked: drag it from the card onto who gets it.`);
   if (rows.some(r => r.state === "version")) out.push(`The spell has more than one version: if this one was chosen, drag it from the card onto who gets it.`);
   if (rows.some(r => r.state === "later")) out.push(`It comes later, not as the spell is cast: drag it from the card when it does.`);
   if (rows.some(r => r.state === "all")) out.push(`It goes on every creature in a wide area: drag it from the card onto those it is for.`);
   return out.length ? out : gm ? [`${e}: nobody in reach to put it on.`] : [];
 }
+
+/** 0.14.12: the GM's line for creatures in reach that a wall cuts off. */
+export const wallWords = names => `${names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`} ${names.length === 1 ? "is" : "are"} close enough but wholly behind a wall, so not affected.`;
 
 /** How many of a spell's damage parts do harm: a part of a healing spell that lists no damage kind only heals (Soothe's 1d10+4, 0.6.1). */
 export function harmingParts(sys) {

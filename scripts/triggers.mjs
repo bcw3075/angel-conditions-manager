@@ -20,12 +20,14 @@ import {
   undoFor,
   undoOnce,
   sameTroop,
+  oncePerTroop,
   takeDamageBack,
   damageKept,
 } from "./shared.mjs";
 import { readAbilities, setsOff, dealtFromOptions, basicMultiplier, triggerWords, wordsOf, takenTypes } from "./triggerlogic.mjs";
 import { traitOptions } from "./dclogic.mjs";
-import { feetBetween, spaceOf } from "./logic.mjs";
+import { feetBetween, spaceOf, wallWords } from "./logic.mjs";
+import { lineOfEffect } from "./buffs.mjs";
 import { damageWords } from "./dyinglogic.mjs";
 import { degreeOf } from "./afterlogic.mjs";
 import { putTimed } from "./timers.mjs";
@@ -267,6 +269,7 @@ export async function fireAbility(
     undo = { made: [], conds: [], old: [] };
   let gmLeft = reading.gm,
     walls = true;
+  const walled = new Map(); /* 0.14.12: in reach, but wholly behind a wall */
   /* an elite creature's ability: DC +2 and damage +2; a weak one's -2 (as PF2e's own inline links show them, seen live 2026-12-04) */
   const adj = actor.isElite ? 2 : actor.isWeak ? -2 : 0;
   for (const [pi, p0] of reading.auto.entries()) {
@@ -306,7 +309,11 @@ export async function fireAbility(
         isDead(t.actor)
       )
         continue;
-      if (feetBetween(here, spaceOf(t, grid), feet) > p.reach || (p.reach > 5 && !lineOfEffect(scene, token, t))) continue;
+      if (feetBetween(here, spaceOf(t, grid), feet) > p.reach) continue;
+      if (p.reach > 5 && !lineOfEffect(scene, token, t)) {
+        walled.set(t.id, t);
+        continue;
+      }
       mine.push(t);
       rows.push({
         token: t.uuid,
@@ -324,6 +331,9 @@ export async function fireAbility(
       });
     }
   }
+  const struck = rows.map(r => r.token),
+    behind = oncePerTroop([...walled.values()].filter(t => !scene.tokens.contents.some(x => struck.includes(x.uuid) && (x.uuid === t.uuid || sameTroop(t, x)))));
+  if (behind.length) done.push(`(GM) ${wallWords(behind.map(t => t.name))}`);
   if (!walls) done.push("(GM) Walls weren't checked: the scene isn't open on the GM's page.");
   const gmOnly = hidden || !reading.auto.length;
   const c = {
@@ -448,16 +458,6 @@ export async function fireAbility(
   for (const [i, r] of rows.entries())
     if (!r.player) await rollTriggerSave(card, i, { auto: true }).catch(e => console.error(`${ID} | save`, e));
   return card.id;
-}
-
-/** Is the line from one token's centre to another's free of walls that block movement? Only checked when this page has the scene drawn. */
-function lineOfEffect(scene, a, b) {
-  if (canvas?.scene?.id !== scene.id || !a.object || !b.object) return true;
-  try {
-    return !CONFIG.Canvas.polygonBackends.move.testCollision(a.object.center, b.object.center, { type: "move", mode: "any" });
-  } catch {
-    return true;
-  }
 }
 
 /** Roll one row's basic save on this page (a button, or at once for the GM's creatures). */

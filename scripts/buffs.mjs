@@ -16,6 +16,8 @@ import {
   areaIncludesCaster,
   feetBetween,
   spaceOf,
+  spacePoints,
+  anyLine,
   cardWords,
   effectWords,
   harmingParts,
@@ -66,12 +68,14 @@ export function factsOf(spell, rank = null) {
   };
 }
 
-/** Is the line from one token's centre to another's free of walls that block movement (line of effect)? Only checked when this page
-    has that scene drawn; otherwise true. */
+/** Is there line of effect between two tokens where they stand: any line between their spaces free of walls that block movement (0.14.12: not
+    only the one between their middles, so a slab 5 feet wide shields nobody it doesn't wholly hide)? Only checked when this page has that
+    scene drawn; otherwise true. */
 export function lineOfEffect(scene, a, b) {
-  if (canvas?.scene?.id !== scene.id || !a.object || !b.object) return true;
+  if (globalThis.canvas?.scene?.id !== scene?.id || !globalThis.CONFIG?.Canvas?.polygonBackends) return true;
+  const points = t => spacePoints({ x: t._source?.x ?? t.x, y: t._source?.y ?? t.y, width: t.width, height: t.height }, scene.grid?.size ?? 100);
   try {
-    return !CONFIG.Canvas.polygonBackends.move.testCollision(a.object.center, b.object.center, { type: "move", mode: "any" });
+    return anyLine(points(a), points(b), (p, q) => CONFIG.Canvas.polygonBackends.move.testCollision(p, q, { type: "move", mode: "any" }));
   } catch {
     return true;
   }
@@ -160,19 +164,20 @@ export async function handleCast(message, { blocked = [], secret = [], lost = fa
         const grid = scene.grid?.size ?? 100,
           feet = scene.grid?.distance ?? 5,
           here = spaceOf(token, grid);
-        const caught = oncePerTroop(
-          scene.tokens.contents.filter(
-            t =>
-              !sameTroop(t, token) &&
-              !t.hidden &&
-              t.actor?.isOfType?.("creature") &&
-              t.actor.isAllyOf?.(caster) &&
-              !isDead(t.actor) &&
-              feetBetween(here, spaceOf(t, grid), feet) <= shape.radius &&
-              lineOfEffect(scene, token, t)
-          )
+        const near = scene.tokens.contents.filter(
+          t =>
+            !sameTroop(t, token) &&
+            !t.hidden &&
+            t.actor?.isOfType?.("creature") &&
+            t.actor.isAllyOf?.(caster) &&
+            !isDead(t.actor) &&
+            feetBetween(here, spaceOf(t, grid), feet) <= shape.radius
         );
-        for (const t of caught) await put(t, t.actor, false);
+        const open = near.filter(t => lineOfEffect(scene, token, t));
+        for (const t of oncePerTroop(open)) await put(t, t.actor, false);
+        /* 0.14.12: the GM is told who is in reach but wholly behind a wall */
+        for (const t of oncePerTroop(near.filter(t => !open.includes(t) && !open.some(x => sameTroop(x, t)))))
+          rows.push({ name: t.name, state: "wall", hidden: true, token: t.uuid });
       }
     } else {
       const tb = message.flags?.["pf2e-toolbelt"]?.targetHelper?.targets ?? [];

@@ -28,6 +28,7 @@ Buffs from the party's and the GM's own casts: a spell with no damage, save or a
 - **No target picked: the caster only when the spell could be on the caster** (0.14.4): a target line that names something else ("your eidolon", "1 creature you summoned", "1 door", "the triggering creature") puts nothing on and is left to the GM.
 - **An area that isn't an emanation is the GM's when no target was picked** (0.14.4, Web): the caster is not in a burst placed somewhere else.
 - **An emanation reaches allies only when its words do** (0.14.4): Spirit Sense and Incendiary Aura go on their caster alone; Circle of Protection and Courageous Anthem reach allies. PF2e's `areaType` is read before `type`, so a heightened area keeps its shape (Frenzied Revelry at 4th rank).
+- **A small wall shields only who is wholly behind it** (0.14.12): the rule cuts off a creature "entirely behind a solid physical barrier", and a gap of a foot is enough. `lineOfEffect` tries lines from the middle, corners and sides of one space to those of the other (`spacePoints`, `anyLine`); one free line will do. A point its own middle can't reach is past a wall through the square and doesn't count. An ally in reach but cut off is named on the GM's line, for the GM knows whether that wall is a fence (Foundry's walls don't say what is solid). Bard Helper's gaps keep Bard Helper's own measure, middle to middle.
 - **A troop ally gets a buff once** (0.14.4), on the first of its tokens in the area.
 - **"All living creatures" is everybody's, not the caster's alone** (0.14.4, Halt Death): with no creature named, the GM is told and nothing goes on.
 - **"You and ..."** (0.14.4, Primal Herd): the caster gets it too, whoever is targeted.
@@ -69,6 +70,8 @@ Bard Helper's gaps (`bardgaps.mjs`, `bardgaplogic.mjs`): `bardCardKind` knows Ba
 - (bf-22) {unit} 0.14.4: who gets a buff, on PF2e's own target lines and texts (`tools/test/sweep-c.mjs`).
 - (bf-23) {unit} 0.14.11: Runic Weapon on an ally with one weapon and with two, Lay on Hands on an ally and on oneself (`tools/test/heroes.mjs`, `tools/test/sweep-f.mjs`).
 - (bf-24) {live} {player} 0.14.11: Light cast with an ally targeted lands on the ally; with an enemy targeted, on the caster.
+- (bf-25) {unit} 0.14.12: a short slab beside a bard cuts off only the ally straight behind it; the GM's line names them, the player's doesn't (`tools/test/sweep-c.mjs`).
+- (bf-26) {live} 0.14.12: an emanation buff with a wall 5 feet wide beside its caster: allies aslant get it, the one straight behind doesn't and is on the GM's line.
 
 ## Traps
 - A spell only posted to chat looks like a cast on its flags (above). Seen in test build 1, where showing Haste put it on.
