@@ -590,7 +590,7 @@ export async function sweepF(root = new URL("../../", import.meta.url).href) {
     ]
       .sort()
       .join(", ");
-  const act = async (a, t, action, d, old = null) => {
+  const act = async (a, t, action, d, old = null, stamp = null) => {
     if (old) await old.delete();
     const m = await card(a, {
       pf2e: {
@@ -602,6 +602,7 @@ export async function sweepF(root = new URL("../../", import.meta.url).href) {
           isReroll: !!old,
         },
       },
+      ...(stamp ? { [ID]: { ...stamp } } : {}),
     });
     await later(() => (action === "demoralize" ? A.handleAfter(m, "demoralize") : MV.handleManeuver(m)));
     await idle();
@@ -635,6 +636,64 @@ export async function sweepF(root = new URL("../../", import.meta.url).href) {
     return { h, g, s };
   };
   const all = q => [state(q.h), state(q.g), q.s.system.equipped.carryType].join(" | ");
+  await check("sf-22 the Runner's hand-over \"maneuvers\": its monster's Grapple and Feint end as a hand-rolled one, every degree; nothing else on a stamped card does", async () => {
+    const wrong = [];
+    for (const action of ["grapple", "feint", "trip", "shove", "disarm", "escape"])
+      for (let d = 0; d < 4; d++) {
+        const by = async (handled, handOver) => {
+          const q = await pair(action),
+            before = all(q),
+            m = await act(q.g, q.h, action, d, null, handled ? { handled, handOver } : null),
+            out = { before, after: all(q), rows: (m.flags[ID]?.maneuver?.rows ?? []).map(r => r.state), answered: !!m.flags[ID]?.maneuver };
+          w.peace();
+          return out;
+        };
+        const plain = await by(false),
+          given = await by(true, "maneuvers"),
+          ours = ["grapple", "feint"].includes(action);
+        if (ours ? given.after !== plain.after || given.rows.join() !== plain.rows.join() || !given.answered : given.after !== given.before || given.answered)
+          wrong.push(`${action} ${DEGREES[d]}: ${given.after} (${given.rows}), by hand ${plain.after} (${plain.rows})`);
+        for (const other of [undefined, "retch", action === "escape" ? "maneuvers" : "escape"]) {
+          const x = await by(true, other);
+          if (x.after !== x.before || x.answered) wrong.push(`${action} ${DEGREES[d]}, stamped ${other}: ${x.after}`);
+        }
+      }
+    assert.deepEqual(wrong, []);
+    /* they do something, once, and the Undo takes it back */
+    const stamp = { handled: true, handOver: "maneuvers" };
+    for (const [action, word] of [["grapple", /grabbed/], ["feint", /Feint|off-guard/i]]) {
+      const q = await pair(action),
+        before = all(q),
+        m = await act(q.g, q.h, action, 2, null, stamp),
+        after = all(q);
+      assert.match(after, word);
+      await later(() => MV.handleManeuver(m));
+      await idle();
+      assert.equal(all(q), after, `${action} read twice`);
+      await undo(m, action);
+      assert.equal(all(q), before, `${action} undone`);
+      w.peace();
+    }
+    /* a stamped Escape still frees */
+    const q = await pair("escape");
+    await act(q.g, q.h, "escape", 2, null, { handled: true, handOver: "escape" });
+    assert.doesNotMatch(state(q.g), /grabbed/);
+    w.peace();
+    /* an error is an answer of its own */
+    const z = await pair("grapple"),
+      make = z.h.createEmbeddedDocuments;
+    z.h.createEmbeddedDocuments = async () => {
+      throw new Error("refused");
+    };
+    let bad = null;
+    try {
+      bad = await act(z.g, z.h, "grapple", 2, null, stamp);
+    } catch {
+      bad = game.messages.contents.filter(m => m.flags[ID]?.handOver === "maneuvers").at(-1);
+    }
+    z.h.createEmbeddedDocuments = make;
+    assert.deepEqual(bad.flags[ID].maneuver.rows.map(r => r.state), ["error"]);
+  });
   for (const action of ["grapple", "trip", "shove", "disarm", "feint", "demoralize", "escape"])
     await check(`sf-18 ${action}: every degree undone, and rerolled into every other`, async () => {
       const wrong = [];

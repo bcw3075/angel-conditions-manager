@@ -662,11 +662,12 @@ Hooks.once("ready", () => {
       const c = (actor?.itemTypes?.condition ?? []).find(x => x.slug === slug);
       return c ? rollReduce(actor, c, recordOf(c)?.how, null, { skipDialog }) : null;
     },
-    /** The jobs a card stamped `handled` may hand over now (0.11.0, cm-7), by this world's settings: "retch" (dcs), "escape" (maneuvers), "poison" (afflictions), "spellSaves" (a save spell's result, 0.13.7), "powerSaves" (the same for a power that is no spell, 0.14.7; api.saveReads and api.saveSettled come with it), "strikeHit" (an attack card left alone until api.strikeHit says what the blow became, 0.14.7), "auraSaves" (auras' saves are asked here by themselves; api.asksOpen says which wait for a roll, 0.14.8), "mirrorImage" (asked through api.mirrorImage, 0.13.7). */
+    /** The jobs a card stamped `handled` may hand over now (0.11.0, cm-7), by this world's settings: "retch" (dcs), "escape" (maneuvers), "maneuvers" (a Grapple or a Feint made as an action, 0.14.13; what it did is on the card, `maneuver.rows`), "poison" (afflictions), "spellSaves" (a save spell's result, 0.13.7), "powerSaves" (the same for a power that is no spell, 0.14.7; api.saveReads and api.saveSettled come with it), "strikeHit" (an attack card left alone until api.strikeHit says what the blow became, 0.14.7), "auraSaves" (auras' saves are asked here by themselves; api.asksOpen says which wait for a roll, 0.14.8), "mirrorImage" (asked through api.mirrorImage, 0.13.7). */
     handOvers: () =>
       [
         game.settings.get(ID, "dcs") && "retch",
         game.settings.get(ID, "maneuvers") && "escape",
+        game.settings.get(ID, "maneuvers") && "maneuvers" /* 0.14.13 */,
         game.settings.get(ID, "afflictions") && "poison",
         game.settings.get(ID, "spellSaves") && "spellSaves",
         game.settings.get(ID, "otherSaves") && "powerSaves" /* 0.14.7 */,

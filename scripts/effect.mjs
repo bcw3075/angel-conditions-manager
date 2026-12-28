@@ -18,8 +18,8 @@ export const nameHidden = t => nameRule() && (t?.document ?? t)?.playersCanSeeNa
 export const escHTML = s =>
   String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 /** A card another module stamped `handled` but hands over for one job (0.11.0, cm-7): `flags.angel-conditions-manager.handOver` is "retch"
-    (its Retch roll, made through api.retch), "escape" (its Escape check) or "poison" (a Strike's attack card: a poison it carries asks for the
-    target's save). Nothing else on such a card is touched. */
+    (its Retch roll, made through api.retch), "escape" (its Escape check), "maneuvers" (its Grapple or Feint, 0.14.13) or "poison" (a
+    Strike's attack card: a poison it carries asks for the target's save). Nothing else on such a card is touched. */
 export const handedOver = (message, job) => !message?.flags?.[ID]?.handled || message.flags[ID].handOver === job;
 
 /** Where an effect came from: its compendium source. */

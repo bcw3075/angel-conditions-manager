@@ -69,14 +69,20 @@ const isGrip = e => !!e?.flags?.[ID]?.maneuver?.grip;
 /** This module's held-over effects on a creature (grips, Feint's off-guard, weakened grasp, off-guard after a Disarm). */
 const heldOver = actor => (actor?.itemTypes?.effect ?? []).filter(e => e.flags?.[ID]?.maneuver);
 
+/** What a card stamped `handled` may hand over here: its `handOver` word, and the actions it stands for. */
+const HANDED = new Map([
+  ["escape", ["escape"]],
+  ["maneuvers", ["grapple", "feint"]],
+]);
 /** Which cards this module acts on: a basic action's check card nobody else owns. */
 export function maneuverCardKind(message) {
   if (!on()) return null;
   const kind = maneuverKind(message);
   if (!kind) return null;
-  /* 0.11.0: the Encounter Runner hands over its monster's Escape (stamped handled, with handOver "escape") */
-  if (message.flags?.[ID]?.handOver === "escape" && message.flags[ID].handled) return kind === "escape" ? kind : null;
-  if (message.flags?.[ID]?.handled || ownedElsewhere(message)) return null;
+  /* the Encounter Runner hands over its monster's Escape (0.11.0), and its Grapple and Feint (0.14.13), on a card it stamped handled */
+  const { handled, handOver } = message.flags?.[ID] ?? {};
+  if (handled) return HANDED.get(handOver)?.includes(kind) ? kind : null;
+  if (ownedElsewhere(message)) return null;
   return kind;
 }
 
@@ -322,6 +328,9 @@ async function maneuverOn(message, kind, blocked) {
       if (r.free) rows.push(await escapeFrom(tok, targetTok));
       if (r.noEscape) rows.push({ state: "no-escape", name: by, actor: actor.uuid, hidden: hiddenTok(tok) || hiddenTok(targetTok) });
     }
+  } catch (e) {
+    rows.push({ state: "error", name: targetTok?.name ?? by, hidden: true }); /* 0.14.13: said on the card, and never read as "nothing happens" */
+    throw e;
   } finally {
     await actor
       .update({
@@ -334,7 +343,8 @@ async function maneuverOn(message, kind, blocked) {
         }),
       })
       .catch(e => console.warn(`${ID} | lastManeuver`, e));
-    if (rows.length)
+    /* 0.14.13: whoever handed it over reads the answer here, so "nothing happens" is one too */
+    if (rows.length || (message.flags?.[ID]?.handled && message.flags[ID].handOver === "maneuvers"))
       await message.update({ [`flags.${ID}.maneuver`]: { kind, rows, undone: false, at: Date.now(), ...(replaces ? { replaces } : {}) } });
   }
   return message.flags?.[ID]?.maneuver ?? null;
