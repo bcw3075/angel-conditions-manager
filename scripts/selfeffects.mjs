@@ -6,7 +6,18 @@ import { ID, applyEffect, nameHidden, switchOn } from "./effect.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { itemOf } from "./counteract.mjs";
 import { docSync, esc, gmIds, isActiveGM, later, tokenOf } from "./shared.mjs";
-import { KINETIC_AURA, drinkEffect, endsUnconscious, goesOnAtOnce, inStance, isStance, overflows } from "./selfeffectlogic.mjs";
+import {
+  APPARITION_TAG,
+  KINETIC_AURA,
+  asksApparitionTag,
+  drinkEffect,
+  endsUnconscious,
+  goesOnAtOnce,
+  inStance,
+  isApparitionList,
+  isStance,
+  overflows,
+} from "./selfeffectlogic.mjs";
 
 const on = () => {
   try {
@@ -102,7 +113,57 @@ async function endThem(actor, effects, why) {
   });
 }
 
+/* 0.14.17: Channeler's Stance adds the spell's rank to an apparition spell's energy damage, but PF2e only does so for a spell tagged as an
+   apparition's, and nothing tags one (neither PF2e nor PF2e Dailies): the stance was on and Ignition got nothing. The spells get the tag
+   when the stance goes on, and one that arrives while it is on gets it then. The tag stays (it is true with or without the stance). */
+const DAILY = d => d?.flags?.["pf2e-dailies"]?.identifier;
+const isTagged = s => (s.system?.traits?.otherTags ?? []).includes(APPARITION_TAG);
+/** The ids of a creature's lists of apparition spells. */
+export function apparitionLists(actor) {
+  const lists = (actor?.itemTypes?.spellcastingEntry ?? []).filter(e => e.system?.prepared?.value === "spontaneous"),
+    who = {
+      alone: lists.length === 1,
+      animist: actor?.class?.slug === "animist",
+      archetype: (actor?.itemTypes?.feat ?? []).some(f => f.system?.traits?.value?.includes("dedication")),
+    };
+  return new Set(lists.filter(e => isApparitionList({ kind: "spontaneous", name: e.name, daily: DAILY(e), ...who })).map(e => e.id));
+}
+const asksTag = actor => (actor?.itemTypes?.effect ?? []).some(e => asksApparitionTag(e.system?.rules));
+/** The sheet's own tags (not one a rule element lends), with ours put in or taken out. */
+const retag = (s, put) => {
+  const own = (s._source ?? s).system?.traits?.otherTags ?? [];
+  return { _id: s.id, "system.traits.otherTags": [...own.filter(t => t !== APPARITION_TAG), ...(put ? [APPARITION_TAG] : [])] };
+};
+export async function tagApparitionSpells(actor) {
+  if (!asksTag(actor)) return 0;
+  const ids = apparitionLists(actor),
+    spells = (actor.itemTypes?.spell ?? []).filter(s => ids.has(s.system?.location?.value) && !isTagged(s));
+  if (spells.length) await actor.updateEmbeddedDocuments("Item", spells.map(s => retag(s, true)));
+  return spells.length;
+}
+/** A spell moved to another list: out of the apparitions' it is no longer theirs. */
+async function movedSpell(actor, spell) {
+  if (isTagged(spell) && actor.items.has(spell.id) && !apparitionLists(actor).has(spell.system?.location?.value))
+    await actor.updateEmbeddedDocuments("Item", [retag(spell, false)]);
+  return tagApparitionSpells(actor);
+}
+const TAGS = "an animist's apparition spells";
+/** At the start: a stance that was on before this version, or before this page was. */
+export function sweepApparitionSpells() {
+  if (isActiveGM() && on()) for (const a of game.actors) if (asksTag(a)) later(() => tagApparitionSpells(a), TAGS);
+}
+
 export function selfEffectHooks() {
+  /* whoever put the stance on: this module, PF2e's button, PF2e Toolbelt, the Encounter Runner or an Undo */
+  Hooks.on("createItem", item => {
+    if (!isActiveGM() || !on() || !item.actor) return;
+    if (item.type === "effect" ? asksApparitionTag(item.system?.rules) : ["spell", "spellcastingEntry"].includes(item.type) && asksTag(item.actor))
+      later(() => tagApparitionSpells(item.actor), TAGS);
+  });
+  Hooks.on("updateItem", (item, changes) => {
+    if (!isActiveGM() || !on() || item.type !== "spell" || !item.actor || changes?.system?.location?.value === undefined) return;
+    if (isTagged(item) || asksTag(item.actor)) later(() => movedSpell(item.actor, item), TAGS);
+  });
   Hooks.on("createChatMessage", message => {
     if (!isActiveGM()) return;
     const item = selfEffectItem(message);

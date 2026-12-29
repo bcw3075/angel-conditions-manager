@@ -27,3 +27,14 @@ export function drinkEffect({ html, category }) {
 /** Does an effect end when its bearer is knocked out? A stance ("until you get knocked out"), the kinetic aura ("deactivates if you're
     knocked out") and Rage ("until you fall unconscious"). */
 export const endsUnconscious = e => isStance(e) || e.source === KINETIC_AURA || e.source === RAGE;
+
+/* ---------- an animist's apparition spells (0.14.17) ---------- */
+
+export const APPARITION_TAG = "apparition-spell";
+/** Does an effect's bonus look for spells tagged as an apparition's (Channeler's Stance)? PF2e 8.7.2 asks for the tag and gives it to no spell. */
+export const asksApparitionTag = rules => (rules ?? []).some(r => JSON.stringify(r?.predicate ?? null).includes(`item:tag:${APPARITION_TAG}`));
+
+/** Is this list of spells the one an animist's apparitions give? By the mark PF2e Dailies leaves (another mark is another class's), else a spontaneous list that says so in its
+    name, else an animist's only spontaneous list (`alone`; not with an archetype, whose own list it could be). */
+export const isApparitionList = ({ kind, name, daily, alone = false, animist = false, archetype = false }) =>
+  kind === "spontaneous" && (daily ? daily === "animist-spontaneous" : /apparition/i.test(String(name ?? "")) || (alone && animist && !archetype));

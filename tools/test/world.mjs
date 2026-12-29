@@ -185,7 +185,7 @@ export function world({ time = 1000 } = {}) {
     }
     get itemTypes() {
       const by = t => this.items.filter(i => i.type === t);
-      return { condition: by("condition"), effect: by("effect"), feat: by("feat"), action: by("action") };
+      return { condition: by("condition"), effect: by("effect"), feat: by("feat"), action: by("action"), spell: by("spell"), spellcastingEntry: by("spellcastingEntry") };
     }
     get statuses() {
       return new Set([...(this.dead ? ["dead"] : []), ...this.itemTypes.condition.map(c => c.slug)]);

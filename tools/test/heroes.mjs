@@ -47,6 +47,7 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     SL = await from("spellsavelogic.mjs"),
     DC = await from("dcs.mjs"),
     SE = await from("spellend.mjs"),
+    SFL = await from("selfeffectlogic.mjs"),
     SO = await from("sources.mjs"),
     AL = await from("auralogic.mjs"),
     LG = await from("spelldamagelogic.mjs");
@@ -980,6 +981,51 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     await idle();
     globalThis.fromUuidSync = known;
     assert.deepEqual(flips, [["all", "channelers-stance", e.id, true]]);
+  });
+  await check("he-37 Channeler's Stance: the apparition list's spells get the tag its bonus asks for, whoever puts it on; no other list's do", async () => {
+    const stance = BOOK.actions["Channeler's Stance"].system.selfEffect.uuid,
+      TAG = "apparition-spell",
+      list = (name, kind, daily) => ({ _id: `l${name}`, type: "spellcastingEntry", name, flags: daily ? { "pf2e-dailies": { identifier: daily } } : {}, system: { prepared: { value: kind } } }),
+      spell = (name, on, otherTags = []) => ({ type: "spell", name, flags: {}, system: { location: { value: `l${on}` }, traits: { value: [], otherTags }, rules: [] } }),
+      put = a => a.createEmbeddedDocuments("Item", [{ type: "effect", name: BOOK.effects[stance].name, flags: {}, system: structuredClone(BOOK.effects[stance].system) }]),
+      keep = { keepId: true },
+      tagged = a => a.items.filter(i => i.type === "spell" && i.system.traits.otherTags.includes(TAG)).map(i => i.name).sort().join();
+    /* what the installed effect asks for: if PF2e renames it, this fails first */
+    assert.ok(SFL.asksApparitionTag(BOOK.effects[stance].system.rules));
+    assert.ok(!SFL.asksApparitionTag(BOOK.effects["Compendium.pf2e.feat-effects.Item.MeXyXqWY9qN42bSQ"].system.rules));
+    const a = actor({ name: "Animist" });
+    a.class = { slug: "animist" };
+    await a.createEmbeddedDocuments("Item", [list("Prepared", "prepared"), list("Vessel", "focus", "animist-focus"), list("Renamed", "spontaneous", "animist-spontaneous"), list("Other", "spontaneous")], keep);
+    await a.createEmbeddedDocuments("Item", [spell("Heal", "Prepared"), spell("Earth's Bile", "Vessel"), spell("Ignition", "Renamed", ["mine"]), spell("Fireball", "Other")]);
+    await idle();
+    assert.equal(tagged(a), "", "nothing before the stance");
+    await use(a, "Channeler's Stance");
+    await idle();
+    assert.equal(tagged(a), "Ignition");
+    assert.deepEqual(a.items.find(i => i.name === "Ignition").system.traits.otherTags, ["mine", TAG]);
+    await a.createEmbeddedDocuments("Item", [spell("Acid Grip", "Renamed"), spell("Frostbite", "Other")]);
+    await idle();
+    assert.equal(tagged(a), "Acid Grip,Ignition", "one that comes while the stance is on");
+    await a.items.find(i => i.name === "Acid Grip").update({ "system.location.value": "lOther" });
+    await a.items.find(i => i.name === "Frostbite").update({ "system.location.value": "lRenamed" });
+    await idle();
+    assert.equal(tagged(a), "Frostbite,Ignition", "moved from list to list");
+    assert.ok(!SFL.isApparitionList({ kind: "spontaneous", name: "Apparition", daily: "sorcerer-spontaneous", alone: true, animist: true }));
+    /* no Dailies: by the list's name; the only list of an animist; not when an archetype could own it, nor another class's */
+    for (const [name, cls, feats, want] of [
+      ["Animist Apparition", "animist", [], "Ignition"],
+      ["Spontaneous", "animist", [], "Ignition"],
+      ["Spontaneous", "animist", ["dedication"], ""],
+      ["Spontaneous", "sorcerer", [], ""],
+    ]) {
+      const b = actor({ name: "Import" });
+      b.class = { slug: cls };
+      await b.createEmbeddedDocuments("Item", [list(name, "spontaneous"), ...feats.map(t => ({ type: "feat", name: t, flags: {}, system: { traits: { value: [t] } } }))], keep);
+      await b.createEmbeddedDocuments("Item", [spell("Ignition", name)]);
+      await put(b);
+      await idle();
+      assert.equal(tagged(b), want, `${name}, ${cls}, ${feats}`);
+    }
   });
   await check("he-36 Grease as PF2e 8.7.2 prints it (no links to tell its saves apart): prone when it stands in the grease, else both results go to the GM", async () => {
     const printed =
