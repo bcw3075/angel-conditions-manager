@@ -33,6 +33,7 @@ import {
   planTarget,
   missDamage,
   damageWords,
+  healingOnly,
   meets,
   squareCentres,
   casterCounts,
@@ -126,6 +127,14 @@ export function stampDamageTargets(message, data, userId) {
   if (pf2e?.context?.type !== "damage-roll" || !(pf2e.origin?.type === "spell" || POWERS.has(pf2e.origin?.type))) return;
   const targets = [...(game.user.targets ?? [])].map(t => t.document?.uuid).filter(Boolean);
   if (targets.length) message.updateSource({ [`flags.${ID}.targets`]: targets });
+  /* 0.14.18: read as it is rolled, for the stance may be over by the time a save comes in */
+  if (message.rolls?.[0]?.kinds?.has?.("healing")) {
+    const rules = (message.actor?.rules ?? [])
+      .filter(r => r.key === "FlatModifier" && !r.ignored)
+      .map(r => ({ slug: r.slug, selectors: [r.selector ?? []].flat() }));
+    const less = healingOnly(pf2e.modifiers, rules);
+    if (less) message.updateSource({ [`flags.${ID}.healingOnly`]: less });
+  }
 }
 
 /* ---------- this cast: its card and the cards that belong to it ---------- */
@@ -421,9 +430,10 @@ async function rollHiddenSave(token, spell, message) {
 /* ---------- applying ---------- */
 
 /** PF2e's own application of a damage card's roll to one creature (as its applyDamageFromMessage does for a selected token), with a
-    multiplier: 2 double, 1 full, 0.5 half, -1 healing. Returns the damage-taken card. */
-async function applyTo(message, token, multiplier, outcome = null, critical = false) {
-  const roll = message.rolls[0];
+    multiplier: 2 double, 1 full, 0.5 half, -1 healing. less: taken off the roll before that (a bonus to healing alone, 0.14.18).
+    Returns the damage-taken card. */
+async function applyTo(message, token, multiplier, outcome = null, critical = false, less = 0) {
+  const roll = less && multiplier > 0 ? message.rolls[0].alter(1, -less) : message.rolls[0];
   const ctx = message.flags?.pf2e?.context ?? {};
   const damage = multiplier < 0 ? multiplier * roll.total : roll.alter(multiplier, 0);
   const options = [...(ctx.options ?? [])];
@@ -695,12 +705,15 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
       rolledCrit,
       missDamage: attack && missDamage(spell.description ?? spell.system?.description?.value, attackDegree),
     });
+    const less = rollFacts.healing && nature === "harm" ? Number(message.flags?.[ID]?.healingOnly) || 0 : 0;
+    if (less && plan.state === "gm") plan.why += ` (${less} of it is a bonus to healing: take that off)`;
     const row = { ...base, why: plan.why, degree: saveRes?.degree ?? null, saveCard: saveRes?.card ?? null, rolled: now?.rolled ?? false };
     if (plan.state === "apply") {
       try {
         const outcome = attack && attackDegree != null ? OUTCOME[attackDegree] : null;
-        const taken = await applyTo(message, t, plan.multiplier, outcome, needsSave ? saveRes?.degree === 0 : outcome === "criticalSuccess");
+        const taken = await applyTo(message, t, plan.multiplier, outcome, needsSave ? saveRes?.degree === 0 : outcome === "criticalSuccess", less);
         Object.assign(row, {
+          ...(less ? { less } : {}),
           state: "applied",
           multiplier: plan.multiplier,
           healed: plan.multiplier < 0,

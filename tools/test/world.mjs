@@ -387,8 +387,8 @@ export function world({ time = 1000 } = {}) {
       super(f);
       Object.assign(this, { kinds: new Set(["damage"]), instances: [{ type }], options: {} }, total == null ? {} : { total });
     }
-    alter(by) {
-      return new DamageRoll(this.formula, Math.floor(this.total * by));
+    alter(by, add = 0) {
+      return new DamageRoll(this.formula, Math.floor(this.total * by + add));
     }
   }
   globalThis.CONFIG = { time: { roundTime: 6 }, Dice: { rolls: [DamageRoll] } };

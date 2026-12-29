@@ -18,7 +18,7 @@ An action's own effect goes on by itself when the action is used (a stance, Chan
 - **A choice stays the player's**: an effect that asks one isn't put on; PF2e's button asks it on the player's own page.
 - **The Runner's cards are the Runner's** (cm-1). All of this is part of the buffs setting.
 - **A mark on a creature stays with the player's button** (0.14.11 review: Hunt Prey, Smite, Devise a Stratagem and 13 more): PF2e marks the target of whoever's page makes the effect, which would be the GM's.
-- **A stance put on by PF2e's button or by hand ends the one before it too**, on a card with its own Undo. An overflow impulse with an effect of its own (Lava Leap) ends the aura like any other.
+- **A stance put on by PF2e's button or by hand ends the one before it too**, on a card with its own Undo. An overflow impulse with an effect of its own (Lava Leap) ends the aura like any other. Its own switch goes on then too (0.14.18: one dragged on showed as on and gave nothing).
 
 ## How it works
 `selfEffectHooks` (main.mjs) listens on the active GM's page. `selfEffectItem` picks PF2e's self-effect card, `goesOnAtOnce` reads the action's text, and `handleSelfEffect` puts the effect on. `isDrinkCard` picks PF2e's "used" card, `drinkEffect` reads the one linked effect, and `handleDrink` picks the drinker. Both write the same `buff` record as a cast buff, with `own: true`, so [buffs.md](buffs.md) draws the line and does the Undo. What ends writes a `spellEnd` record with why "overflow" or "unconscious", which [spell-ending.md](spell-ending.md) shows and undoes.
@@ -32,6 +32,7 @@ An action's own effect goes on by itself when the action is used (a stance, Chan
 - (sfx-6) {live} {player} Hunt Prey from a player's sheet with a target: nothing goes on from the GM's page, no question opens there; the player's own button marks the target.
 - (sfx-7) {unit} The apparition list's spells get the tag and no other list's, with and without Dailies' mark (he-37).
 - (sfx-8) {live} {player} An animist enters Channeler's Stance from the sheet, with Toolbelt's Actionable on and off: Ignition and a vessel spell with energy damage roll with the spell's rank added, Heal heals that much more, an untagged list's spell and Garden of Healing are as before; after the stance ends nothing is added.
+- (sfx-9) {unit} 0.14.18: Channeler's Stance dragged onto the sheet by hand has its switch turned on (he-35).
 
 ## Traps
 - PF2e's data can ask for a tag nothing gives (Channeler's Stance, `item:tag:apparition-spell`, 8.7.2): an effect and its switch being on proves nothing; read the number that should change.

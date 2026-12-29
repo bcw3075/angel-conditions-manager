@@ -416,6 +416,39 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
       }
     }
   );
+  await check("he-50 one Heal for the living and the undead in Channeler's Stance: the healing bonus heals, and never harms", async () => {
+    const heals = { slug: "channelers-stance-healing", selectors: ["spell-healing"] },
+      hurts = { slug: "channelers-stance-damage", selectors: ["spell-damage"] },
+      mod = (slug, more = {}) => ({ slug, type: "status", modifier: 3, enabled: true, ignored: false, ...more });
+    const only = LG.healingOnly;
+    /* as PF2e 8.7.2 makes the card: the damage bonus tested and ignored, the healing one on */
+    assert.equal(only([mod("channelers-stance-damage", { enabled: false, ignored: true }), mod("channelers-stance-healing")], [heals, hurts]), 3);
+    /* Heal as an apparition spell: its damage has a bonus of its own, which only gave way to the healing one */
+    assert.equal(only([mod("channelers-stance-damage", { enabled: false }), mod("channelers-stance-healing")], [heals, hurts]), 0);
+    assert.equal(only([mod("channelers-stance-damage", { enabled: false, modifier: 1 }), mod("channelers-stance-healing")], [heals, hurts]), 2);
+    assert.equal(only([mod("channelers-stance-healing", { enabled: false })], [heals]), 0, "switched off");
+    assert.equal(only([mod("both")], [{ slug: "both", selectors: ["spell-healing", "spell-damage"] }]), 0, "a bonus to both");
+    assert.equal(only([mod("unknown")], [heals]), 0, "a modifier nobody can place stays");
+    for (const [name, undead, d, want] of [["Heal", false, null, 12], ["Heal", true, 1, -9], ["Heal", true, 0, -18], ["Heal", true, 2, -4], ["Heal", true, 3, 0]]) {
+      const t = actor({ name: "Target", type: undead ? "npc" : "character", max: 100, undead }),
+        s = item(name, me, { overlay: "3" });
+      await cast(me, s, t);
+      const m = await damage(me, s, 12, [t], { [ID]: { targets: [t.token.uuid], healingOnly: 3 } });
+      if (d != null) await save(t, s, d);
+      assert.equal(lost(t), want, `${name} ${undead ? "undead" : "living"} ${d}`);
+      if (want < 0) assert.deepEqual(LG.damageWords(Object.values(m.flags[ID].spellDamage.rows)), ["Target (3): the healing bonus taken off before the save, since this harms."]);
+      assert.ok(!LG.damageWords(Object.values(m.flags[ID].spellDamage.rows), { gm: false }).join().includes("bonus"), "not on a player's page");
+    }
+    /* the card is stamped as it is rolled */
+    const change = {},
+      card = {
+        rolls: [{ kinds: new Set(["damage", "healing"]) }],
+        actor: { rules: [{ key: "FlatModifier", slug: "channelers-stance-healing", selector: ["spell-healing"] }] },
+        updateSource: c => Object.assign(change, c),
+      };
+    SD.stampDamageTargets(card, { flags: { pf2e: { context: { type: "damage-roll" }, origin: { type: "spell" }, modifiers: [mod("channelers-stance-healing")] } } }, game.user.id);
+    assert.equal(change[`flags.${ID}.healingOnly`], 3);
+  });
   await check("he-11 Lay on Hands: an ally is healed and gets +2 AC; the champion's own body is healed with no AC bonus", async () => {
     const champion = actor({ name: "Champion", max: 100 }),
       ally = actor({ name: "Ally", max: 100 }),
@@ -981,6 +1014,13 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     await idle();
     globalThis.fromUuidSync = known;
     assert.deepEqual(flips, [["all", "channelers-stance", e.id, true]]);
+    /* 0.14.18: dragged onto the sheet, with no action behind it */
+    flips.length = 0;
+    const sys = structuredClone(e.system);
+    delete sys.context;
+    const [f] = await a.createEmbeddedDocuments("Item", [{ type: "effect", name: e.name, flags: {}, system: sys, _stats: e._stats }]);
+    await idle();
+    assert.deepEqual(flips, [["all", "channelers-stance", f.id, true]], "dragged on");
   });
   await check("he-37 Channeler's Stance: the apparition list's spells get the tag its bonus asks for, whoever puts it on; no other list's do", async () => {
     const stance = BOOK.actions["Channeler's Stance"].system.selfEffect.uuid,

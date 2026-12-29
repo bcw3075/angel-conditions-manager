@@ -181,9 +181,12 @@ export function selfEffectHooks() {
     /* live test 0.14.11: PF2e Toolbelt's "Actionable" (and PF2e's button) put an action's own effect on from the player's page: its switch
        (Channeler's Stance's bonus) goes on there too, as it does when this module puts it on */
     const by = item.type === "effect" && !item.flags?.[ID] ? docSync(item.system?.context?.origin?.item) : null;
-    if (by?.system?.selfEffect && by.actor === item.actor && by.system.selfEffect.uuid === sourceOf(item))
+    const used = !!by?.system?.selfEffect && by.actor === item.actor && by.system.selfEffect.uuid === sourceOf(item);
+    if (used)
       later(() => (item.actor.items.has(item.id) ? switchOn(item.actor, item) : null), "an action's own effect, switched on");
     /* a stance put on with PF2e's own button (its effect asks a choice), or dragged on: the one before it ends all the same */
+    if (item.type === "effect" && !item.flags?.[ID] && !used && isStance(factsOf(item))) /* 0.14.18: dragged on, its switch stayed off */
+      later(() => (item.actor.items.has(item.id) ? switchOn(item.actor, item) : null), "a stance put on by hand, switched on");
     if (item.type === "effect" && !item.flags?.[ID] && isStance(factsOf(item)))
       later(() => endThem(item.actor, item.actor.items.has(item.id) ? item.actor.itemTypes.effect.filter(e => e.id !== item.id && isStance(factsOf(e))) : [], "stance"), "a stance's end");
     if (item.type !== "condition" || item.slug !== "unconscious" || !item.actor) return;

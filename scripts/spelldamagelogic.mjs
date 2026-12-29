@@ -68,6 +68,24 @@ export function meets(roll, target) {
   return "harm";
 }
 
+/** 0.14.18: how much of a roll that both heals and harms (a one or three-action Heal or Harm) is a bonus to healing alone, which those it
+    harms don't take. PF2e makes one roll for both, so Channeler's Stance's bonus to healing went to the undead as damage too.
+    mods: the card's own modifiers (PF2e's); rules: the caster's FlatModifier rules as { slug, selectors }. A bonus to damage of the same
+    type that only gave way to the healing one (they don't stack) still counts for the harm. */
+export function healingOnly(mods, rules) {
+  const forHealing = m => {
+    const by = (rules ?? []).filter(r => r.slug && r.slug === m.slug);
+    return by.length > 0 && by.every(r => r.selectors.length && r.selectors.every(s => /(?:^|-)healing$/.test(s)));
+  };
+  const live = (mods ?? []).filter(m => m && !m.ignored && m.modifier > 0);
+  return live
+    .filter(m => m.enabled && forHealing(m))
+    .reduce((sum, m) => {
+      const gaveWay = live.filter(o => !o.enabled && o.type === m.type && o.type !== "untyped" && !forHealing(o)).map(o => o.modifier);
+      return sum + Math.max(0, m.modifier - Math.max(0, ...gaveWay));
+    }, 0);
+}
+
 /** What to do for one target of a spell's damage card.
     facts: {
       meets: "harm" | "heal" | "none",
@@ -103,6 +121,7 @@ export function planTarget(f) {
   return { state: "apply", multiplier: 1, why: "full damage" };
 }
 
+const LESS = "the healing bonus taken off before the save, since this harms"; /* 0.14.18: the GM's only, it says what the creature is */
 const theirs = why => why.replace(/^waiting on its save$/, "waiting on their saves").replace(/\bits (save|flat check)\b/, "their $1");
 
 /** The spell card's own lines: only what nothing else on screen says (0.14.5). A creature that took damage or was healed has its own card
@@ -115,6 +134,7 @@ export function damageWords(rows, { gm = true, undone = false } = {}) {
   if (undone) return [`${shown.every(r => r.healed || r.state !== "applied") && shown.some(r => r.healed) ? "Healing" : "Damage"} undone by the GM: ${shown.map(r => r.name).join(", ")}.`];
   const lines = new Map();
   for (const r of shown) {
+    if (gm && r.state === "applied" && r.less) lines.set(LESS, [...(lines.get(LESS) ?? []), `${r.name} (${r.less})`]);
     if (r.state === "applied" && r.taken && (r.degree != null || !/double|half/.test(r.why ?? ""))) continue;
     if (r.state === "hand" && (!gm || r.inRow)) continue;
     /* its row shows the save already */
