@@ -42,4 +42,6 @@ Protector Tree: a Strike's damage to an ally beside the tree comes off the tree 
 - A part lessened by the tree still says its whole precision and splash: a creature with resistance to just those could lose a few points too many of it.
 - A Shield Block asked for before the tree takes the blow (the Encounter Runner's question, PF2e's shield button) may be answered yes for nothing; no Hardness is counted and the shield isn't hurt.
 - One hit can't be kept from the tree but by the setting, or by Undo and applying it by hand.
+- A tree at 0 HP gets the module's "dies" card with "Knocked out instead", as any enemy or ally NPC; harmless.
+- Not tried live: a heightened tree, two trees, two computers.
 - No code comes from Kineticist's Companion, which has no licence.
