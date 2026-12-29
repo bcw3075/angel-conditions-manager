@@ -81,6 +81,12 @@ export function lessened(roll, left) {
   return Roll.fromTerms([Pool.fromRolls(parts)], options);
 }
 
+/** A damage roll of nothing. PF2e's damage rolls never come to less than 1 in all, even "0[untyped]" (8.7.2, seen live), so its total is set. */
+async function nothing() {
+  const roll = await new (damageRollClass())("0[untyped]").evaluate();
+  return Object.defineProperty(roll, "total", { value: 0, configurable: true });
+}
+
 /** Damage under way on this page that a tree lessened, by the uuid of the creature hit. */
 const under = new Map();
 
@@ -103,7 +109,7 @@ export async function treeWrap(wrapped, params = {}, ...rest) {
           const after = lessened(roll, share.left);
           mine = { tree: tree.token.uuid, took: share.took, hit: share.hit, after: tree.hp - share.took, at: Date.now(), used: false };
           owed.push(mine); /* before anything awaits: a second hit at the same moment sees it */
-          p = after ? { ...params, damage: after } : { ...params, damage: await new (damageRollClass())("0[untyped]").evaluate(), skipIWR: true, shieldBlockRequest: false };
+          p = after ? { ...params, damage: after } : { ...params, damage: await nothing(), skipIWR: true, shieldBlockRequest: false };
         }
       }
     }

@@ -35,7 +35,7 @@ export async function treeTests(root = new URL("../../", import.meta.url).href) 
     static fromTerms([pool], options = {}) {
       const r = new DamageRoll("x", null);
       Object.assign(r, { terms: [pool], instances: pool.rolls, options });
-      Object.defineProperty(r, "total", { get: () => pool.rolls.reduce((n, p) => n + (p.persistent ? 0 : p.total), 0), configurable: true });
+      Object.defineProperty(r, "total", { get: () => Math.max(pool.rolls.every(p => p.persistent) ? 0 : 1, pool.rolls.reduce((n, p) => n + (p.persistent ? 0 : p.total), 0)), configurable: true } /* never less than 1, as PF2e's */);
       return r;
     }
     alter(by, add = 0) {

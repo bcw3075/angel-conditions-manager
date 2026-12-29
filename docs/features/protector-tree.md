@@ -34,7 +34,7 @@ Protector Tree: a Strike's damage to an ally beside the tree comes off the tree 
 ## Traps
 - Only a character's Strike has the roll option `action:strike` in PF2e 8.7.2. An NPC's has `self:action:slug:strike`, which reads `origin:action:slug:strike` on the damage taken; the first test build asked for `action:strike` alone, so no monster's Strike ever reached the tree (found live, 2026-12-29).
 - `roll.alter(1, n)` in PF2e 8.7.2 adds only to the first part of a damage roll and drops the roll's options (a multiplier does reach every part): hence `lessened`.
-- PF2e deals 1 damage for a part of 0 when the roll says it was increased (`increasedFrom`): a part brought to nothing is taken out, and a whole hit brought to nothing goes on with `skipIWR`.
+- PF2e deals 1 damage for a part of 0 when the roll says it was increased (`increasedFrom`): a part brought to nothing is taken out, and a whole hit brought to nothing goes on with `skipIWR`. PF2e's damage rolls never come to less than 1 in all, not even `0[untyped]`, so that roll's total is set to 0 (the first build left the ally 1 damage, found live).
 - A damage-taken card has no `appliedDamage` when nothing was lost, so PF2e shows no undo of its own there: the module's is the way back.
 
 ## Open items
