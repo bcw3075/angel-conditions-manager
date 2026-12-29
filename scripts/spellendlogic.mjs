@@ -54,17 +54,27 @@ export function offerSustain(rec, turn) {
   return !(k && k.combat === turn.combat && k.round === turn.round);
 }
 
-/** 0.14.4: who a spell's text lets Dismiss it: "you" ("You can Dismiss the spell"), "target" ("Each target can Dismiss the spell's effects on
-    itself": Primal Herd, Vapor Form), or null when it says nothing (Heroism). */
-export function dismissedBy(html) {
-  const t = String(html ?? "")
+/** A text without its tags, a link read as its label. */
+const wordsOf = html =>
+  String(html ?? "")
     .replace(/@UUID\[[^\]]*?([^.\]]*)\](?:\{([^}]*)\})?/g, (m, name, label) => ` ${label ?? name} `)
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ");
+
+/** 0.14.4: who a spell's text lets Dismiss it: "you" ("You can Dismiss the spell"), "target" ("Each target can Dismiss the spell's effects on
+    itself": Primal Herd, Vapor Form), or null when it says nothing (Heroism). */
+export function dismissedBy(html) {
+  const t = wordsOf(html);
   if (/\byou can(?: \w+)? dismiss\b/i.test(t)) return "you";
   if (/\b(?:targets?|creature|it) can dismiss\b/i.test(t)) return "target";
   return /\bdismiss(?:ed|ing)?\b/i.test(t.replace(/\bcan(?:'|’)t dismiss\b/gi, " ")) ? "you" : null;
 }
+
+/** 0.14.19: does an action's text plainly let whoever used it Dismiss its effect ("or you Dismiss the aura": Channel Elements; "You can
+    Dismiss this form")? Not another thing ("You Dismiss a Spell"), nor an attempt that may fail: `dismissedBy` still sees the word there, and
+    then a Dismiss asks. */
+export const dismissesOwn = html =>
+  /\byou (?:can (?:also )?)?dismiss (?:it\b|this \w|these \w|the (?:aura|effect|form|impulse|ability)\b)/i.test(wordsOf(html));
 
 /** 0.14.4: two casts of one spell are told apart by who has them: [{ ..., name }] with "Blood Ward (Goblin)" for a name more than one
     of them has. who(rec): the names that may be shown. */

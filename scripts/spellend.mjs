@@ -26,6 +26,7 @@ import {
   offerSustain,
   meant,
   dismissedBy,
+  dismissesOwn,
   toldApart,
   endWords,
   sustainWords,
@@ -33,6 +34,7 @@ import {
   sustainingSlug,
   SUSTAINING_PREFIX,
 } from "./spellendlogic.mjs";
+import { KINETIC_AURA, inStance } from "./selfeffectlogic.mjs";
 import { capSlug } from "./commonlogic.mjs";
 import { SPELL_COOLDOWN } from "./afterlogic.mjs";
 import { CARD_LINE } from "./ui.mjs";
@@ -165,7 +167,49 @@ function looseCasts(actor) {
       r.tie.tied.push(tieOf(a, e));
       out.set(key, r);
     }
-  return [...out.values()];
+  return [...out.values(), ...ownPowers(actor).list];
+}
+
+/** 0.14.19: what a creature's own powers put on it and it may Dismiss, by the power's text (Channel Elements, Wrathful Presence), whoever
+    pressed the effect on. list: records like a loose cast's; the kinetic aura takes its stance impulses along. unsure: something else is on
+    that a Dismiss may mean and this module can't end: a power's gear or effect made by another module (Metal Carapace), a text less
+    plain, or a spell's effect no cast is known for. */
+function ownPowers(actor) {
+  const list = [],
+    effects = actor.itemTypes?.effect ?? [],
+    items = [...(actor.items ?? [])],
+    sourceOf = e => e._stats?.compendiumSource ?? e.flags?.core?.sourceId ?? null,
+    textOf = i => i?.system?.description?.value,
+    bare = i => String(i.name ?? "").replace(/^(?:(?:Spell )?Effect|Stance):\s*/i, "");
+  const powers = items.filter(i => ["action", "feat"].includes(i.type) && dismissedBy(textOf(i)) !== null);
+  const auras = effects.filter(e => sourceOf(e) === KINETIC_AURA);
+  if (auras.length) {
+    const linked = effects.filter(e => !auras.includes(e) && inStance(e.system?.traits?.value) && e.system.traits.value.includes("impulse")); /* "end when the aura deactivates" */
+    list.push({ key: "power:aura", name: "Channel Elements", tied: [...auras, ...linked] });
+  }
+  const used = new Set(list.flatMap(p => p.tied));
+  let unsure = false;
+  for (const e of effects) {
+    if (used.has(e) || e.flags?.[ID]?.spell || e.flags?.[ID]?.timed) continue;
+    const from = docSync(e.system?.context?.origin?.item),
+      by = powers.find(i => i.uuid === from?.uuid) ?? powers.find(i => i.system?.selfEffect?.uuid && i.system.selfEffect.uuid === sourceOf(e));
+    if (by && by.system.selfEffect?.uuid === sourceOf(e) && dismissesOwn(textOf(by))) list.push({ key: `power:${e.id}`, name: by.name, tied: [e] });
+    else if (by) unsure = true;
+    else if (from?.type === "spell" && from.actor?.uuid === actor.uuid && dismissedBy(textOf(from)) === "you" && !runningOf(actor).some(r => r.uuid === from.uuid)) unsure = true;
+    else if (powers.some(i => i.name === bare(e))) unsure = true;
+  }
+  if (items.some(i => !["action", "feat", "effect", "spell"].includes(i.type) && powers.some(x => x.name === bare(i)))) unsure = true;
+  return {
+    list: list.map(p => ({
+      key: p.key,
+      name: p.name,
+      uuid: null,
+      loose: true,
+      dismiss: "you",
+      tie: { tied: p.tied.map(e => tieOf(actor, e)), holds: 0, reminder: null },
+    })),
+    unsure,
+  };
 }
 
 /** Who may Dismiss a running spell, by its text: "you", "target", null (its text says nothing) or undefined (its text can't be found: a
@@ -189,7 +233,7 @@ function dismissable(actor) {
     /* an earlier cast of a spell on the list with nothing left hanging on it (a recast took its effects over) is no other spell */
     r => runningAlive(actor, r.key) && !all.some(x => x.key === r.key || (x.uuid && x.uuid === r.uuid)) && (r.sustained || !["target", null].includes(dismissOf(r)))
   );
-  return { list, sure: !others.length };
+  return { list, sure: !others.length && !ownPowers(actor).unsure };
 }
 
 /** Names that may be shown for who has a spell's effects (a hidden creature or name never on a card its caster's player reads). */
@@ -428,6 +472,8 @@ async function pickOn(message, key, turn = null) {
   const caster = await fromUuid(p.caster).catch(() => null),
     c = p.choices.find(x => x.key === key);
   if (!caster || !c) return;
+  /* 0.14.19: what was to be Dismissed has ended by itself since: nothing to say it did (an overflow impulse took the aura) */
+  if (p.kind === "dismiss" && ![...runningOf(caster), ...looseCasts(caster)].some(r => r.key === key)) return;
   await message.update({ [`flags.${ID}.spellPick.picked`]: c.name });
   if (p.kind === "sustain") await markKept(caster, key, turn);
   else {

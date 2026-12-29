@@ -1060,6 +1060,70 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     await idle();
     assert.equal(fx(a), "Effect: Kinetic Aura");
   });
+  await check("he-56 Dismiss ends the kinetic aura (Channel Elements says so), its stance impulse with it, never another stance; the Undo; beside a power it can't end it asks", async () => {
+    const a = actor({ name: "Kineticist" });
+    a.toggleRollOption = async () => null;
+    const dismiss = async () => {
+      const m = await ChatMessage.implementation.create({ actor: a, item: { type: "action", slug: "dismiss" }, speaker: { token: a.token.id }, flags: {} });
+      await idle();
+      return m;
+    };
+    await use(a, "Wolf Stance");
+    let m = await dismiss();
+    assert.match(fx(a), /Wolf/); /* a stance's text never says Dismiss */
+    assert.equal(m.flags[ID]?.spellPick, undefined);
+    await use(a, "Channel Elements");
+    await a.createEmbeddedDocuments("Item", [{ type: "effect", name: "Stance: Some Impulse", system: { traits: { value: ["impulse", "stance"] } }, flags: { [ID]: {} } }]);
+    m = await dismiss();
+    assert.equal(m.flags[ID]?.spellPick, undefined);
+    assert.doesNotMatch(fx(a), /Aura|Impulse/);
+    assert.match(fx(a), /Wolf/);
+    await SE.undoSpellEnd(w.cards("spellEnd").at(-1));
+    await idle();
+    assert.match(fx(a), /Aura/);
+    assert.match(fx(a), /Impulse/);
+    /* Metal Carapace as Kineticist's Companion makes it: armour named like the feat. Dismiss may mean that one, so it asks */
+    const own = (type, name, extra = {}) => {
+      const it = item("Channel Elements", a);
+      Object.assign(it, { type, name });
+      it.system.description = { value: "<p>You can Dismiss this impulse.</p>" };
+      it.system.selfEffect = null;
+      Object.assign(it.system, extra);
+      a.items.set(it.id, it);
+      return it;
+    };
+    own("feat", "Some Armor");
+    const armour = own("armor", "Some Armor");
+    m = await dismiss();
+    assert.deepEqual(m.flags[ID]?.spellPick?.choices.map(c => c.name), ["Channel Elements"]);
+    assert.match(fx(a), /Aura/);
+    const { key } = m.flags[ID].spellPick.choices[0],
+      cards = w.cards("spellEnd").length;
+    assert.equal(key, "power:aura");
+    assert.ok(await SE.endSpell(a, key, "dismissed"));
+    assert.equal(w.cards("spellEnd").length, cards + 1);
+    assert.doesNotMatch(fx(a), /Aura/);
+    a.items.delete(armour.id);
+    /* a power that isn't the aura, its effect dragged on with no origin */
+    own("action", "Some Form", { selfEffect: { uuid: "Compendium.x.y.Item.form" } });
+    await a.createEmbeddedDocuments("Item", [{ type: "effect", name: "Effect: Some Form", _stats: { compendiumSource: "Compendium.x.y.Item.form" }, system: {}, flags: {} }]);
+    m = await dismiss();
+    assert.equal(m.flags[ID]?.spellPick, undefined);
+    assert.doesNotMatch(fx(a), /Form/);
+  });
+  await check("he-57 which texts let a creature Dismiss its own power", async () => {
+    const SEL = await from("spellendlogic.mjs");
+    for (const [t, want] of [
+      ["your kinetic aura deactivates if you're knocked out, or you @UUID[Compendium.pf2e.actionspf2e.Item.AjLSHZSWQ90exdLo]{Dismiss} the aura.", true],
+      ["You can also Dismiss the effect as a free action.", true],
+      ["You can attempt to Dismiss your trance, but your attempt fails unless you succeed.", false],
+      ["You Dismiss a Spell of 4th level or lower.", false],
+      ["This lasts for 1 minute or until you Dismiss it.", true],
+      ["You have completed your active course of action but haven't Dismissed it.", false],
+      ["You enter a stance that allows power to flow through you.", false],
+    ])
+      assert.equal(SEL.dismissesOwn(`<p>${t}</p>`), want, t);
+  });
   await check("he-19 knocked unconscious: a stance, the kinetic aura and Rage end on one card, one Undo", async () => {
     const a = actor({ name: "Barbarian" });
     a.toggleRollOption = async () => null;
