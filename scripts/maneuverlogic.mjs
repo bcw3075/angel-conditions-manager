@@ -56,6 +56,17 @@ export function maneuverResult(kind, degree, { held = false } = {}) {
   }
 }
 
+/** 0.14.18: may the creature a spell's effect is on Escape it ("It can attempt to Escape against your spell DC to remove the penalty": Tangle
+    Vine; "or until the creature Escapes": Tangling Creepers)? Not a spell that helps its bearer Escape something else ("When they attempt to
+    Escape an effect": Unfettered Movement). text: plain. */
+const LETS_ESCAPE = [
+  /\bcan (?:attempt|try) (?:to|an) Escape\b(?! (?:an? |any )?effects? that)/i,
+  /\b(?:until|if|unless|or) (?:it|they|(?:the|that) (?:target|creature)) (?:successfully )?Escapes?\b/i,
+  /\b(?:it|they) can Escape\b/i,
+  /\bEscape against your spell DC\b|\bEscape DC (?:is|equal to) (?:equal to )?your spell DC\b/i,
+];
+export const letsEscape = text => LETS_ESCAPE.some(re => re.test(String(text ?? "")));
+
 /** How a feinter's own abilities change its Feint (0.14.4), read from their texts: { turn: a success lasts until the end of its next turn;
     reach: which of its attacks the off-guard is to ("melee", "weapon", "ranged": melee and ranged, "all"); critAll: a critical success makes
     the target off-guard to everyone's attacks of that kind, or null }. The Scoundrel racket, Mirror Feint, Ranged Feint and the like; an
@@ -207,7 +218,10 @@ export function maneuverWords(rows, { undone = false, gm = true } = {}) {
         out.push(`${r.by} is off-guard to ${r.name}'s melee attacks until the end of ${r.by}'s next turn.`);
         break;
       case "free":
-        out.push(`${r.name} escapes ${r.by}: ${r.what} ends.`);
+        out.push(`${r.name} escapes ${r.by}: ${r.what} ends${gm && r.vs ? ` (${r.vs})` : ""}.`);
+        break;
+      case "stuck" /* 0.14.18: the spell DC counts, whatever DC the card was rolled against */:
+        out.push(`${r.name} doesn't escape ${r.by}: ${r.what} stays (${gm && r.vs ? r.vs : "against the spell DC"}).`);
         break;
       case "not-held":
         out.push(`${r.name} wasn't held by ${r.by}: nothing to escape.`);

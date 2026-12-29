@@ -608,10 +608,14 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
           ? 1
           : harmLimit(targetLimit(line, textOf(spell), Number(message.flags?.pf2e?.origin?.castRank ?? spell.rank) || 1), line, textOf(spell)),
     heads = list => count(oncePerTroop(list)),
-    harmed = tokens.filter(t => meets(rollFacts, natureOf(t.actor)) === "harm" && !untouched(t.actor)),
+    /* a creature immune to it was aimed at as well */
+    harmed = tokens.filter(t => meets(rollFacts, natureOf(t.actor)) === "harm"),
+    /* a roll said to hurt nobody stays so while those creatures are targeted, also when one of them dies later */
+    refused = Object.values(rows).filter(r => r.aim),
+    void_ = refused.length > 0 && refused.every(r => tokens.some(t => t.id === r.token)),
     foes = harmed.filter(t => t.actor !== message.actor && !(message.actor && t.actor.isAllyOf?.(message.actor)) && !corpse(t.actor)),
-    over = most != null && heads(harmed) + gone > most,
-    clear = heads(foes) > 0 && heads(foes) + gone <= most,
+    over = most != null && (void_ || heads(harmed) + gone > most),
+    clear = !void_ && heads(foes) > 0 && heads(foes) + gone <= most,
     unclear = t => over && harmed.includes(t) && !(clear && foes.includes(t));
   /* one taken off the card's targets since is asked about no more */
   for (const [id, r] of Object.entries(rows)) if (r.aim && !tokens.some(t => t.id === id)) delete rows[id];
@@ -684,11 +688,12 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
       continue;
     }
     if (unclear(t) && !applied?.[t.id]?.[0]) {
+      const took = spent.length ? "and this roll has struck another already" : "so this roll hurt nobody";
       const why = clear
         ? `${corpse(actor) ? "dead" : "not an enemy"}, and more are targeted than it strikes: left to you`
         : volley
-          ? "each shot has a target of its own, so this roll hurt nobody: target only the creature it is for and roll the damage again"
-          : `it takes ${most === 1 ? "one creature" : `${most} creatures`} and more are targeted, so this roll hurt nobody: target only those it is for and roll the damage again`;
+          ? `each shot has a target of its own, ${took}: target only the creature it is for and roll the damage again`
+          : `it takes ${most === 1 ? "one creature" : `${most} creatures`} and more are targeted, ${took}: target only those it is for and roll the damage again`;
       if (now?.why !== why) await write(t.id, { ...base, state: "gm", why, ...(clear ? {} : { aim: true }) });
       continue;
     }

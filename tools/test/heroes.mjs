@@ -474,6 +474,20 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     await o.update({ [`flags.${TB}.targetHelper.targets`]: [g.token.uuid] });
     await idle();
     assert.deepEqual([lost(g), lost(h), Object.keys(o.flags[ID].spellDamage.rows).length], [-15, -3, 1]);
+    /* refused, and then one of the two dies: the old roll still hurts nobody */
+    const d = goblin({ name: "Doomed" }),
+      q = await damage(me, item("Force Barrage", me), 4, [g, d]);
+    Object.defineProperty(d, "isDead", { value: true });
+    d.system.attributes.hp.value = 0;
+    await later(() => SD.handleSpellDamage(q));
+    await idle();
+    assert.equal(lost(g), -15);
+    /* one struck, another added after it */
+    const j = await damage(me, item("Force Barrage", me), 1, [g], picks(g));
+    await j.update({ [`flags.${TB}.targetHelper.targets`]: [g.token.uuid, h.token.uuid] });
+    await idle();
+    assert.deepEqual([lost(g), lost(h)], [-16, -3]);
+    assert.match(LG.damageWords(Object.values(j.flags[ID].spellDamage.rows), { gm: true }).join(" "), /struck another already/);
     /* a hidden creature isn't named to the player */
     h.token.hidden = true;
     const k = await damage(me, item("Force Barrage", me), 4, [g, h]);
@@ -562,6 +576,85 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     await see(await attack(a, s, g, 2, { isReroll: true }));
     assert.ok(on(), "rerolled into a hit");
     assert.equal(OS.oneStrikeKind(await attack(a, item("Ignition", a), g, 1)), null, "another spell's miss");
+  });
+  await check("he-55 Escape from Tangle Vine: by the spell DC, whatever DC the card had; a failure, another creature's Escape and another target change nothing; the Undo and a reroll put it back", async () => {
+    const MV = await from("maneuvers.mjs"),
+      ML = await from("maneuverlogic.mjs"),
+      esc = async (who, t, total, outcome, { die = 10, ...more } = {}) => {
+        const roll = new w.DamageRoll("1d20", total);
+        roll.dice = [{ total: die }];
+        const m = await post(who, item("Tangle Vine", who), { type: "skill-check", outcome, options: ["action:escape"], target: { token: t.token.uuid, actor: t.uuid }, ...more }, { rolls: [roll] });
+        await later(() => MV.handleManeuver(m));
+        await idle();
+        return m;
+      },
+      vine = async d => {
+        const g = goblin(),
+          s = item("Tangle Vine", me);
+        await cast(me, s, g);
+        await attack(me, s, g, d);
+        return g;
+      },
+      VINE = "Spell Effect: Tangle Vine",
+      say = (m, gm = true) => ML.maneuverWords(m.flags[ID].maneuver.rows, { gm }).join(" ");
+    /* her spell DC is 17; PF2e's card asked 12 */
+    let g = await vine(3);
+    assert.deepEqual([fx(g), conds(g)], [VINE, "immobilized"]);
+    let m = await esc(g, me, 14, "success");
+    assert.deepEqual([fx(g), conds(g)], [VINE, "immobilized"], "14 is enough for 12, not for 17");
+    assert.equal(say(m), "Goblin doesn't escape Caster: Tangle Vine stays (14 against the spell DC 17).");
+    assert.equal(say(m, false), "Goblin doesn't escape Caster: Tangle Vine stays (against the spell DC).");
+    const other = actor({ name: "Other" });
+    await esc(g, other, 30, "criticalSuccess");
+    assert.equal(fx(g), VINE, "escaping somebody else");
+    const h = goblin({ name: "Friend" });
+    await esc(h, me, 30, "criticalSuccess");
+    assert.equal(fx(g), VINE, "somebody else escaping");
+    m = await esc(g, me, 17, "success");
+    assert.deepEqual([fx(g), conds(g)], ["", ""]);
+    assert.equal(say(m), "Goblin escapes Caster: Tangle Vine ends (17 against the spell DC 17).");
+    await later(() => MV.undoManeuver(m));
+    assert.equal(fx(g), VINE, "undone");
+    /* a plain hit; a natural 20 one short; a hero point's reroll into a failure */
+    g = await vine(2);
+    m = await esc(g, me, 16, "success", { die: 20 });
+    assert.equal(fx(g), "", "a natural 20");
+    /* a feat that makes the card's failure a success does so here too; a monster's own plain hold goes before its spell's */
+    const f = await vine(2);
+    await esc(f, me, 11, "success", { dc: { value: 12 } });
+    assert.equal(fx(f), "", "shifted");
+    const mage = goblin({ name: "Mage" }),
+      hero = actor({ name: "Hero" }),
+      s2 = item("Tangle Vine", mage);
+    await cast(mage, s2, hero);
+    await attack(mage, s2, hero, 2);
+    assert.equal(fx(hero), VINE);
+    await hero.increaseCondition("grabbed");
+    await esc(hero, mage, 12, "success");
+    assert.deepEqual([fx(hero), conds(hero)], [VINE, ""], "the monster's grab");
+    await m.delete();
+    await esc(g, me, 12, "success", { isReroll: true });
+    assert.equal(fx(g), VINE, "rerolled into a failure");
+    m = await esc(g, me, 7, "failure");
+    assert.match(say(m), /can't try to Escape again/, "10 under the spell DC");
+    for (const [text, want] of [
+      ["It can attempt to Escape against your spell DC to remove the penalty.", true],
+      ["makes it Immobilized for 1 round or until the creature Escapes (against your spell DC), whichever comes first.", true],
+      ["This ends if the target Escapes against your spell DC or breaks the Rope.", true],
+      ["Creatures can attempt to Escape to remove these effects.", true],
+      ["A creature encased in rock can attempt to Escape against your spell DC to end the effect.", true],
+      ["Immobilized until the end of your next turn, but it can Escape.", true],
+      ["Grabbed until the spell ends or it Escapes.", true],
+      ["until the spell's duration or until the target Escapes.", true],
+      ["A creature can remove this penalty with a successful Escape against your spell DC.", true],
+      ["If the target Escapes from the mass of tentacles (using your spell DC as the Escape DC), the spell ends.", true],
+      ["The targeted foe can attempt to Escape against your spell DC. If it succeeds, the spell ends.", true],
+      ["to determine the counteract DC (for example, the Escape DC for grabbed).", false],
+      ["to checks to Grapple, and to the DC for creatures to Escape from you.", false],
+      ["When they attempt to Escape an effect that has them Immobilized, Grabbed, or Restrained, they automatically succeed", false],
+      ["automatically succeed at attempts to Escape an effect that has you Immobilized", false],
+    ])
+      assert.equal(ML.letsEscape(text), want, text);
   });
   await check("he-11 Lay on Hands: an ally is healed and gets +2 AC; the champion's own body is healed with no AC bonus", async () => {
     const champion = actor({ name: "Champion", max: 100 }),

@@ -1,5 +1,7 @@
 /* Putting a spell effect on a creature, once: the module's shared helper (offered to other modules as api.applyEffect). */
 import { inHand, ownedItemChoices, understands, effectDuration } from "./logic.mjs";
+import { plainText } from "./dclogic.mjs";
+import { letsEscape } from "./maneuverlogic.mjs";
 import { ageOf } from "./clock.mjs";
 import { dismissedBy } from "./spellendlogic.mjs";
 export const ID = "angel-conditions-manager";
@@ -195,6 +197,7 @@ export async function applyEffect(
           dc: spell.spellcasting?.statistic?.dc?.value ?? caster?.attributes?.spellDC?.value ?? null,
           traits: [...(spell.system?.traits?.value ?? [])],
           dismiss: dismissedBy(spell.system?.description?.value),
+          escape: letsEscape(plainText(spell.system?.description?.value)) /* 0.14.18 */,
         },
       }
     : {};

@@ -3,7 +3,7 @@
    Undo. A grip and a Feint's off-guard end on the right creature's turn (a grip also when its grappler moves or is out of it), Disarm's
    weakened grasp when the weapon is let go or its grip changed (0.14.4);
    fascinated ends on a hostile action against the creature or its allies, for every creature. */
-import { ID, restoreCopies, handedOver, nameHidden, immuneTo as traitImmune } from "./effect.mjs";
+import { ID, restoreCopies, handedOver, nameHidden, expired, immuneTo as traitImmune } from "./effect.mjs";
 import {
   askActiveGM,
   askUndo,
@@ -25,6 +25,7 @@ import {
 } from "./shared.mjs";
 import { ownedElsewhere } from "./buffs.mjs";
 import { degreeOf } from "./afterlogic.mjs";
+import { degreeFrom } from "./counteractlogic.mjs";
 import { plainText } from "./dclogic.mjs";
 import { usesDying } from "./dying.mjs";
 import { takingOver } from "./takeover.mjs";
@@ -41,6 +42,7 @@ import {
   turnEdgeEnds,
   fascinationEnds,
   hostileCheck,
+  letsEscape,
   maneuverWords,
 } from "./maneuverlogic.mjs";
 import { CRITICAL } from "./dyinglogic.mjs";
@@ -267,8 +269,8 @@ export async function handleManeuver(message, kind = maneuverCardKind(message), 
 }
 
 async function maneuverOn(message, kind, blocked) {
-  const ctx = message.flags?.pf2e?.context ?? {},
-    degree = degreeOf(ctx.outcome);
+  const ctx = message.flags?.pf2e?.context ?? {};
+  let degree = degreeOf(ctx.outcome);
   const actor = message.actor,
     tok = message.token ?? tokenOf(actor);
   if (!actor || !tok) return null;
@@ -293,6 +295,19 @@ async function maneuverOn(message, kind, blocked) {
     }
   }
   try {
+    /* 0.14.18: an Escape from a creature that holds this one by a spell alone (Tangle Vine) is against that spell's DC; PF2e's card reads
+       the caster's unarmed attack. A plain grabbed is a Runner's monster's own hold, so that comes first */
+    const bound = kind === "escape" && target && !gripsOn(actor, targetTok.uuid).length && !(target.type === "npc" && plainHold(actor)) ? await boundBy(actor, target) : null;
+    if (bound?.dc) {
+      const roll = message.rolls?.[0];
+      const at = dc => degreeFrom(roll?.total, roll?.dice?.[0]?.total, dc),
+        was = at(ctx.dc?.value);
+      /* what shifted the card's degree (a feat, a critical failure made a failure) shifts this one */
+      const shift = was == null || degree == null ? 0 : degree - was,
+        now = at(bound.dc);
+      if (now != null) degree = Math.min(3, Math.max(0, now + shift));
+      if (roll) bound.vs = `${roll.total} against the spell DC ${bound.dc}`;
+    }
     if (degree == null) rows.push({ state: "nodegree", name: by, gmOnly: true });
     else if (!target && kind !== "shove" && kind !== "trip") rows.push({ state: "notarget", name: by, gmOnly: true });
     else {
@@ -326,7 +341,8 @@ async function maneuverOn(message, kind, blocked) {
         rows.push({ state: "off-guard", name: by, actor: actor.uuid, made: eff ? [eff.id] : [], hidden: hiddenTok(tok) });
       }
       if (r.feint) rows.push(...(await feint(message, tok, targetTok, r.feint)));
-      if (r.free) rows.push(await escapeFrom(tok, targetTok));
+      if (r.free) rows.push(await escapeFrom(tok, targetTok, bound));
+      else if (bound) rows.push({ state: "stuck", name: by, by: tName, what: bound.what, vs: bound.vs, actor: actor.uuid, hidden: tHidden });
       if (r.noEscape) rows.push({ state: "no-escape", name: by, actor: actor.uuid, hidden: hiddenTok(tok) || hiddenTok(targetTok) });
     }
   } catch (e) {
@@ -578,19 +594,45 @@ async function feint(message, tok, targetTok, how) {
   return [row, { ...row, actor: target.uuid, made: open ? [open.id] : [], everyone: reachWords(everyone) }];
 }
 
-/** Escape: the escaper is free of what the creature it escaped imposed: this module's grips by it, or, with none from anyone, a plain
-    grabbed or restrained (one the Encounter Runner's monster put on). */
-async function escapeFrom(tok, fromTok) {
+/** A grabbed or restrained of its own, brought by no effect or other condition. */
+const plainHold = (actor, slugs = ["restrained", "grabbed"]) =>
+  (actor.itemTypes?.condition ?? []).find(x => slugs.includes(x.slug) && !x.flags?.pf2e?.grantedBy && !x.system?.references?.parent);
+
+/** 0.14.18: the newest effect on a creature from the other's spell whose text lets it Escape: { effect, what, dc } or null. What the spell
+    was is kept on this module's effects; one put on by hand is read from the spell it came from. */
+async function boundBy(actor, caster) {
+  for (const e of [...(actor.itemTypes?.effect ?? [])].reverse()) {
+    const from = e.system?.context?.origin ?? {},
+      kept = e.flags?.[ID]?.spell ?? null;
+    if ((from.actor ?? e.flags?.[ID]?.by) !== caster.uuid || expired(e)) continue;
+    const spell = kept?.escape == null && from.item ? await fromUuid(from.item).catch(() => null) : null;
+    if (!(kept?.escape ?? (spell?.type === "spell" && letsEscape(plainText(spell.system?.description?.value))))) continue;
+    return {
+      effect: e,
+      what: kept?.name ?? spell?.name ?? e.name,
+      dc: Number(kept?.dc ?? spell?.spellcasting?.statistic?.dc?.value ?? caster.attributes?.spellDC?.value) || null,
+    };
+  }
+  return null;
+}
+
+/** Escape: the escaper is free of what the creature it escaped imposed: this module's grips by it; else its spell's effect (bound, 0.14.18);
+    or, with no grip from anyone, a plain grabbed or restrained (one the Encounter Runner's monster put on). */
+async function escapeFrom(tok, fromTok, bound = null) {
   const actor = tok.actor,
     name = tok.name ?? actor.name,
     by = fromTok?.name ?? "?";
+  if (bound && actor.items.has(bound.effect.id)) {
+    const removed = [bound.effect.toObject()];
+    await actor.deleteEmbeddedDocuments("Item", [bound.effect.id]);
+    return { state: "free", name, by, what: bound.what, vs: bound.vs, actor: actor.uuid, removed, hidden: hiddenTok(tok) || hiddenTok(fromTok) };
+  }
   const kept = await letGo(actor, fromTok?.uuid);
   const words = kept.map(e => e.flags?.[ID]?.maneuver?.grip).filter(Boolean);
   const plain = [];
   if (!kept.length && !gripsOn(actor).length)
     for (const slug of ["restrained", "grabbed"]) {
-      const c = (actor.itemTypes?.condition ?? []).find(x => x.slug === slug && !x.flags?.pf2e?.grantedBy && !x.system?.references?.parent);
-      if (c) {
+      if (plainHold(actor, [slug])) {
         await actor.decreaseCondition(slug, { forceRemove: true }).catch(e => console.warn(`${ID} | escape`, e));
         if (!actor.hasCondition?.(slug)) plain.push(slug);
       }
