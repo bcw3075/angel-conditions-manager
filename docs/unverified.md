@@ -33,3 +33,4 @@ The gate counts the open ones; above the limit in `.modtools.json` a release mus
 - (u-26) [0.13.9] open: Champion's reactions (0.13.9): Liberating Step (same path as Retributive Strike) and a blow the Encounter Runner applied (left to it, the GM's line says so) were not seen live; only Retributive Strike on a GM-played monster's blow
 - (u-27) [0.13.10] open: Hit boons (0.13.10): a finisher Strike posted before Revitalizing Finisher's own card gives nothing, and how tables really use the feat's card is unknown; Rallying Charge with damage applied from Toolbelt's row on a player's page (only the GM's page applied it live)
 - (u-28) [0.14.18] open: 0.14.18, not tried live: Harm in a healing stance, other casters' healing bonuses, a Runner monster that Escapes a vine, two GM pages at once
+- (u-29) [0.14.20] open: Protector Tree: two hits applied from two pages at the same moment both counting on its HP (the GM's notice) was only run in the unit tests

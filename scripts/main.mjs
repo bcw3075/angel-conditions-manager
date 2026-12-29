@@ -45,6 +45,7 @@ import { attackRider } from "./attackriders.mjs";
 import { asksOpen, asksSettled, auraHooks, auraSavesOn, deathPowersOf, renderDeath, sweepOld } from "./aurasaves.mjs";
 import { renderSpellSaves, renderAreaSave, riderLeft, saveReads, saveSettled, tiedHooks } from "./spellsaves.mjs";
 import { spellDamageHooks, stampDamageTargets, renderSpellDamage, handleSpellDamage, spellDamageKind } from "./spelldamage.mjs";
+import { renderTree, stampTree, treeCatchUp, treeHooks, treeWrap } from "./protecttree.mjs";
 import { mirrorCard, mirrorHooks, renderMirror, resolveMirror, mirrorOf, mirrorWrap } from "./mirror.mjs";
 import { oneStrikeKind, handleOneStrike, renderOneStrike, undoOneStrike } from "./onestrike.mjs";
 import { hitBoonKind, handleHitBoon, boonPassed, renderHitBoon, hitBoonTurnEnd, gainCard } from "./hitboons.mjs";
@@ -266,6 +267,14 @@ Hooks.once("init", () => {
     type: Boolean,
     default: true,
   });
+  game.settings.register(ID, "protectorTree", {
+    name: "Protector Tree takes the damage first",
+    hint: "While a Protector Tree stands (placed by PF2e Summons Assistant as the spell is cast), a Strike that hits an ally of its caster beside it hurts the tree first: what the tree can't take goes on to the ally, whose resistances and Shield Block then count as usual. The damage card says who took what, with the GM's Undo. It ends after the spell's minute or when the tree has no HP left.",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true,
+  });
   game.settings.register(ID, "relief", {
     name: "Lower and clear conditions with spells",
     hint: "A real cast of Restoration, Cleanse Affliction, Restorative Moment, Stabilize, Veil of Confidence, Halcyon Mists or Soothing Mist does what its text says to its target's conditions, afflictions and persistent damage. With only one thing it can do, it is done at once; otherwise the card offers the choices to the caster's players and the GM. Once-a-day spells are kept per creature. The card has the GM's Undo.",
@@ -369,6 +378,7 @@ Hooks.once("init", () => {
   turnHooks();
   dyingHooks();
   mirrorHooks();
+  treeHooks();
   selfEffectHooks(); /* 0.14.11 */
 });
 
@@ -390,6 +400,7 @@ Hooks.on("preCreateChatMessage", (message, data, options, userId) => {
   if (userId === game.user.id) keepOwner(message);
   stampTargets(message, data, userId);
   stampDamageTargets(message, data, userId); /* 0.13.11: a spell's damage card keeps the roller's targets */
+  stampTree(message, data); /* 0.14.20: and what a Protector Tree took of it */
   stampDealt(message, data); /* 0.12.0: a damage-taken card gets what its blow dealt, on the page that applied it */
   stampUse(message, data, userId); /* 0.13.0: a feat, action or consumable card keeps who it was aimed at */
   /* a Treat Wounds, Treat Poison or Treat Disease check names no patient: keep the roller's targets (0.3.0) */
@@ -533,6 +544,7 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
   renderSpellDamage(message, html); /* 0.13.11: who a spell's damage was applied to */
   renderChampion(message, html);
   renderMirror(message, html);
+  renderTree(message, html);
   renderBardGap(message, html);
   renderRelief(message, html);
   renderCounter(message, html);
@@ -547,8 +559,12 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
 Hooks.once("ready", () => {
   sweepOld(); /* 0.14.8 */
   sweepApparitionSpells(); /* 0.14.17 */
+  treeCatchUp(); /* 0.14.20 */
   snapshotSources(); /* before any wrap: the outside check reads PF2e's own code */
-  wrapApplyDamage(mirrorWrap); /* 0.12.0: every page, since damage is applied where it is clicked; 0.13.7: with Mirror Image's */
+  /* 0.12.0: every page, since damage is applied where it is clicked; 0.13.7: with Mirror Image's part round it; 0.14.20: and Protector Tree's inside that */
+  wrapApplyDamage(function (wrapped, ...args) {
+    return mirrorWrap.call(this, (...a) => treeWrap.call(this, wrapped, ...a), ...args);
+  });
   if (isActiveGM() && game.settings.get(ID, "replaceToolbelt")) switchOffToolbelt().catch(e => console.error(`${ID} | Toolbelt`, e));
   syncWorkbench().catch(e => console.error(`${ID} | Workbench`, e));
   const all = {

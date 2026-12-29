@@ -2,10 +2,10 @@
    Foundry lets any player create (or update) their own chat message with any flags, so a message with this module's Undo data on it
    could be forged from the console, and a GM's Undo click would then do what the forged data says. Everything this module acts on is
    written by a GM's page, except the keys below, which a player's page writes on its own cards: the targets kept as a card is made, a
-   damage card's dealt figure, a player's counteract roll card, and the whispered requests a player's button sends to the active GM
+   damage card's dealt figure and what a Protector Tree owes for it (0.14.20), a player's counteract roll card, and the whispered requests a player's button sends to the active GM
    (`ask`, 0.13.5: each is checked for its author where it is answered). Anything else under this module's scope that a player's page
    writes is taken off again by the GMs' pages (main.mjs). */
-export const PLAYER_KEYS = Object.freeze(["targets", "dealt", "handled", "handOver", "counterRoll", "ask"]);
+export const PLAYER_KEYS = Object.freeze(["targets", "dealt", "treeHit", "handled", "handOver", "counterRoll", "ask"]);
 
 /** The flags this module keeps on a creature that drive a GM's later action (a reroll's take-back, a suppression's return, an Undo):
     a player's page may not write them on a creature it owns (0.13.5, the actor side of CMS-1). */
