@@ -44,6 +44,8 @@ import {
   AFTER_HEALING,
   aimedAnew,
   pulses,
+  eachItsOwn,
+  harmLimit,
 } from "./spelldamagelogic.mjs";
 import { CRITICAL } from "./dyinglogic.mjs";
 import { otherSave } from "./spellsavelogic.mjs";
@@ -595,6 +597,24 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
     fits = limit == null || count(friends) + gone + others <= limit,
     crowd = limit != null && count(tokens.filter(healed)) + gone > limit,
     tooMany = t => crowd && healed(t) && (!fits || !friends.includes(t));
+  /* 0.14.18: the same for damage: a volley's roll is one shard, for one creature (Force Barrage with both foes targeted took each shard off
+     both), and a spell for "1 or 2 creatures" doesn't take a third. An ally or a dead creature left targeted isn't counted; a spell attack
+     reads its own roll at each target, so nobody it wasn't rolled at is hurt. */
+  const volley = !save && !attack && spell.type === "spell" && eachItsOwn(textOf(spell)),
+    most =
+      spell.type !== "spell" || rollFacts.healing || attack || lingering || spell.system?.area || !["toolbelt", "roller", "cast"].includes(from)
+        ? null
+        : volley
+          ? 1
+          : harmLimit(targetLimit(line, textOf(spell), Number(message.flags?.pf2e?.origin?.castRank ?? spell.rank) || 1), line, textOf(spell)),
+    heads = list => count(oncePerTroop(list)),
+    harmed = tokens.filter(t => meets(rollFacts, natureOf(t.actor)) === "harm" && !untouched(t.actor)),
+    foes = harmed.filter(t => t.actor !== message.actor && !(message.actor && t.actor.isAllyOf?.(message.actor)) && !corpse(t.actor)),
+    over = most != null && heads(harmed) + gone > most,
+    clear = heads(foes) > 0 && heads(foes) + gone <= most,
+    unclear = t => over && harmed.includes(t) && !(clear && foes.includes(t));
+  /* one taken off the card's targets since is asked about no more */
+  for (const [id, r] of Object.entries(rows)) if (r.aim && !tokens.some(t => t.id === id)) delete rows[id];
   for (const t of tokens) {
     if (twinDone(t)) {
       await settleTwin(t);
@@ -661,6 +681,15 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
     if (tooMany(t) && !applied?.[t.id]?.[0]) {
       const why = fits ? `${corpse(actor) ? "dead" : "not an ally"}, and more are targeted than it heals: left to you` : `it heals ${limit === 1 ? "one creature" : `${limit} creatures`} and more are targeted: left to you`;
       if (now?.why !== why) await write(t.id, { ...base, state: "gm", why });
+      continue;
+    }
+    if (unclear(t) && !applied?.[t.id]?.[0]) {
+      const why = clear
+        ? `${corpse(actor) ? "dead" : "not an enemy"}, and more are targeted than it strikes: left to you`
+        : volley
+          ? "each shot has a target of its own, so this roll hurt nobody: target only the creature it is for and roll the damage again"
+          : `it takes ${most === 1 ? "one creature" : `${most} creatures`} and more are targeted, so this roll hurt nobody: target only those it is for and roll the damage again`;
+      if (now?.why !== why) await write(t.id, { ...base, state: "gm", why, ...(clear ? {} : { aim: true }) });
       continue;
     }
     const attackDegree = attack && nature === "harm" ? attackOf(message, t, span, others) : null;

@@ -449,6 +449,120 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     SD.stampDamageTargets(card, { flags: { pf2e: { context: { type: "damage-roll" }, origin: { type: "spell" }, modifiers: [mod("channelers-stance-healing")] } } }, game.user.id);
     assert.equal(change[`flags.${ID}.healingOnly`], 3);
   });
+  await check("he-51 Force Barrage with both foes targeted: a shard is for one creature, so nobody takes it and the player is told; aimed anew each counts; an ally left targeted is no foe", async () => {
+    const g = goblin(),
+      h = goblin({ name: "Wolf" }),
+      ally = actor({ name: "Ally" }),
+      s = item("Force Barrage", me);
+    await cast(me, s, g, h);
+    const m = await damage(me, s, 5, [g, h]);
+    assert.deepEqual([lost(g), lost(h)], [0, 0]);
+    const said = gm => LG.damageWords(Object.values(m.flags[ID].spellDamage.rows), { gm }).join(" ");
+    for (const gm of [true, false]) assert.match(said(gm), /^Goblin, Wolf: each shot has a target of its own.*roll the damage again\.$/, `gm ${gm}`);
+    /* aimed one at a time, the refused roll is no shard used up */
+    await damage(me, s, 5, [g]);
+    await damage(me, s, 3, [h]);
+    await damage(me, s, 2, [g]);
+    assert.deepEqual([lost(g), lost(h)], [-7, -3]);
+    const n = await damage(me, item("Force Barrage", me), 4, [g, ally]);
+    assert.deepEqual([lost(g), lost(ally)], [-11, 0]);
+    const words = gm => LG.damageWords(Object.values(n.flags[ID].spellDamage.rows), { gm }).join(" ");
+    assert.match(words(true), /Ally: not an enemy/);
+    assert.equal(words(false), "", "nothing for the player to do");
+    /* the GM takes one off the card's targets instead */
+    const o = await damage(me, item("Force Barrage", me), 4, [g, h], picks(g, h));
+    await o.update({ [`flags.${TB}.targetHelper.targets`]: [g.token.uuid] });
+    await idle();
+    assert.deepEqual([lost(g), lost(h), Object.keys(o.flags[ID].spellDamage.rows).length], [-15, -3, 1]);
+    /* a hidden creature isn't named to the player */
+    h.token.hidden = true;
+    const k = await damage(me, item("Force Barrage", me), 4, [g, h]);
+    assert.doesNotMatch(LG.damageWords(Object.values(k.flags[ID].spellDamage.rows), { gm: false }).join(" "), /Wolf/);
+  });
+  await check("he-52 Electric Arc takes two: a third foe targeted stops the roll, two and an ally or a dead goblin don't; saves rolled before still count", async () => {
+    const g = goblin(),
+      h = goblin({ name: "Wolf" }),
+      k = goblin({ name: "Boar" }),
+      dead = goblin({ name: "Corpse", hp: 0 }),
+      ally = actor({ name: "Ally" }),
+      s = item("Electric Arc", me);
+    Object.defineProperty(dead, "isDead", { value: true });
+    await cast(me, s, g, h, k);
+    for (const x of [g, h, k]) await save(x, s, 1);
+    const m = await damage(me, s, 6, [g, h, k]);
+    assert.deepEqual([g, h, k].map(lost), [0, 0, 0]);
+    assert.match(LG.damageWords(Object.values(m.flags[ID].spellDamage.rows), { gm: false }).join(" "), /it takes 2 creatures and more are targeted/);
+    await damage(me, s, 6, [g, h]);
+    assert.deepEqual([g, h, k].map(lost), [-6, -6, 0]);
+    const s2 = item("Electric Arc", me),
+      was = lost(dead);
+    await cast(me, s2, g, h, ally, dead);
+    for (const x of [g, h, ally]) await save(x, s2, 1);
+    await damage(me, s2, 6, [g, h, ally, dead]);
+    assert.deepEqual([lost(g), lost(h), lost(ally), lost(dead)], [-12, -12, 0, was]);
+    for (const [line, html, want] of [
+      ["1 or 2 creatures", "<p>Each target takes damage.</p>", 2],
+      ["1 creature", "<p>The target and each creature in a cone take damage.</p>", null],
+      ["1 creature", "<p>You can target two additional creatures.</p>", null],
+      ["your familiar", "", null],
+      ["1 willing creature", "", null],
+      ["1 item of 2 Bulk or less", "", null],
+    ])
+      assert.equal(LG.harmLimit(LO.targetLimit(line, html, 1), line, html), want, line);
+  });
+  await check("he-53 a weapon spell takes the weapon in hand, not the one in its sheath; two in hand are asked about, on the owner's page too", async () => {
+    const weapon = (a, id, ...opts) =>
+        a.items.set(id, { id, _id: id, type: "weapon", category: "simple", flags: {}, system: { traits: {} }, getRollOptions: () => opts }),
+      chosen = a => a.itemTypes.effect[0]?.system.rules.find(r => r.key === "ChoiceSet").selection,
+      a = actor({ name: "Wizard" });
+    weapon(a, "staff", "item:melee", "item:equipped");
+    weapon(a, "dagger", "item:melee");
+    let m = await cast(me, item("Runic Weapon", me), a);
+    assert.deepEqual([m.flags[ID].buff.rows[0].state, chosen(a)], ["on", "staff"]);
+    const b = actor({ name: "Fighter" });
+    weapon(b, "staff", "item:melee", "item:equipped");
+    weapon(b, "dagger", "item:melee", "item:equipped");
+    m = await cast(me, item("Runic Weapon", me), b);
+    const row = m.flags[ID].buff.rows[0];
+    assert.equal(row.state, "choice");
+    assert.deepEqual(LO.cardWords("Spell Effect: Runic Weapon", [row], { gm: false }), []);
+    assert.match(LO.cardWords("Spell Effect: Runic Weapon", [{ ...row, mine: true }], { gm: false }).join(), /drag it onto Fighter/);
+    const two = [{ id: "bow", options: ["item:ranged", "item:equipped"] }, { id: "staff", options: ["item:melee", "item:equipped"] }],
+      ids = two.map(i => i.id);
+    assert.deepEqual(LO.inHand(ids, two, "<p>You hurl a held melee weapon with which you are trained at the target</p>"), ["staff"]);
+    assert.deepEqual(LO.inHand(ids, two, "1 weapon that is unattended or wielded by a willing creature"), ids);
+    assert.deepEqual(LO.inHand(ids, two, "1 weapon"), ids, "a text that asks for no hand");
+    assert.deepEqual(LO.inHand(ids, two.map(i => ({ ...i, options: [] })), "a held melee weapon"), ids, "nothing in hand: the table chooses");
+  });
+  await check("he-54 Hand of the Apprentice lasts for its one throw: gone when the spell misses or the weapon's damage is rolled; a reroll that hits brings it back", async () => {
+    const OS = await from("onestrike.mjs"),
+      slug = "spell-effect-hand-of-the-apprentice",
+      a = actor({ name: "Wizard" }),
+      g = goblin(),
+      s = item("Ignition", a);
+    s.slug = "hand-of-the-apprentice";
+    const put = () => a.createEmbeddedDocuments("Item", [{ name: "Spell Effect: Hand of the Apprentice", type: "effect", flags: { system: { rulesSelections: { weapon: "staff" } } }, system: { slug, rules: [] } }]),
+      on = () => fx(a) !== "",
+      see = async m => {
+        const step = OS.oneStrikeKind(m);
+        if (step) await later(() => OS.handleOneStrike(m, step));
+        return step;
+      },
+      strike = (type, id, outcome) => post(a, s, { type, outcome, options: ["action:strike", `item:id:${id}`] });
+    await put();
+    assert.equal(await see(await attack(a, s, g, 2)), "hit");
+    assert.ok(on(), "a hit waits for the damage");
+    await see(await strike("damage-roll", "dagger"));
+    assert.ok(on(), "another weapon's damage");
+    await see(await strike("damage-roll", "staff"));
+    assert.ok(!on(), "the thrown weapon's damage");
+    await put();
+    await see(await attack(a, s, g, 1));
+    assert.ok(!on(), "a miss");
+    await see(await attack(a, s, g, 2, { isReroll: true }));
+    assert.ok(on(), "rerolled into a hit");
+    assert.equal(OS.oneStrikeKind(await attack(a, item("Ignition", a), g, 1)), null, "another spell's miss");
+  });
   await check("he-11 Lay on Hands: an ally is healed and gets +2 AC; the champion's own body is healed with no AC bonus", async () => {
     const champion = actor({ name: "Champion", max: 100 }),
       ally = actor({ name: "Ally", max: 100 }),

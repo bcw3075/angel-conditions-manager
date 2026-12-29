@@ -114,6 +114,21 @@ export function ownedItemChoices(choices, items, actorOptions, test) {
   return out;
 }
 
+/** 0.14.18: more than one weapon fits a spell's effect: those the spell can mean. A spell on a weapon someone holds or wields ("1 weapon that is
+    unattended or wielded by a willing creature": Runic Weapon; "You hurl a held melee weapon": Hand of the Apprentice) means one in their
+    hands, and a melee one when it says so; never the dagger in its sheath. Nothing in hand: all of them, for the table to choose. ids: the
+    fitting ones ("unarmed" stays); items: [{ id, options }], PF2e's roll options of each. */
+export function inHand(ids, items, text) {
+  const t = String(text ?? "").replace(/<[^>]+>/g, " ");
+  if (!/\b(?:held|holding|wield(?:ed|ing)?|you hold)\b/i.test(t)) return ids;
+  const melee = /\bheld melee weapon\b/i.test(t);
+  const out = ids.filter(id => {
+    const has = items.find(i => i.id === id)?.options ?? [];
+    return id === "unarmed" || (has.includes("item:equipped") && (!melee || has.includes("item:melee")));
+  });
+  return out.length ? out : ids;
+}
+
 /** Does the spell's text give its effect only to others ("If the target is someone other than yourself, it also gains...",
     Lay on Hands)? Then the caster never gets it, targeted or not. 0.14.4: not when what follows is the caster's own doing ("If you
     choose a creature other than yourself as the target, you create a psychic link": Foresight). */
@@ -216,9 +231,10 @@ export const pickedCount = rows => rows.filter(r => r.picked && ["on", "renewed"
     is for undead, 0.14.4), version and later (which of its versions, or when it comes, isn't the module's to say, 0.14.4), dead (a dead target: left to the GM, 0.6.1), flat (its flat check failed, 0.2.0),
     pick (more were targeted than the spell takes: the GM's to pick, 0.14.14) and spare (one not picked: nothing is said),
     cooldown (the spell's own immunity is on it: Shield after a Shield Block, Guidance, 0.3.0). gm: false gives the public line, which names only who got it and
-    keeps immunities, foes and anything hidden from the players to the GM's line (review 7). */
+    keeps immunities, foes and anything hidden from the players to the GM's line (review 7). r.mine: 0.14.18, the reader owns this one, so a
+    choice is theirs to make too: nobody else is asked. */
 export function cardWords(effectName, rows, { undone = false, aura = false, gm = true } = {}) {
-  if (!gm) rows = rows.filter(r => ["on", "renewed", "flat", "cooldown"].includes(r.state) && !r.hidden);
+  if (!gm) rows = rows.filter(r => (["on", "renewed", "flat", "cooldown"].includes(r.state) && !r.hidden) || (r.mine && r.state === "choice"));
   const e = effectWords(effectName),
     list = names => (names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
   const by = st => rows.filter(r => st.includes(r.state)).map(r => r.name);

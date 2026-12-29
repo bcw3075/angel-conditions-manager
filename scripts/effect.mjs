@@ -1,5 +1,5 @@
 /* Putting a spell effect on a creature, once: the module's shared helper (offered to other modules as api.applyEffect). */
-import { ownedItemChoices, understands, effectDuration } from "./logic.mjs";
+import { inHand, ownedItemChoices, understands, effectDuration } from "./logic.mjs";
 import { ageOf } from "./clock.mjs";
 import { dismissedBy } from "./spellendlogic.mjs";
 export const ID = "angel-conditions-manager";
@@ -154,7 +154,8 @@ export async function applyEffect(
      PF2e would offer it on that creature: its items, its roll options (0.12.1) */
   for (const r of data.system?.rules ?? []) {
     if (r.key !== "ChoiceSet" || r.selection != null || !r.choices?.ownedItems) continue;
-    let fit = null;
+    let fit = null,
+      held = [];
     try {
       /* review: an item whose roll options throw leaves it to the GM as a choice, not an error */
       const all = [];
@@ -172,10 +173,13 @@ export async function applyEffect(
         otherTags: i.system?.traits?.otherTags ?? [],
         options: i.getRollOptions?.("item") ?? [],
       }));
+      held = items;
       fit = ownedItemChoices(r.choices, items, actor.getRollOptions?.() ?? [], (p, o) => new game.pf2e.Predicate(p).test(o));
     } catch {
       fit = null;
     }
+    if (fit?.length > 1 && spell && r.choices.types?.join() === "weapon")
+      fit = inHand(fit, held, `${spell.system?.target?.value ?? ""} ${spell.system?.description?.value ?? ""}`);
     if (fit?.length === 1) r.selection = fit[0];
   }
   /* 0.14.11: a mark on a creature (Hunt Prey, Smite) takes the target of the page that makes it, or asks there: the player's to do */

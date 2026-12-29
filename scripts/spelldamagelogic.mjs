@@ -127,9 +127,9 @@ const theirs = why => why.replace(/^waiting on its save$/, "waiting on their sav
 /** The spell card's own lines: only what nothing else on screen says (0.14.5). A creature that took damage or was healed has its own card
     saying so, and the save behind it; only an attack's doubled or halved damage is said here, since that card doesn't (r.taken: that card; without one the result is said here). Creatures with the
     same result share a line. gm: the GM sees hidden creatures, what is left to her and what was applied by hand (r.inRow: Toolbelt's row
-    says that one). */
+    says that one). r.aim (0.14.18): the caster's player is to aim the roll again, so players read it too. */
 export function damageWords(rows, { gm = true, undone = false } = {}) {
-  const shown = (rows ?? []).filter(r => r && r.state !== "skip" && (gm || (!r.hidden && r.state !== "gm")));
+  const shown = (rows ?? []).filter(r => r && r.state !== "skip" && (gm || (!r.hidden && (r.state !== "gm" || r.aim))));
   if (!shown.length) return [];
   if (undone) return [`${shown.every(r => r.healed || r.state !== "applied") && shown.some(r => r.healed) ? "Healing" : "Damage"} undone by the GM: ${shown.map(r => r.name).join(", ")}.`];
   const lines = new Map();
@@ -184,12 +184,23 @@ export function pulses(html, traits = []) {
   );
 }
 
+/** 0.14.18: is each shot of the volley aimed on its own, so that one damage roll is for one creature (Force Barrage)? */
+export const eachItsOwn = html => /\bchoose the target for each \w+ individually\b/i.test(plainText(html ?? ""));
+
+/** 0.14.18: how many creatures a spell's damage is for, when its target line says so plainly ("1 creature", "1 or 2 creatures", "up to 5
+    creatures"); null (no limit) for a line about something else or a willing creature, and for a text that harms others beside its
+    targets ("each creature in the cone", "an additional target"). limit: targetLimit's answer; line: the target line. */
+export function harmLimit(limit, line, html) {
+  if (limit == null || !/^(?:up to )?\d.*\bcreatures?\b/i.test(String(line ?? "").trim()) || /\bwilling\b/i.test(line)) return null;
+  return /\b(?:each|all|other|others|adjacent|nearby|additional|another|secondary|second|initial|different|multiple) (?:\w+ ){0,2}?(?:creatures?|targets?|enem(?:y|ies)|foes?)\b/i.test(plainText(html ?? "").replace(/\beach target\b/gi, "")) ? null : limit;
+}
+
 /** 0.14.11: how many damage rolls of one cast may strike the same creature: 1, or for a volley whose shots are aimed one by one ("You
     choose the target for each shard individually") the most it can fire: one for each action, up to three, and one more for each when
     heightened ("Heightened (+2) You fire one additional shard with each action you spend"). */
 export function shotsOf(html, rank = 1) {
   const t = plainText(html);
-  if (!/\bchoose the target for each \w+ individually\b/i.test(t)) return 1;
+  if (!eachItsOwn(html)) return 1;
   const most = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 }[/\bmaximum of (\w+)\b/i.exec(t)?.[1]?.toLowerCase()] ?? 3;
   const up = Number(/\bHeightened \(\+(\d+)\) You (?:fire|shoot) one additional \w+ with each action\b/i.exec(t)?.[1]) || 0;
   return most * (1 + (up ? Math.max(0, Math.floor((rank - 1) / up)) : 0));

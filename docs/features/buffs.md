@@ -40,6 +40,7 @@ Buffs from the party's and the GM's own casts: a spell with no damage, save or a
 - **PF2e's "Apply effect" button is hidden while an action's own effect is on** (0.14.11, [self-effects.md](self-effects.md)), and comes back with the Undo.
 - **Runic Weapon cast with nobody targeted goes on the caster's own weapon** (looked at again 0.14.11, kept): the caster may be its target, and the line has the Undo.
 - **More creatures targeted than the spell takes: nobody until the GM picks** (0.14.14; an outside review: Guidance or Runic Weapon with a target left over from the last action went on both, Guidance's hour of immunity too). `targetLimit` reads the number from the target line ("1 creature", "1 to 3", "up to 5", "you and up to 5", "you or 1 ally") and from the "Heightened" entries that hold at the cast's rank (Haste at 7th: 6). Which one was meant can't be told, so none gets it by itself: the GM's line has a button for each, and stops asking once as many have it as the spell takes (one it can't go on, immune or with no fitting weapon, leaves the pick to another). The first Undo takes the picks off and asks again, so a wrong press is put right on the card; the next takes off the rest. A flat check voided after the picks are spent gives nobody more. Lay on Hands counts the champion too, who may be the one healed. Targets that are all gone never mean the caster. Foes, the dead, one still immune to it from an earlier cast and others who can't have it aren't counted (one whose flat check failed is: it may have been the one meant), so an ally beside a leftover enemy still gets it at once. No number in the line, or an area: no limit.
+- **A choice is said to whoever makes it** (0.14.18): when an effect asks which weapon, the line "drag it onto ..." is on the page of the creature's owner too, not the GM's alone.
 - **An immunity that has run out blocks nothing** (0.14.14), where a world keeps such effects on the sheet (`expired` in effects.md).
 
 ## How it works
@@ -76,6 +77,7 @@ Bard Helper's gaps (`bardgaps.mjs`, `bardgaplogic.mjs`): `bardCardKind` knows Ba
 - (bf-26) {live} 0.14.12: an emanation buff with a wall 5 feet wide beside its caster: allies aslant get it, the one straight behind doesn't and is on the GM's line.
 - (bf-27) {unit} 0.14.14: `targetLimit` on PF2e's target lines and heightened entries; two allies targeted with a one-target spell, the GM's pick, the Undo; an ally beside a leftover foe (`tools/test/heroes.mjs`, `tools/test/sweep-c.mjs`).
 - (bf-28) {live} {player} 0.14.14: Test Player casts a one-target buff with two allies targeted: neither has it, Test Player sees no line; the GM presses one name and only that ally has it; the Undo takes it off.
+- (bf-29) {live} {player} 0.14.18: Hand of the Apprentice by a caster with two melee weapons in hand: Test Player's page says to drag the effect; another player's doesn't.
 
 ## Traps
 - A spell only posted to chat looks like a cast on its flags (above). Seen in test build 1, where showing Haste put it on.

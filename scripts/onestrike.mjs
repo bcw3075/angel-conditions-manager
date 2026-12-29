@@ -3,14 +3,15 @@
    the miss into a hit puts it back for the damage. */
 import { ID, restoreCopies } from "./effect.mjs";
 import { askUndo, button, undoFor, undoOnce } from "./shared.mjs";
-import { ONE_STRIKE, ONE_STRIKE_EFFECTS, oneStrikeFits, strikeStep, weaponOf, oneStrikeAction, oneStrikeWords } from "./onestrikelogic.mjs";
+import { ONE_STRIKE, ONE_STRIKE_EFFECTS, oneStrikeFits, strikeStep, weaponOf, oneStrikeAction, oneStrikeWords, stepOf, throwOf } from "./onestrikelogic.mjs";
 import { REROLL_WITHIN } from "./commonlogic.mjs";
 import { CARD_LINE } from "./ui.mjs";
 
 /** The one-Strike effects on a creature that this Strike ends (the ChoiceSet's answer is the weapon's id). missed: 0.14.4, one whose
     text waits for a hit stays. */
-const oneStrikeOn = (actor, weapon, options, missed) =>
+const oneStrikeOn = (actor, weapon, options, missed, thrown) =>
   (actor?.itemTypes?.effect ?? []).filter(e => {
+    if (thrown) return e.slug === thrown;
     const def = ONE_STRIKE_EFFECTS[e.slug];
     if (!def || (missed && def.hitOnly)) return false;
     return oneStrikeFits(e.slug, { options, weapon, chosen: def.flag ? e.flags?.system?.rulesSelections?.[def.flag] : null });
@@ -21,8 +22,10 @@ const oneStrikeOn = (actor, weapon, options, missed) =>
     before it has finished). */
 export function oneStrikeKind(message) {
   if (message?.flags?.[ID]?.handled) return null;
-  const ctx = message?.flags?.pf2e?.context,
-    step = strikeStep(ctx);
+  const ctx = message?.flags?.pf2e?.context;
+  /* 0.14.18: the spell's own attack roll (Hand of the Apprentice); its effect may still be on its way, so it isn't looked for here */
+  if (message?.actor && throwOf(ctx, message.item?.slug)) return stepOf(ctx);
+  const step = strikeStep(ctx);
   if (!step) return null;
   const actor = message.actor;
   if (!actor) return null;
@@ -48,7 +51,7 @@ export async function handleOneStrike(message, step, { lost = false } = {}) {
   const act = oneStrikeAction(step, { reroll, last: last ? { removed: !!last.removed?.length } : null });
   let removed = [];
   if (act === "end") {
-    const on = oneStrikeOn(actor, weapon, ctx.options ?? [], step === "miss");
+    const on = oneStrikeOn(actor, weapon, ctx.options ?? [], step === "miss", throwOf(ctx, message.item?.slug));
     if (on.length) {
       removed = on.map(e => e.toObject());
       await actor.deleteEmbeddedDocuments(

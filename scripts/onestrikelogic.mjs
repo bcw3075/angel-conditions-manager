@@ -3,7 +3,8 @@
 /** Effects that end once their Strike is done, by the effect's slug (0.14.4: every PF2e effect of the kind, not Weapon Surge alone). PF2e
     ends its other one-roll buffs itself (a rule's removeAfterRoll); these have none. flag: the ChoiceSet's flag that names the weapon;
     any / all: roll options a Strike must have (one of them / every one) to be the Strike meant; hitOnly: a miss doesn't end it (the
-    text says the next successful attack, or "after you hit"); pack: where PF2e keeps it. */
+    text says the next successful attack, or "after you hit"); spell: 0.14.18, the spell whose own attack roll is that Strike's; pack: where
+    PF2e keeps it. */
 const SPELL = "pf2e.spell-effects",
   FEAT = "pf2e.feat-effects",
   GEAR = "pf2e.equipment-effects";
@@ -11,6 +12,7 @@ export const ONE_STRIKE_EFFECTS = {
   "spell-effect-weapon-surge": { pack: SPELL, flag: "spellEffectWeaponSurge" },
   "spell-effect-precious-gleam": { pack: SPELL, flag: "weapon", hitOnly: true },
   "spell-effect-thrall-charge": { pack: SPELL },
+  "spell-effect-hand-of-the-apprentice": { pack: SPELL, flag: "weapon", spell: "hand-of-the-apprentice" },
   "effect-envenom-fangs": { pack: FEAT, any: ["item:slug:fangs", "item:base:fangs"], hitOnly: true },
   "effect-tail-toxin": { pack: FEAT, flag: "effectTailToxin" },
   "effect-fulminating-shot": { pack: FEAT, any: ["item:group:firearm", "item:group:crossbow"] },
@@ -32,6 +34,18 @@ export function oneStrikeFits(slug, { options = [], weapon = null, chosen = null
 /** Which step of a Strike a card is, from its PF2e context: "hit" or "miss" (an attack roll), "damage" (a damage roll), or null. */
 export function strikeStep(ctx) {
   if (!ctx || !(ctx.options ?? []).includes("action:strike")) return null;
+  return stepOf(ctx);
+}
+
+/** 0.14.18: the effect whose spell this attack roll is, or null (Hand of the Apprentice: the spell's attack roll is the thrown weapon's, and
+    the damage after it is the weapon's own). */
+export const throwOf = (ctx, slug) =>
+  ctx?.type === "attack-roll" && slug && !(ctx.options ?? []).includes("action:strike")
+    ? (Object.keys(ONE_STRIKE_EFFECTS).find(k => ONE_STRIKE_EFFECTS[k].spell === slug) ?? null)
+    : null;
+
+/** The same step for any attack or damage card's context. */
+export function stepOf(ctx) {
   if (ctx.type === "damage-roll") return "damage";
   if (ctx.type !== "attack-roll") return null;
   if (ctx.outcome === "success" || ctx.outcome === "criticalSuccess") return "hit";

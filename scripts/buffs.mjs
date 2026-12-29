@@ -1,7 +1,7 @@
 /* Buffs from the party's and the GM's own casts (0.1.0): a spell with no damage, save or attack whose text links one spell effect
    goes on by itself, on the active GM's page, and the cast card says who got it. */
 import { ID, applyEffect, spreadsItself, restoreCopies, nameHidden, expired } from "./effect.mjs";
-import { askActiveGM, askUndo, button, onAsk, undoFor, undoOnce, tellAsker, oncePerTroop, sameTroop } from "./shared.mjs";
+import { docSync, askActiveGM, askUndo, button, onAsk, undoFor, undoOnce, tellAsker, oncePerTroop, sameTroop } from "./shared.mjs";
 import { SPELL_COOLDOWN } from "./afterlogic.mjs";
 export { isCastCard };
 import {
@@ -323,7 +323,8 @@ export function renderLine(message, html) {
   const box = document.createElement("div");
   box.className = "acm-buff";
   box.style.cssText = CARD_LINE;
-  const words = cardWords(buff.effect, buff.rows ?? [], { undone: buff.undone, aura: buff.aura, gm: game.user.isGM });
+  const mine = r => r.state === "choice" && !!r.actor && !!docSync(r.actor)?.isOwner; /* 0.14.18: the player whose weapon it is chooses */
+  const words = cardWords(buff.effect, (buff.rows ?? []).map(r => (mine(r) ? { ...r, mine: true } : r)), { undone: buff.undone, aura: buff.aura, gm: game.user.isGM });
   if (!words.length) return;
   const p = document.createElement("p");
   p.style.margin = "0";
