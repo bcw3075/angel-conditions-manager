@@ -129,14 +129,16 @@ export function stampDamageTargets(message, data, userId) {
   if (pf2e?.context?.type !== "damage-roll" || !(pf2e.origin?.type === "spell" || POWERS.has(pf2e.origin?.type))) return;
   const targets = [...(game.user.targets ?? [])].map(t => t.document?.uuid).filter(Boolean);
   if (targets.length) message.updateSource({ [`flags.${ID}.targets`]: targets });
-  /* 0.14.18: read as it is rolled, for the stance may be over by the time a save comes in */
-  if (message.rolls?.[0]?.kinds?.has?.("healing")) {
-    const rules = (message.actor?.rules ?? [])
-      .filter(r => r.key === "FlatModifier" && !r.ignored)
-      .map(r => ({ slug: r.slug, selectors: [r.selector ?? []].flat() }));
-    const less = healingOnly(pf2e.modifiers, rules);
-    if (less) message.updateSource({ [`flags.${ID}.healingOnly`]: less });
-  }
+}
+
+/** 0.14.18: how much of this card's roll is a bonus to healing alone. Worked out on the GM's page, never kept by the roller's: a player's
+    page may not write such a number (the guard takes it off; found live, the undead took a player's bonus after all). */
+function healingBonus(message) {
+  if (!message.rolls?.[0]?.kinds?.has?.("healing")) return 0;
+  const rules = (message.actor?.rules ?? [])
+    .filter(r => r.key === "FlatModifier" && !r.ignored)
+    .map(r => ({ slug: r.slug, selectors: [r.selector ?? []].flat() }));
+  return healingOnly(message.flags?.pf2e?.modifiers, rules);
 }
 
 /* ---------- this cast: its card and the cards that belong to it ---------- */
@@ -739,7 +741,7 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
       rolledCrit,
       missDamage: attack && missDamage(spell.description ?? spell.system?.description?.value, attackDegree),
     });
-    const less = rollFacts.healing && nature === "harm" ? Number(message.flags?.[ID]?.healingOnly) || 0 : 0;
+    const less = rollFacts.healing && nature === "harm" ? Number(message.flags?.[ID]?.healingOnly ?? healingBonus(message)) || 0 : 0;
     if (less && plan.state === "gm") plan.why += ` (${less} of it is a bonus to healing: take that off)`;
     const row = { ...base, why: plan.why, degree: saveRes?.degree ?? null, saveCard: saveRes?.card ?? null, rolled: now?.rolled ?? false };
     if (plan.state === "apply") {
@@ -851,7 +853,11 @@ export function spellDamageHooks() {
   Hooks.on("createChatMessage", message => {
     if (!isActiveGM() || !spellDamageOn()) return;
     if (spellDamageKind(message)) {
-      later(() => handleSpellDamage(message), "spell damage");
+      const less = healingBonus(message); /* read now: the stance may be over by the time a save comes in */
+      later(async () => {
+        if (less) await message.update({ [`flags.${ID}.healingOnly`]: less });
+        return handleSpellDamage(message);
+      }, "spell damage");
       return;
     }
     /* PF2e's own save card (no Toolbelt row): wake that spell's waiting damage */

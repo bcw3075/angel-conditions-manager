@@ -74,6 +74,7 @@ Spell damage and healing for every caster: when a spell the party or the GM cast
 - (sd-27) {live} {player} 0.14.18: Test Player rolls a shard of Force Barrage with two foes targeted: neither is hurt, the player's page and the GM's say to target one; three shards aimed 2 and 1 land so. Electric Arc with three targeted, then with two.
 
 ## Traps
+- A number the roller's page writes on its card never reaches the GM: the guard takes off every key outside `PLAYER_KEYS` (0.14.18's first test build kept the healing bonus that way, and a player's Heal still harmed the undead with it, seen live). What the GM's page needs it works out itself as the card arrives (`healingBonus`). The tests' `post` drops those keys too.
 - Toolbelt rolls a save from its row with no chat card: the row's `success` changes on the card (`updateChatMessage`).
 - In Foundry 14 a PF2e spell area is a Region (PF2e's flags on it: `origin`, `messageId` naming the cast card, `areaShape`), not a MeasuredTemplate.
 

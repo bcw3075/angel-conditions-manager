@@ -146,7 +146,14 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
       toObject: () => structuredClone({ name, type: src.type, flags: {}, system: src.system }),
     });
   };
-  const post = async (who, it, context, { flags = {}, ...more } = {}) => {
+  /* 0.14.18: every card here is a player's, so what the guard takes off such a card is gone here too (the healing bonus's number was, live).
+     byGM: a mark the GM's page puts on it itself (a mirror image) */
+  const { forgedKeys } = await from("guardlogic.mjs");
+  const post = async (who, it, context, { flags = {}, pf2e = {}, byGM = false, ...more } = {}) => {
+    if (flags[ID] && !byGM) {
+      const forged = forgedKeys(flags[ID]);
+      flags = { ...flags, [ID]: Object.fromEntries(Object.entries(flags[ID]).filter(([k]) => !forged.includes(k))) };
+    }
     const m = await ChatMessage.implementation.create({
       actor: who,
       item: it,
@@ -157,6 +164,7 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
         pf2e: {
           origin: { type: it.type, uuid: it.uuid, castRank: it.rank, rollOptions: context ? [] : ["origin:action:slug:cast-a-spell"] },
           ...(context ? { context } : { casting: { id: "x" } }),
+          ...pf2e,
         },
         ...flags,
       },
@@ -179,12 +187,12 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     });
   const attack = (who, it, t, d, more = {}) =>
     post(who, it, { type: "attack-roll", outcome: DEGREES[d], target: { token: t.token.uuid, actor: t.uuid }, ...more });
-  const damage = (who, it, total, t = [], flags = at(t)) => {
+  const damage = (who, it, total, t = [], flags = at(t), pf2e = {}) => {
     const parts = Object.values(it.system.damage ?? {}),
       r = new w.DamageRoll("1d8", total);
     r.kinds = new Set(parts.flatMap(p => [...p.kinds]));
     r.instances = parts.map(p => ({ type: p.type }));
-    return post(who, it, { type: "damage-roll", options: [] }, { rolls: [r], flags });
+    return post(who, it, { type: "damage-roll", options: [] }, { rolls: [r], flags, pf2e });
   };
   const persistentLink = (who, it, t, total) => {
     const r = new w.DamageRoll("1", total);
@@ -433,21 +441,30 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
       const t = actor({ name: "Target", type: undead ? "npc" : "character", max: 100, undead }),
         s = item(name, me, { overlay: "3" });
       await cast(me, s, t);
-      const m = await damage(me, s, 12, [t], { [ID]: { targets: [t.token.uuid], healingOnly: 3 } });
+      /* a player's roll: the number is the GM's page's own, read as the card arrives, though the stance ends before the save */
+      me.rules = [{ key: "FlatModifier", slug: "channelers-stance-healing", selector: ["spell-healing"] }];
+      const m = await damage(me, s, 12, [t], at([t]), { modifiers: [mod("channelers-stance-healing")] });
+      me.rules = [];
       if (d != null) await save(t, s, d);
       assert.equal(lost(t), want, `${name} ${undead ? "undead" : "living"} ${d}`);
       if (want < 0) assert.deepEqual(LG.damageWords(Object.values(m.flags[ID].spellDamage.rows)), ["Target (3): the healing bonus taken off before the save, since this harms."]);
       assert.ok(!LG.damageWords(Object.values(m.flags[ID].spellDamage.rows), { gm: false }).join().includes("bonus"), "not on a player's page");
     }
-    /* the card is stamped as it is rolled */
+    /* what the roller's page writes on its card is only what the guard lets through, and no number of its own */
     const change = {},
-      card = {
-        rolls: [{ kinds: new Set(["damage", "healing"]) }],
-        actor: { rules: [{ key: "FlatModifier", slug: "channelers-stance-healing", selector: ["spell-healing"] }] },
-        updateSource: c => Object.assign(change, c),
-      };
+      card = { rolls: [{ kinds: new Set(["damage", "healing"]) }], actor: me, updateSource: c => Object.assign(change, c) },
+      foe = goblin();
+    game.user.targets = [{ document: foe.token }];
     SD.stampDamageTargets(card, { flags: { pf2e: { context: { type: "damage-roll" }, origin: { type: "spell" }, modifiers: [mod("channelers-stance-healing")] } } }, game.user.id);
-    assert.equal(change[`flags.${ID}.healingOnly`], 3);
+    delete game.user.targets;
+    assert.deepEqual(Object.keys(change), [`flags.${ID}.targets`]);
+    /* a player's own number on the card counts for nothing */
+    const t = actor({ name: "Target", type: "npc", max: 100, undead: true }),
+      s = item("Heal", me, { overlay: "3" });
+    await cast(me, s, t);
+    await damage(me, s, 12, [t], { [ID]: { targets: [t.token.uuid], healingOnly: 9 } });
+    await save(t, s, 1);
+    assert.equal(lost(t), -12, "forged");
   });
   await check("he-51 Force Barrage with both foes targeted: a shard is for one creature, so nobody takes it and the player is told; aimed anew each counts; an ally left targeted is no foe", async () => {
     const g = goblin(),
@@ -963,7 +980,7 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     await cast(me, s, g);
     await (await attack(me, s, g, 2)).delete();
     assert.equal(fx(g), "Spell Effect: Tangle Vine");
-    await post(me, s, { type: "attack-roll", outcome: "success", isReroll: true, target: { token: g.token.uuid, actor: g.uuid } }, { flags: { [ID]: { mirror: { why: "image" } } } });
+    await post(me, s, { type: "attack-roll", outcome: "success", isReroll: true, target: { token: g.token.uuid, actor: g.uuid } }, { byGM: true, flags: { [ID]: { mirror: { why: "image" } } } });
     assert.equal(fx(g), "");
   });
   await check("he-44 Tangle Vine lasts a round at 1st rank, two from 2nd, a minute from 4th", async () => {
@@ -999,7 +1016,7 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     const g = goblin(),
       s = item("Tangle Vine", me);
     await cast(me, s, g);
-    await post(me, s, { type: "attack-roll", outcome: "criticalSuccess", target: { token: g.token.uuid, actor: g.uuid } }, { flags: { [ID]: { mirror: { why: "crit" } } } });
+    await post(me, s, { type: "attack-roll", outcome: "criticalSuccess", target: { token: g.token.uuid, actor: g.uuid } }, { byGM: true, flags: { [ID]: { mirror: { why: "crit" } } } });
     assert.deepEqual([fx(g), conds(g)], ["Spell Effect: Tangle Vine", ""]);
   });
 
