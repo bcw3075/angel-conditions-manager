@@ -188,7 +188,8 @@ export async function openTool({ tokens = null, slug = null, value = 1, beside =
     current = combat?.combatant ?? null;
   const originOpts = [`<option value="">Nobody else (its own turn)</option>`].concat(
     (combat?.combatants?.contents ?? [])
-      .filter(c => c.actor)
+      // a player's list never gives away a creature hidden in the tracker or on the map (their own stays)
+      .filter(c => c.actor && (game.user.isGM || c.actor.isOwner || !(c.hidden || c.token?.hidden)))
       .map(
         c =>
           `<option value="${c.id}" ${current?.id === c.id && !actors.some(a => a.uuid === c.actor.uuid) ? "selected" : ""}>${esc(game.user.isGM || !nameHidden(c.token ?? c) ? c.name : "Unknown")}</option>`

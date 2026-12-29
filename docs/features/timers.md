@@ -30,6 +30,7 @@ The Timers list (every timed effect and affliction on the party and the scene's 
 - **The window shows what is running** (0.14.5, CM-4: eleven creatures each said "No timers"): only creatures with a timer or a hold, or one line, "No timers running."; the "Show everyone" tick (kept for the user) lists the rest, each still taking an Add and a drop. The footer stays: "Show everyone", the round or the world clock, and the main button, which names whom it is for (0.14.6: "Add a timed condition to Valeros", "to 3 tokens"; greyed with "Select a token first"). With "Show everyone" on, creatures with something running come first (0.14.6).
 - **A creature that is gone, or fails, is said by name and never stops the others** (0.14.6, the bug check): the form, the poison question and Set DC (`stillHere`, `forEach`). A double-click on any button of the list is one press: the second would end the timer that had moved up under it. As tall as its list up to a limit, until it is sized by hand. A timer's name is bold, and its first button (a pen) opens its sheet: an eye read as "hide" (0.14.5's picture review).
 - **The tool asks the usual five things first** (0.14.5, CM-5): Condition, Value, Lasts, Ends, Whose turn; Source, DC, Label, the holds and Hide from players are under More (kept open or closed for the user). What doesn't apply is greyed and says why (`look.md`).
+- **A player's "Whose turn" list leaves out hidden creatures** (0.14.16, found by an outside reading): one hidden in the tracker, or whose token is hidden, was offered to players by name, and picked by itself when it was that creature's turn. A player's own creature stays in the list; the GM's list names everyone. On a hidden creature's turn a player's form starts at "Nobody else (its own turn)".
 
 ## How it works
 - **Which creatures the list shows** (0.13.5, code review CM-10, kept on purpose): the Timers list is a window the GM reads, so it shows the party, the viewed scene's creatures and the encounter's combatants, not every scene's (shared.mjs's `actorsAround` is for sweeps that act).
@@ -66,10 +67,13 @@ The Timers list (every timed effect and affliction on the party and the scene's 
 - (tm-26) {unit} 0.14.8: a shield raised before, on and after its owner's turn, out of a fight, and effects of its own, of another's and of nobody's (`tools/test/sweep-d.mjs`).
 - (tm-27) {live} 0.14.8: a fighter hit before their own turn uses Reactive Shield: up until that turn starts, then down; raised on their own turn it stays until the next. Once through the Encounter Builder's question and once by the player's own click.
 - (tm-23) {live} 0.14.5: a poison dropped beside the rows asks before it afflicts the selected tokens; Cancel does nothing.
+- (tm-28) {unit} 0.14.16: the "Whose turn" list for a player and for the GM, with one creature hidden in the tracker, one whose token is hidden and a hidden one the player owns (`tools/test/features.mjs`).
+- (tm-29) {live} {player} 0.14.16: the same two hidden creatures in a running fight: Test Player's form names neither, on their turn or another's; the GM's names both.
 
 ## Traps
 - A recreated effect gets a new start from PF2e: an Undo that makes the tool's effect again puts its old `system.start` back (test build 3 restarted 10 minutes).
 - PF2e ends a timed effect by the clock only out of an encounter: in one, moving the world clock leaves an expired effect on until the next turn event (seen 0.5.0 test build 1: three expired effects stayed during a fight, and went at the next clock tick after it ended).
 - The granted condition's own name already carries its value ("Frightened 2"): the Timers list uses it as it is (test build 1 showed "Frightened 2 2").
+- `combat.combatants` holds every combatant on a player's page too, hidden ones included: a list for players checks the combatant's and the token's `hidden` itself (0.14.16).
 
 ## Open items

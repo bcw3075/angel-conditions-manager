@@ -582,6 +582,37 @@ export async function featureTests(root = new URL("../../", import.meta.url).hre
     assert.deepEqual([made.length, here.itemTypes.effect.length, gone.itemTypes.effect.length], [1, 1, 0]);
     assert.deepEqual(said, ["Nothing was put on Stuck: Foundry refused it (the reason is in the console).", "Gone is gone, so nothing was put on it."]);
   });
+  await check("a player's \"Whose turn\" list leaves out a creature hidden in the tracker or on the map; the GM's names everyone", async () => {
+    const names = ["Mine", "Seen", "Tracker", "Token", "Owned"],
+      made = names.map(name => w.actor({ name })),
+      was = [globalThis.foundry, game.user, game.combat];
+    const asked = [];
+    globalThis.foundry = { ...foundry, applications: { api: { DialogV2: { input: async o => (asked.push(o.content), null) } } } };
+    const contents = made.map((actor, i) => ({
+      id: `c${i}`,
+      name: names[i],
+      actor,
+      hidden: i === 2 || i === 4,
+      token: { name: names[i], hidden: i === 3 },
+      isOwner: i === 0 || i === 4,
+    }));
+    const list = async (isGM, current) => {
+      game.user = { ...was[1], isGM };
+      for (const [i, a] of made.entries()) Object.defineProperty(a, "isOwner", { value: isGM || i === 0 || i === 4, configurable: true });
+      game.combat = { combatant: contents[current], combatants: { contents } };
+      await T.openTool({ tokens: [made[0]] });
+      const select = asked.at(-1).match(/<select name="origin"[^>]*>(.*?)<\/select>/s)[1];
+      return [...select.matchAll(/<option value="(\w+)"\s*(selected)?[^>]*>([^<]*)/g)].map(m => m[3] + (m[2] ? "*" : ""));
+    };
+    try {
+      assert.deepEqual(await list(false, 2), ["Mine", "Seen", "Owned"]);
+      assert.deepEqual(await list(false, 3), ["Mine", "Seen", "Owned"]);
+      assert.deepEqual(await list(false, 1), ["Mine", "Seen*", "Owned"]);
+      assert.deepEqual(await list(true, 2), ["Mine", "Seen", "Tracker*", "Token", "Owned"]);
+    } finally {
+      [globalThis.foundry, game.user, game.combat] = was;
+    }
+  });
   /* three creatures in order 0, 1, 2; the condition is put on in `now`'s turn and ends at the start (or the end) of `owner`'s next turn */
   await check("a round ends on the right creature's next turn, whoever's turn it was put on in", async () => {
     const wrong = [];
