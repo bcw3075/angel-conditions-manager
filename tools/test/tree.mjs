@@ -116,7 +116,7 @@ export async function treeTests(root = new URL("../../", import.meta.url).href) 
   const hit = async (who, roll, o = {}) => {
     const before = hp(who),
       seen = game.messages.contents.length;
-    await who.applyDamage({ damage: roll, token: who.token, rollOptions: new Set(["action:strike", "item:id:blade"]), outcome: "success", ...o });
+    await who.applyDamage({ damage: roll, token: who.token, rollOptions: new Set(["origin:action:slug:strike", "check:outcome:success", "item:type:melee"]), outcome: "success", ...o });
     await idle();
     return { lost: before - hp(who), card: game.messages.contents.slice(seen).at(-1) };
   };
@@ -156,6 +156,11 @@ export async function treeTests(root = new URL("../../", import.meta.url).href) 
     await hit(t2.ally, dice(6), { shieldBlockRequest: true });
     assert.equal(calls.at(-1).block, false); /* nothing left to block */
   });
+  await check("pt-4 what PF2e 8.7.2 says of a Strike, a character's and an NPC's, and of others", async () => {
+    const o = (...x) => L.strikeHit({ options: new Set(x), outcome: "success" });
+    assert.ok(o("action:strike", "self:action:slug:strike") && o("self:action:slug:strike") && o("origin:action:slug:strike"));
+    assert.ok(!o("target:action:slug:strike") && !o("origin:action:slug:cast-a-spell", "attack") && !o());
+  });
   await check("pt-4 only an ally beside the tree, only a Strike that hit", async () => {
     const { animist, ally, far, foe, tree } = table();
     assert.equal((await hit(far, dice(5))).lost, 5);
@@ -164,7 +169,7 @@ export async function treeTests(root = new URL("../../", import.meta.url).href) 
     assert.equal((await hit(tree, dice(5))).lost, 5); /* the tree itself */
     assert.equal((await hit(ally, dice(5), { rollOptions: new Set(["item:type:spell"]) })).lost, 5);
     assert.equal((await hit(ally, dice(5), { outcome: "failure" })).lost, 5);
-    assert.equal((await hit(ally, dice(5), { outcome: null })).lost, 5);
+    assert.equal((await hit(ally, dice(5), { outcome: null, rollOptions: new Set(["origin:action:slug:strike"]) })).lost, 5);
     assert.equal(hp(tree), 5);
   });
   await check("pt-4 a tree 10 feet up is out of reach, a diagonal one isn't", async () => {

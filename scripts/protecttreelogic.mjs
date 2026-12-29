@@ -8,11 +8,16 @@ export const TREE_SPELL = "protector-tree";
 export const TREE_SOURCE = "Compendium.pf2e-summons-assistant.pf2e-summons-assistant-actors.Actor.jVsAEp6bR4mXtwHQ";
 export const TREE_LASTS = 60;
 
+/** A Strike's roll options: PF2e 8.7.2 gives a character's Strike `action:strike`, an NPC's only its action's slug, which starts with
+    `self:` on the attack and `origin:` on damage taken. (`target:` is the creature hit: not read.) */
+const STRIKES = ["action:strike", "self:action:slug:strike", "origin:action:slug:strike"];
+export const isStrike = options => STRIKES.some(s => (options instanceof Set ? options.has(s) : !!options?.includes?.(s)));
+
 /** Is this damage a Strike's that hit? options: the application's roll options (a Set or a list); outcome: its degree of success. Only a
     Strike's own damage counts: not a spell attack's, a save's, or a tick of persistent damage. */
 export function strikeHit({ options = [], outcome = null } = {}) {
   const o = options instanceof Set ? options : new Set(options ?? []);
-  if (!o.has("action:strike")) return false;
+  if (!isStrike(o)) return false;
   const degree =
     outcome ?? (o.has("check:outcome:critical-success") ? "criticalSuccess" : o.has("check:outcome:success") ? "success" : null);
   return degree === "success" || degree === "criticalSuccess";

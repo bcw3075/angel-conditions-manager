@@ -5,7 +5,7 @@
    PF2e Summons Assistant's, placed as the spell is cast. */
 import { ID, nameHidden } from "./effect.mjs";
 import { askUndo, button, damageRollClass, docSync, isActiveGM, later, takeDamageBack, tokenOf, undoFor, undoOnce } from "./shared.mjs";
-import { TREE_LASTS, TREE_SOURCE, castOf, shortWords, strikeHit, strongest, treeShare, treeWords } from "./protecttreelogic.mjs";
+import { TREE_LASTS, TREE_SOURCE, castOf, isStrike, shortWords, strikeHit, strongest, treeShare, treeWords } from "./protecttreelogic.mjs";
 import { feetBetween, spaceOf } from "./logic.mjs";
 import { feetApart } from "./auralogic.mjs";
 import { runningAlive, runningOf } from "./sources.mjs";
@@ -134,7 +134,7 @@ export async function treeWrap(wrapped, params = {}, ...rest) {
 export function stampTree(message, data) {
   const pf2e = data?.flags?.pf2e ?? message?.flags?.pf2e;
   if (pf2e?.context?.type !== "damage-taken") return;
-  if (pf2e.context.options?.length && !pf2e.context.options.includes("action:strike")) return; /* other damage at the same moment */
+  if (pf2e.context.options?.length && !isStrike(pf2e.context.options)) return; /* other damage at the same moment */
   const speaker = data?.speaker ?? message.speaker,
     uuid = pf2e.appliedDamage?.uuid ?? ChatMessage.implementation.getSpeakerActor?.(speaker)?.uuid,
     mine = uuid ? under.get(uuid)?.find(e => !e.used) : null;
