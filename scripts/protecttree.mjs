@@ -182,24 +182,28 @@ const undoTree = message =>
   });
 undoFor("tree", undoTree);
 
-/** At load, the active GM's page takes from the trees what cards of the last ten minutes still owe (it was away as they came). */
+/** At load, and when it takes over from another GM's page, the active GM's page takes from the trees what cards of the last ten minutes still owe (it was away as they came). */
 const CATCH_UP = 10 * 60 * 1000;
 export function treeCatchUp() {
   if (!isActiveGM()) return;
-  for (const m of [...game.messages].slice(-50))
+  for (const m of [...game.messages].slice(-200))
     if (m.flags?.[ID]?.treeHit && !m.flags[ID].tree && Date.now() - m.timestamp < CATCH_UP)
       later(() => treePays(m), "Protector Tree").catch(e => console.error(`${ID} | Protector Tree`, e));
 }
 
 export function treeHooks() {
+  /* 0.14.21: the GM's page that did this work left, and this one has it now: what the other still owed is paid here */
+  Hooks.on("userConnected", (_user, connected) => {
+    if (!connected) treeCatchUp();
+  });
   Hooks.on("createChatMessage", message => {
     if (!message.flags?.[ID]?.treeHit) return;
     if (isActiveGM()) later(() => treePays(message), "Protector Tree").catch(e => console.error(`${ID} | Protector Tree`, e));
   });
   Hooks.on("updateChatMessage", (message, changes) => {
     const flags = changes?.flags;
-    if (flags?.[ID]?.tree) {
-      /* the tree has paid: its HP say so now, on this page too */
+    if (flags?.[ID]?.tree || (flags?.pf2e?.appliedDamage?.isReverted && !message.flags?.[ID]?.tree)) {
+      /* the tree has paid: its HP say so now, on this page too; or (0.14.21) the hit was taken back before it paid, so it never will */
       const h = message.flags?.[ID]?.treeHit,
         i = owed.findIndex(o => o.used && o.tree === h?.tree && o.took === h?.took);
       if (i >= 0) owed.splice(i, 1);

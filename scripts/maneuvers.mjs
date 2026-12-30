@@ -27,6 +27,7 @@ import { ownedElsewhere } from "./buffs.mjs";
 import { degreeOf } from "./afterlogic.mjs";
 import { degreeFrom } from "./counteractlogic.mjs";
 import { plainText } from "./dclogic.mjs";
+import { castTurn } from "./sources.mjs";
 import { usesDying } from "./dying.mjs";
 import { takingOver } from "./takeover.mjs";
 import { revertCard } from "./afflict.mjs";
@@ -343,7 +344,7 @@ async function maneuverOn(message, kind, blocked) {
       if (r.feint) rows.push(...(await feint(message, tok, targetTok, r.feint)));
       if (r.free) rows.push(await escapeFrom(tok, targetTok, bound));
       else if (bound) rows.push({ state: "stuck", name: by, by: tName, what: bound.what, vs: bound.vs, actor: actor.uuid, hidden: tHidden });
-      if (r.noEscape) rows.push({ state: "no-escape", name: by, actor: actor.uuid, hidden: hiddenTok(tok) || hiddenTok(targetTok) });
+      if (r.noEscape) rows.push({ state: "no-escape", name: by, actor: actor.uuid, turn: castTurn(actor), hidden: hiddenTok(tok) || hiddenTok(targetTok) });
     }
   } catch (e) {
     rows.push({ state: "error", name: targetTok?.name ?? by, hidden: true }); /* 0.14.13: said on the card, and never read as "nothing happens" */

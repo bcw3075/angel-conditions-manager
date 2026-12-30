@@ -185,7 +185,7 @@ function ownPowers(actor) {
   const auras = effects.filter(e => sourceOf(e) === KINETIC_AURA);
   if (auras.length) {
     const linked = effects.filter(e => !auras.includes(e) && inStance(e.system?.traits?.value) && e.system.traits.value.includes("impulse")); /* "end when the aura deactivates" */
-    list.push({ key: "power:aura", name: "Channel Elements", tied: [...auras, ...linked] });
+    list.push({ key: `power:aura:${auras[0].id}` /* 0.14.21: an old question never ends a newer aura */, name: "Channel Elements", tied: [...auras, ...linked] });
   }
   const used = new Set(list.flatMap(p => p.tied));
   let unsure = false;

@@ -68,6 +68,7 @@ Basic actions' results and fascinated: Grapple, Trip, Shove, Disarm, Feint and E
 - (mv-21) {live} 0.14.15: a critically successful Trip whose fall drops a hero: dying 2.
 - (mv-20) {unit} 0.14.14: a fight that ends takes what waited for one of its turns (a badly failed Disarm's off-guard, a Feint's) with it; a grip stays (`tools/test/sweep-b.mjs`).
 - (mv-22) {unit} 0.14.18: Escape from Tangle Vine by the spell DC (17, the card asked 12), a natural 20, a failure, another creature's Escape, the Undo and a reroll; which texts let a creature Escape (he-55 in `tools/test/heroes.mjs`).
+- (mv-24) {unit} 0.14.21: a critically failed Escape's row keeps the turn it was made on, for the Escape button (dcs; he-55 in `tools/test/heroes.mjs`).
 - (mv-23) {live} {player} 0.14.18: a goblin held by Tangle Vine Escapes with the caster targeted: a total between the unarmed DC and the spell DC leaves the vine, one at the spell DC ends it with its immobilized and penalty; the Undo puts it back.
 
 ## Traps

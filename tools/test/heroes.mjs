@@ -499,6 +499,30 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     await later(() => SD.handleSpellDamage(q));
     await idle();
     assert.equal(lost(g), -15);
+    /* 0.14.21: refused, rolled again, and then the mark taken off the old card: that card stays void; not one whose damage wasn't rolled again (above) */
+    const v = goblin({ name: "Victim" }),
+      x = goblin({ name: "Other" }),
+      vb = item("Force Barrage", me);
+    await cast(me, vb, v, x);
+    const old = await damage(me, vb, 5, [v, x], picks(v, x));
+    await damage(me, vb, 4, [v]);
+    await old.update({ [`flags.${TB}.targetHelper.targets`]: [v.token.uuid] });
+    await idle();
+    assert.deepEqual([lost(v), lost(x)], [-4, 0]);
+    assert.match(LG.damageWords(Object.values(old.flags[ID].spellDamage.rows), { gm: true }).join(" "), /roll the damage again/);
+    await old.update({ [`flags.${TB}.targetHelper.targets`]: [x.token.uuid] });
+    await idle();
+    assert.deepEqual([lost(v), lost(x)], [-4, 0], "aimed at the other one");
+    /* all three rolled before anyone noticed: each counts once its mark is off, the newest first too */
+    const vc = item("Force Barrage", me);
+    await cast(me, vc, v, x);
+    const three = [];
+    for (const n of [2, 3, 4]) three.push(await damage(me, vc, n, [v, x], picks(v, x)));
+    for (const c of [...three].reverse()) {
+      await c.update({ [`flags.${TB}.targetHelper.targets`]: [v.token.uuid] });
+      await idle();
+    }
+    assert.deepEqual([lost(v), lost(x)], [-13, 0], "all three shards");
     /* one struck, another added after it */
     const j = await damage(me, item("Force Barrage", me), 1, [g], picks(g));
     await j.update({ [`flags.${TB}.targetHelper.targets`]: [g.token.uuid, h.token.uuid] });
@@ -654,6 +678,26 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     assert.equal(fx(g), VINE, "rerolled into a failure");
     m = await esc(g, me, 7, "failure");
     assert.match(say(m), /can't try to Escape again/, "10 under the spell DC");
+    /* 0.14.21: a critical failure on its own turn: the card's Escape button waits for its next turn; an undone one doesn't count */
+    {
+      const DC = await from("dcs.mjs"),
+        k = await vine(2),
+        kept = [game.combat, game.combats],
+        c = w.fight(k, me);
+      c.started = true;
+      const bad = await esc(k, me, 3, "criticalFailure");
+      assert.ok(bad.flags[ID].maneuver.rows.some(r => r.state === "no-escape"));
+      assert.deepEqual([DC.escapeBarred(k), DC.escapeBarred(me)], [true, false]);
+      c.next();
+      assert.equal(DC.escapeBarred(k), true, "the other's turn");
+      c.next();
+      assert.equal(DC.escapeBarred(k), false, "its next turn");
+      const again = await esc(k, me, 3, "criticalFailure");
+      assert.equal(DC.escapeBarred(k), true);
+      await later(() => MV.undoManeuver(again));
+      assert.equal(DC.escapeBarred(k), false, "undone");
+      [game.combat, game.combats] = kept;
+    }
     for (const [text, want] of [
       ["It can attempt to Escape against your spell DC to remove the penalty.", true],
       ["makes it Immobilized for 1 round or until the creature Escapes (against your spell DC), whichever comes first.", true],
@@ -1099,11 +1143,16 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     assert.match(fx(a), /Aura/);
     const { key } = m.flags[ID].spellPick.choices[0],
       cards = w.cards("spellEnd").length;
-    assert.equal(key, "power:aura");
+    assert.match(key, /^power:aura:\w/);
     assert.ok(await SE.endSpell(a, key, "dismissed"));
     assert.equal(w.cards("spellEnd").length, cards + 1);
     assert.doesNotMatch(fx(a), /Aura/);
     a.items.delete(armour.id);
+    /* 0.14.21: an old card's question, answered once that aura is gone and a new one is on: the new one stays */
+    await a.createEmbeddedDocuments("Item", [{ type: "effect", name: "Effect: Kinetic Aura", _stats: { compendiumSource: "Compendium.pf2e.feat-effects.Item.pLurcSPQb2gjAzoP" }, system: {}, flags: {} }]);
+    await SE.endSpell(a, key, "dismissed");
+    assert.match(fx(a), /Kinetic Aura/, "the new aura stays");
+    for (const e of [...a.itemTypes.effect].filter(e => /Kinetic Aura/.test(e.name))) await a.deleteEmbeddedDocuments("Item", [e.id]);
     /* a power that isn't the aura, its effect dragged on with no origin */
     own("action", "Some Form", { selfEffect: { uuid: "Compendium.x.y.Item.form" } });
     await a.createEmbeddedDocuments("Item", [{ type: "effect", name: "Effect: Some Form", _stats: { compendiumSource: "Compendium.x.y.Item.form" }, system: {}, flags: {} }]);

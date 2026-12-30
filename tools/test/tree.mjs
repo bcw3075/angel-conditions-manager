@@ -218,6 +218,32 @@ export async function treeTests(root = new URL("../../", import.meta.url).href) 
     await idle();
     assert.deepEqual([hp(ally), hp(tree), b.card.flags[ID].tree.undone], [50, 10, true]);
   });
+  await check("pt-8 0.14.21: a hit taken back before the tree paid (the GM's page away) keeps none of its HP", async () => {
+    const { ally, tree } = table();
+    const gm = game.users.activeGM;
+    const pays = later(() => new Promise(r => setTimeout(r, 30)), "busy"); /* the queue is busy: the tree hasn't paid yet */
+    await ally.applyDamage({ damage: dice(8), token: ally.token, rollOptions: new Set(["action:strike"]), outcome: "success" });
+    const card = game.messages.contents.at(-1);
+    assert.equal(T.treeFor(ally, ally.token).hp, 2, "kept for it");
+    await card.update({ "flags.pf2e.appliedDamage": { uuid: ally.uuid, isReverted: true, updates: [] } });
+    assert.equal(T.treeFor(ally, ally.token).hp, 10, "free again");
+    await pays;
+    await idle();
+    assert.deepEqual([hp(tree), card.flags[ID].tree, game.users.activeGM], [10, undefined, gm]);
+  });
+  await check("pt-8 0.14.21: the GM's page that had the work leaves: the one that takes over makes the tree pay, once", async () => {
+    const { ally, tree } = table();
+    const card = await ChatMessage.implementation.create({ actor: ally, flags: {} });
+    card.flags = { [ID]: { treeHit: { tree: tree.token.uuid, took: 6, hit: 9 } }, pf2e: { context: { type: "damage-taken" } } };
+    game.messages[Symbol.iterator] ??= () => game.messages.contents[Symbol.iterator]();
+    Hooks.callAll("userConnected", { id: "gm2" }, true);
+    await idle();
+    assert.equal(hp(tree), 10);
+    Hooks.callAll("userConnected", { id: "gm2" }, false);
+    Hooks.callAll("userConnected", { id: "gm3" }, false);
+    await idle();
+    assert.equal(hp(tree), 4);
+  });
   await check("pt-9 two hits at the same moment don't use the same HP", async () => {
     const { ally, tree } = table();
     const other = place({ name: "Other" }, 0, -1);

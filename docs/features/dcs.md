@@ -36,6 +36,7 @@ Remembered DCs and the save buttons: a condition put on after a save keeps that 
 - **Set DC opens beside its card** (0.14.5, CM-6), level with the button; the "no DC known" card starts with what is needed ("Retch needs a DC from the GM: ..."). When the condition or its creature went while it was open, or no DC was typed, it says so and changes nothing (0.14.6).
 - **A familiar's and a minion's reminders come on their master's turn** (0.14.11): PF2e starts no turn for them, so their Retch and Escape were never asked.
 - **A skill check a spell's text takes in place of its save** is answered like the save (0.14.11, Grease).
+- **After a critical failure the Escape button waits** (0.14.21): the card said "can't try to Escape again until its next turn", but the button still rolled. `escapeBarred` reads it from the result cards of the fight under way (this module's Escape and PF2e's own, an undone or rerolled one doesn't count), and a press gets a notice instead of a roll. Only the button: `rollReduce` itself, the Encounter Runner's way in, and PF2e's own Escape action are left as they were. Outside a fight, or for an Escape made on another creature's turn, nothing is held back.
 
 ## How it works
 - `recordSave` keeps a save on its bearer as the module's actor flag `saves` (`[{ key, dc, stat, degree, origin, source, by, names, how, at, card }]`, the newest 6 of the last 10 minutes): `names` are the conditions the source's text names (`conditionsNamed(plainText(...))`, PF2e's `@Localize` turned into words first), `how` whether it allows a new save (`newSaveRule`).
@@ -70,6 +71,8 @@ Remembered DCs and the save buttons: a condition put on after a save keeps that 
 - (dc-19) {unit} 0.14.4: Retch after a failed save, and the DCs after an Undo (`tools/test/sweep-a.mjs`).
 - (dc-20) {live} {player} 0.14.4: Test Hero fails a save that gives sickened with save results on: the card with Retch comes, the reminder at the start of its turn, and Retch rolls Fortitude against that save's DC.
 - (dc-21) {unit} 0.14.11: a sickened familiar's Retch reminder on its master's turn (`tools/test/sweep-f.mjs`).
+- (dc-22) {unit} 0.14.21: `sinceItsTurn` over the turns of a fight, and `escapeBarred` after a critical failure, on its next turn and after the Undo (he-55 in `tools/test/heroes.mjs`).
+- (dc-23) {live} {player} 0.14.21: Test Player, held in a fight, critically fails an Escape: the button gives the notice and no roll; at the start of its next turn it rolls again.
 
 ## Traps
 - A module card's words are rebuilt on every draw (`renderDcs`), from the card's flag and the live record: anything new in the posted words must also be kept on the card's flag, or the redraw drops it (0.13.9 test build 3: the rounds left).

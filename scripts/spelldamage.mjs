@@ -365,6 +365,14 @@ function othersOf(token, span) {
   return out;
 }
 
+/** 0.14.21: did a later damage card of this cast, aimed right as it was rolled, do something to anyone? One that was refused too and counted
+    only once a mark was taken off (`late`) is no second roll of this one. */
+const struckLater = span =>
+  span.all.slice(span.at + 1, span.to).some(m => {
+    const rec = m.flags?.[ID]?.spellDamage;
+    return rec && !rec.undone && m.flags?.pf2e?.origin?.uuid === span.origin && Object.values(rec.rows ?? {}).some(r => ["applied", "hand", "skip"].includes(r.state) && !r.late);
+  });
+
 /** The target's save against this cast: Toolbelt's row on this damage card, else the newest in this cast's span (a Toolbelt row on the
     cast card or another card of it, or PF2e's own save card for that creature) that no other damage card of the cast answered and that
     came after the last one (0.14.3). For a creature already answered here (old), only that same save, or the hero point reroll that
@@ -614,7 +622,8 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
     harmed = tokens.filter(t => meets(rollFacts, natureOf(t.actor)) === "harm"),
     /* a roll said to hurt nobody stays so while those creatures are targeted, also when one of them dies later */
     refused = Object.values(rows).filter(r => r.aim),
-    void_ = refused.length > 0 && refused.every(r => tokens.some(t => t.id === r.token)),
+    /* 0.14.21: and for good once the damage was rolled again, as its line asks: a mark taken off the old card made it one shard too many */
+    void_ = refused.length > 0 && (struckLater(span) || refused.every(r => tokens.some(t => t.id === r.token))),
     foes = harmed.filter(t => t.actor !== message.actor && !(message.actor && t.actor.isAllyOf?.(message.actor)) && !corpse(t.actor)),
     over = most != null && (void_ || heads(harmed) + gone > most),
     clear = !void_ && heads(foes) > 0 && heads(foes) + gone <= most,
@@ -629,7 +638,7 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
     const actor = t.actor;
     const old = rows[t.id];
     const hidden = !!t.hidden || nameHidden(t);
-    const base = { name: t.name, token: t.id, actor: actor.uuid, hidden };
+    const base = { name: t.name, token: t.id, actor: actor.uuid, hidden, ...(refused.length ? { late: true } : {}) };
     const nature = meets(rollFacts, natureOf(actor));
     const needsSave = nature === "harm" && !!save?.basic;
     const others = othersOf(t, span);

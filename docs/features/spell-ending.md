@@ -19,6 +19,8 @@ A spell's conditions end when the spell does: a sustained spell not Sustained by
 - **The duration running out** needs nothing new: each copy's timer is the spell's (a sustained spell's longest, "up to 1 minute").
 - **Setting** "End a spell's conditions when the spell ends" (on by default).
 - **Two casts of one spell are told apart** (0.14.4): the Sustain card and the Dismiss pick name who has each ("Ghostly Shift (X)").
+- **An old Dismiss question never ends a newer aura** (0.14.21): the kinetic aura's choice names the very aura it was asked about.
+- **With one spell already Sustained, the next Sustain means the other** (looked at again for 0.14.21 and left so): it is nearly always what is meant, and asking would cost a click every round.
 - **An effect that won't come off is said** (0.14.4): the ending goes on with the rest, and the GM's line names what is still there and on whom.
 - **A spell that leaves something on those it healed** (0.14.11: Garden of Healing's 10 minutes of immunity): who it healed is read from its damage cards, and the effect goes on them as it ends, by its time too, on one card with one Undo.
 - **Two more reasons an effect ends** (0.14.11): "overflow" and "unconscious", written by [self-effects.md](self-effects.md).
@@ -44,6 +46,7 @@ A spell's conditions end when the spell does: a sustained spell not Sustained by
 - (se-12) {unit} 0.14.11: Garden of Healing's end after a minute, a second cast inside the 10 minutes, the Undo; a stance, the aura and Rage ended and brought back (`tools/test/heroes.mjs`, `tools/test/sweep-f.mjs`).
 - (se-13) {live} {player} 0.14.19: Channel Elements, then Dismiss from the sheet: the kinetic aura ends with its card, and the GM's Undo brings it back; with Metal Carapace on, the card asks first; Channeler's Stance stays through a Dismiss.
 - (se-14) {unit} 0.14.19: the same in the stand-in world, and which texts let a creature Dismiss its own power (he-56, he-57).
+- (se-15) {unit} 0.14.21: an old question answered once that aura is gone and a new one is on: the new one stays (he-56).
 
 ## Traps
 - PF2e 8.7.2 has no Sustain record of its own; `game.pf2e.actions.get("sustain").use()` posts a card with empty `flags.pf2e` (only the flavor names it).

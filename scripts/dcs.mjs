@@ -16,7 +16,7 @@ import {
   undoOnce,
   tellAsker,
 } from "./shared.mjs";
-import { lowerCondition, restoreLowered } from "./sources.mjs";
+import { castTurn, lowerCondition, restoreLowered } from "./sources.mjs";
 import { asRaw } from "./lowering.mjs";
 import { onSpellSave, spellSavesOn, otherSavesOn } from "./spellsaves.mjs";
 import { askedFor, newSaveRuleFor } from "./spellsavelogic.mjs";
@@ -40,6 +40,7 @@ import {
   conditionName,
   dcWords,
   traitOptions,
+  sinceItsTurn,
 } from "./dclogic.mjs";
 import { CARD_LINE, settle } from "./ui.mjs";
 
@@ -270,6 +271,19 @@ export async function postCard(kind, item, { auto = false } = {}) {
   });
 }
 
+/** 0.14.21: did this creature critically fail an Escape on this turn or since its last one, in a fight under way? Then it can't try again
+    until its next turn. Read from the result cards, the module's and those of PF2e's own Escape; an undone one counts for nothing. */
+export function escapeBarred(actor) {
+  const all = game.messages.contents.slice(-200),
+    replaced = new Set(all.map(m => m.flags?.[ID]?.maneuver?.replaces).filter(Boolean)); /* a hero point's reroll took its place */
+  return all.some(m => {
+    const red = m.flags?.[ID]?.reduce,
+      man = m.flags?.[ID]?.maneuver;
+    if (red?.noEscape && !red.undone && red.actor === actor.uuid) return sinceItsTurn(red.turn, game.combats?.get(red.turn?.combat));
+    return !man?.undone && !replaced.has(m.id) && (man?.rows ?? []).some(r => r.state === "no-escape" && r.actor === actor.uuid && sinceItsTurn(r.turn, game.combats?.get(r.turn?.combat)));
+  });
+}
+
 /** Roll a Retch (how "retch") or a new save ("end" / "reduce") against a condition's remembered DC, on the clicking page. The
     active GM's page reads the result card and changes the condition. */
 export async function rollReduce(actor, item, how = null, card = null, { auto = false, skipDialog = false } = {}) {
@@ -489,6 +503,8 @@ export async function handleReduce(message, facts = saveFacts(message?.flags?.pf
     if (change?.noEscape) {
       res.noEscape = true; /* 0.14.1: a critical failure can't try again until its next turn */
       res.failed = true;
+      res.actor = actor?.uuid ?? null;
+      res.turn = castTurn(actor); /* 0.14.21: which turn that was, for the Escape button */
     } else if (change?.raise) {
       /* 0.14.1 (part 6): a failed walking save raises it, never past its maximum; with no actions left (slowed 3), the text's end */
       const from = Number(item.value ?? 1) || 1,
@@ -891,7 +907,10 @@ export function renderDcs(message, html) {
     /* 0.14.1 (part 1): Escape, from any of the condition's cards, while it lasts */
     if (mine && rec.escape?.dc && on())
       content.append(
-        button("Escape", `Athletics or Acrobatics${showDC() ? ` against DC ${rec.escape.dc}` : ""} (1 action)`, () => rollReduce(actor, item, "escape"))
+        button("Escape", `Athletics or Acrobatics${showDC() ? ` against DC ${rec.escape.dc}` : ""} (1 action)`, () => {
+          if (escapeBarred(actor)) return ui.notifications?.warn(`${actor.name} critically failed to Escape and can't try again until its next turn.`);
+          return rollReduce(actor, item, "escape");
+        })
       );
     if (game.user.isGM) {
       const b = button(rec.dc ? "Change DC" : "Set DC", "The GM sets the DC", () =>

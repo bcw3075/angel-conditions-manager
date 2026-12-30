@@ -210,6 +210,15 @@ export function newSaveResult(degree, how, walk = null) {
   return how === "reduce" ? { drop: degree === 3 ? 2 : 1 } : { remove: true };
 }
 
+/** 0.14.21: is it still the turn (castTurn's { combat, round, who, own }) something was done on, or before that creature's next one? Only
+    for what it did on its own turn, in a fight still under way. */
+export function sinceItsTurn(turn, combat) {
+  if (!turn?.own || !combat?.started || combat.id !== turn.combat) return false;
+  if (combat.round === turn.round) return true;
+  const its = [...(combat.turns ?? [])].findIndex(c => c.id === turn.who);
+  return combat.round === turn.round + 1 && its >= 0 && combat.turn < its;
+}
+
 /** The save a new condition remembers: the newest saved save on its bearer (within `within` ms) whose source names that condition,
     or whose source is the condition's giver (an effect granting it). pending: [{ at, names: [slugs], origin }]. */
 export function pickSave(pending, slug, { now, within = 600000, origin = null } = {}) {

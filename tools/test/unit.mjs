@@ -3091,6 +3091,14 @@ t("0.14.1: Escape, linked effects by degree, a critical-failure bracket, build-u
   assert.deepEqual(DCL.newSaveResult(2, "escape"), { remove: true });
   assert.equal(DCL.newSaveResult(1, "escape"), null);
   assert.deepEqual(DCL.newSaveResult(0, "escape"), { noEscape: true });
+  {
+    /* 0.14.21: barred from trying until its next turn begins */
+    const at = (round, turn, more = {}) => ({ id: "f", started: true, round, turn, turns: [{ id: "a" }, { id: "b" }, { id: "c" }], ...more }),
+      t = { combat: "f", round: 2, who: "b", own: true };
+    assert.deepEqual([at(2, 1), at(2, 2), at(3, 0), at(3, 1), at(4, 0), at(2, 1, { started: false }), at(2, 1, { id: "g" }), null].map(c => DCL.sinceItsTurn(t, c)), [true, true, true, false, false, false, false, false]);
+    assert.equal(DCL.sinceItsTurn({ ...t, own: false }, at(2, 1)), false);
+    assert.equal(DCL.sinceItsTurn(null, at(2, 1)), false);
+  }
   assert.equal(DCL.escapeWords({ escape: { dc: 26 } }), "Escape (Athletics or Acrobatics, DC 26) ends it.");
   assert.equal(DCL.escapeWords({ escape: { dc: 26 } }, false), "Escape (Athletics or Acrobatics) ends it.");
   assert.equal(
