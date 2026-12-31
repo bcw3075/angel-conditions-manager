@@ -10,6 +10,7 @@ Automation for what conditions and effects leave behind in a PF2e game. Each par
 - **Poisons and diseases** (Run poisons and diseases by themselves): stages, their conditions and damage, and the saves between them, by the clock or the creature's turns.
 - **Turn start and end** (Run frightened, stunned and persistent damage at turn start and end): stunned, frightened, persistent damage and fast healing, with the recovery check.
 - **Dying, wounded and unconscious** (Run dying, death at 0 HP, wounded and unconscious by the rules): knock-outs, damage while dying, recovery checks, death, waking, wounded, dropped items and the initiative move; enemies at 0 HP die or are knocked out.
+- **House rules** (houseRules, off by default): an action with the ID `find-an-ally` finds one hidden ally by touch, so nothing asks a flat check for them until the turn ends; a character who was Investigating when a fight starts is given a free Recall Knowledge on their first turn.
 - **PF2e Workbench** (Take over PF2e Workbench's condition automation): the Workbench settings for the jobs above are switched off and put back when this is off; the rest of Workbench is left as it was.
 - **Basic actions** (Run basic actions' results and fascinated): Grapple, Trip, Shove, Disarm, Feint and Escape results, and fascinated ending on a hostile action.
 - **Spell saves** (Put on the conditions from a spell's save): the conditions a spell's text gives for each degree of a save, each timed as the text says, with Interact buttons where the text lets a creature end one.

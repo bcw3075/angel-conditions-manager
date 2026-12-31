@@ -42,6 +42,7 @@ Since 0.13.6 a GitHub Action runs the unit tests (and doccheck) on every push to
 | flat-checks | `docs/features/flat-checks.md` | scripts/flat.mjs, scripts/flatlogic.mjs | 15 |
 | helps | `docs/features/helps.md` | scripts/helps.mjs, scripts/helplogic.mjs | 7 |
 | hit-boons | `docs/features/hit-boons.md` | scripts/hitboons.mjs, scripts/hitboonlogic.mjs | 7 |
+| house-rules | `docs/features/house-rules.md` | scripts/houserules.mjs, scripts/houseruleslogic.mjs, tools/test/houserules.mjs | 5 |
 | look | `docs/features/look.md` | scripts/ui.mjs, scripts/uilogic.mjs | 8 |
 | lowering | `docs/features/lowering.md` | scripts/lowering.mjs, scripts/lowerlogic.mjs | 15 |
 | maneuvers | `docs/features/maneuvers.md` | scripts/maneuvers.mjs, scripts/maneuverlogic.mjs | 24 |

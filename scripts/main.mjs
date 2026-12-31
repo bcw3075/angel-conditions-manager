@@ -46,6 +46,7 @@ import { asksOpen, asksSettled, auraHooks, auraSavesOn, deathPowersOf, renderDea
 import { renderSpellSaves, renderAreaSave, riderLeft, saveReads, saveSettled, tiedHooks } from "./spellsaves.mjs";
 import { spellDamageHooks, stampDamageTargets, renderSpellDamage, handleSpellDamage, spellDamageKind } from "./spelldamage.mjs";
 import { renderTree, stampTree, treeCatchUp, treeHooks, treeWrap } from "./protecttree.mjs";
+import { houseRuleHooks, renderHouseLine } from "./houserules.mjs";
 import { mirrorCard, mirrorHooks, renderMirror, resolveMirror, mirrorOf, mirrorWrap } from "./mirror.mjs";
 import { oneStrikeKind, handleOneStrike, renderOneStrike, undoOneStrike } from "./onestrike.mjs";
 import { hitBoonKind, handleHitBoon, boonPassed, renderHitBoon, hitBoonTurnEnd, gainCard } from "./hitboons.mjs";
@@ -134,6 +135,14 @@ Hooks.once("init", () => {
     config: true,
     type: Boolean,
     default: true,
+  });
+  game.settings.register(ID, "houseRules", {
+    name: "House rules: Find an Ally, and Investigate in a fight",
+    hint: "Not in the official rules, so off unless you want them. An action with the ID find-an-ally, used with one ally within reach targeted, takes away the flat check to affect that ally until the end of the turn. A character with Investigate as an exploration activity when a fight starts is given one free Recall Knowledge on their first turn, said in chat and on the token.",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: false,
   });
   game.settings.register(ID, "afterEffects", {
     name: "Put after-effects on by themselves",
@@ -379,6 +388,7 @@ Hooks.once("init", () => {
   dyingHooks();
   mirrorHooks();
   treeHooks();
+  houseRuleHooks(); /* 0.14.22 */
   selfEffectHooks(); /* 0.14.11 */
 });
 
@@ -545,6 +555,7 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
   renderChampion(message, html);
   renderMirror(message, html);
   renderTree(message, html);
+  renderHouseLine(message, html);
   renderBardGap(message, html);
   renderRelief(message, html);
   renderCounter(message, html);

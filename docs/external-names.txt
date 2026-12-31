@@ -2,3 +2,4 @@ preCreateItemHook.ts
 initiativeHandler
 isDeadNow
 reactionReady
+combatStart

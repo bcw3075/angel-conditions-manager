@@ -13,6 +13,7 @@ import { handleAreaFoes } from "./lowering.mjs";
 import { isCastCard, heldItemTarget } from "./logic.mjs";
 import { flatKind, targetFlat, actionFlats, damageFromAttackOrSpell, flatWords, otherPreciseSense } from "./flatlogic.mjs";
 import { CARD_LINE } from "./ui.mjs";
+import { foundAlly } from "./houserules.mjs";
 
 const VISIONER = "pf2e-visioner";
 
@@ -40,6 +41,7 @@ function visionerSees(from, to) {
 
 /** The flat check to target one creature: from Visioner, the target's conditions and the attacker's own. */
 export function flatToTarget(attacker, attackerToken, targetToken) {
+  if (foundAlly(attacker, targetToken)) return { dc: 0, why: null, by: null }; /* 0.14.22, a house rule */
   const senses = sensesOf(attacker);
   return targetFlat({
     visioner: visionerSees(attackerToken, targetToken),
