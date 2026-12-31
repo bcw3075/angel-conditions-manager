@@ -52,6 +52,7 @@ import { otherSave } from "./spellsavelogic.mjs";
 import { effectImmunity } from "./immunitylogic.mjs";
 import { saveFacts, traitOptions } from "./dclogic.mjs";
 import { CARD_LINE } from "./ui.mjs";
+import { degreeNow } from "./critdice.mjs";
 
 const TB = "pf2e-toolbelt",
   EB = "lythara-encounter-builder";
@@ -410,7 +411,7 @@ function attackOf(message, token, span, others) {
     if (!/attack-roll$/.test(c?.type ?? "")) continue;
     if (m.flags?.pf2e?.origin?.uuid !== span.origin || c.target?.token !== token.uuid) continue;
     if ((m.flags?.[ID]?.flat?.blocked ?? []).includes(token.uuid) || m.flags?.[ID]?.flat?.lost) return -1;
-    return degreeOf(c.outcome);
+    return degreeNow(m); /* 0.14.23: a reaction asked by the Encounter Runner may have changed it */
   }
   /* the damage rolled from the attack card itself names its target and outcome */
   if (ctx?.target?.token === token.uuid && others.last < 0) return degreeOf(ctx.outcome);

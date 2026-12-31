@@ -54,7 +54,7 @@ Since 0.13.6 a GitHub Action runs the unit tests (and doccheck) on every push to
 | self-effects | `docs/features/self-effects.md` | scripts/selfeffects.mjs, scripts/selfeffectlogic.mjs | 9 |
 | smite | `docs/features/smite.md` | scripts/smite.mjs, scripts/smitelogic.mjs | 9 |
 | sources | `docs/features/sources.md` | scripts/sources.mjs, scripts/sourcelogic.mjs | 13 |
-| spell-damage | `docs/features/spell-damage.md` | scripts/spelldamage.mjs, scripts/spelldamagelogic.mjs | 29 |
+| spell-damage | `docs/features/spell-damage.md` | scripts/spelldamage.mjs, scripts/spelldamagelogic.mjs, scripts/critdice.mjs | 32 |
 | spell-ending | `docs/features/spell-ending.md` | scripts/spellend.mjs, scripts/spellendlogic.mjs | 15 |
 | spell-saves | `docs/features/spell-saves.md` | scripts/spellsaves.mjs, scripts/spellsavelogic.mjs | 56 |
 | strike-riders | `docs/features/strike-riders.md` | scripts/riders.mjs, scripts/riderlogic.mjs | 21 |

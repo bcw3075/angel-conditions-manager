@@ -237,3 +237,75 @@ export const aimedAnew = html =>
     effect ("once this spell ends, any creature that has been affected by its healing gains a +1 circumstance bonus to saves against emotion
     effects for 10 minutes but does not receive any healing from additional castings of the spell while the bonus persists"). */
 export const AFTER_HEALING = { "garden-of-healing": "Compendium.pf2e.spell-effects.Item.JhxAUu3JEyERedMd" };
+
+/** 0.14.23: a damage formula as PF2e writes it for an ordinary hit, rewritten as it writes a critical hit's under its "double dice" rule:
+    twice the dice ("2d4 + 4" is "4d4[doubled] + 2 * 4"), splash as it was. null for anything this can't read for certain (a function, a
+    die with a modifier, a product): that roll stays ordinary and its total is doubled. */
+export function critFormula(formula) {
+  const src = String(formula ?? "").trim();
+  let i = 0;
+  const space = () => {
+      while (src[i] === " ") i++;
+    },
+    take = re => {
+      space();
+      re.lastIndex = i;
+      const m = re.exec(src);
+      if (m) i = re.lastIndex;
+      return m;
+    };
+  const label = () => take(/\[([^[\]]*)\]/y)?.[1] ?? null;
+  const has = (flavor, word) => (flavor ?? "").split(",").some(x => x.trim() === word);
+  /* one part: a die, a number or a sum in brackets, each with the label it may carry */
+  const part = () => {
+    const from = i;
+    if (take(/\(/y)) {
+      const inner = sum();
+      if (inner == null || !take(/\)/y)) return null;
+      const flavor = label();
+      if (has(flavor, "splash")) return src.slice(from, i).trim();
+      return `(${inner})${flavor == null ? "" : `[${flavor}]`}`;
+    }
+    const die = take(/(\d+)d(\d+)(?![\w])/y),
+      flat = die ? null : take(/\d+(?![\w.])/y);
+    if (!die && !flat) return null;
+    const flavor = label();
+    if (has(flavor, "splash")) return src.slice(from, i).trim();
+    const text = die ? `${2 * Number(die[1])}d${die[2]}[doubled]` : `2 * ${flat[0]}`;
+    return flavor == null ? text : `(${text})[${flavor}]`;
+  };
+  const sum = () => {
+    let text = part();
+    while (text != null) {
+      const op = take(/[+-]/y);
+      if (!op) break;
+      const next = part();
+      text = next == null ? null : `${text} ${op[0]} ${next}`;
+    }
+    return text;
+  };
+  const braces = !!take(/\{/y),
+    parts = [];
+  do {
+    const text = sum();
+    if (text == null) return null;
+    parts.push(text);
+  } while (braces && take(/,/y));
+  if (braces && !take(/\}/y)) return null;
+  space();
+  if (i !== src.length) return null;
+  const out = braces ? `{${parts.join(",")}}` : parts[0];
+  return out.includes("[doubled]") || out.includes("2 * ") ? out : null;
+}
+
+/** 0.14.23: is a spell attack's damage about to be rolled a critical hit's? attacks: this spell's attack cards since it was cast, newest
+    first ({ target, degree }; target a token's uuid or null, degree null when unknown); targets: the roller's targeted creatures. One roll
+    serves all of them, so it is a critical one only when everybody it hit was critically hit; a target nobody attacked with it doesn't count. */
+export function rolledAsCrit(attacks, targets) {
+  if (!targets.length) return attacks[0]?.degree === 3;
+  const theirs = targets.map(t => attacks.find(a => a.target === t)).filter(Boolean);
+  if (theirs.some(a => a.degree == null)) return false;
+  const degrees = theirs.map(a => a.degree);
+  const hit = degrees.filter(d => d >= 2);
+  return hit.length > 0 && hit.every(d => d === 3);
+}

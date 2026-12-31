@@ -1,4 +1,5 @@
 /* Conditions Manager: settings, hooks and the API. All automatic work runs on the active GM's page only. */
+import { wrapSpellDamage } from "./critdice.mjs";
 import { isActiveGM, isTurnOf, later, turnId, askHooks, askUndo, askActiveGM, lostToFlat } from "./shared.mjs";
 import { guardSettings, guardHooks } from "./guard.mjs";
 import { clockHooks } from "./clock.mjs";
@@ -576,6 +577,7 @@ Hooks.once("ready", () => {
   wrapApplyDamage(function (wrapped, ...args) {
     return mirrorWrap.call(this, (...a) => treeWrap.call(this, wrapped, ...a), ...args);
   });
+  wrapSpellDamage(); /* 0.14.23 */
   if (isActiveGM() && game.settings.get(ID, "replaceToolbelt")) switchOffToolbelt().catch(e => console.error(`${ID} | Toolbelt`, e));
   syncWorkbench().catch(e => console.error(`${ID} | Workbench`, e));
   const all = {

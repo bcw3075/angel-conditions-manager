@@ -81,6 +81,12 @@ export const OUTSIDE = Object.freeze([
     feature: "spell-damage",
     what: "Foundry's test of a point inside a region (an area's creatures)",
   },
+  ...["rollDamage", "getDamage"].map(k => ({
+    kind: "api",
+    id: `CONFIG.PF2E.Item.documentClasses.spell.prototype.${k}`,
+    feature: "spell-damage",
+    what: "PF2e's roll of a spell's damage (a critical spell attack's doubled dice)",
+  })),
   {
     kind: "source",
     id: "finePowder",

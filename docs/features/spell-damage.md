@@ -1,6 +1,6 @@
 ---
 feature: spell-damage
-files: [scripts/spelldamage.mjs, scripts/spelldamagelogic.mjs]
+files: [scripts/spelldamage.mjs, scripts/spelldamagelogic.mjs, scripts/critdice.mjs]
 functions: []
 dependsOn: [module, spell-saves, mirror-image, dying]
 since: 0.13.11
@@ -42,7 +42,11 @@ Spell damage and healing for every caster: when a spell the party or the GM cast
 - **A bonus to healing never harms** (0.14.18; the rule of Channeler's Stance: the bonus is to the healing received): PF2e makes one roll of a one or three-action Heal or Harm, for those it heals and those it harms, so a bonus to healing alone sits in it for both (`1d8 + 1`; 8.7.2). For each creature the roll harms, that bonus is taken off before the save halves or doubles it, and the card tells the GM (never the players: it says what the creature is). "To healing alone": the card's modifier comes from a rule whose every selector ends in `healing`. A damage bonus of the same type that only gave way to it (Heal as an apparition spell) still counts. It is read as the card is made, by the roller's page, for the stance may be over when the save comes in. PF2e's own damage buttons still deal the whole roll.
 - **A roll for one creature hurts one creature** (0.14.18, seen live on 0.14.17: with two foes targeted every shard of Force Barrage came off both): a volley whose text says "You choose the target for each shard individually" deals a roll to one creature. With more foes targeted (an immune one counts) it hurts nobody, also when one of them dies later, and the card tells the GM and the players to target the one it is for and roll again; the refused roll is no shard used up, and taking a target off the card settles it too. The same for a save spell with more foes targeted than it takes (a third for Electric Arc). An ally or a dead creature left targeted isn't counted and is left to the GM. The number is trusted only where the target line says creatures plainly and the text harms nobody beside them (`harmLimit`; all of PF2e's damage spells walked, 2026-12-29); a spell attack needs none, since it reads its own roll at each target. Rejected: guessing which foe was meant; and, for now, asking on the card how many shards each foe gets: rolling once for each shard with its foe targeted already splits them as the player likes.
 
+- **Twice the dice on a critical spell attack** (0.14.23; Rhea, 2026-12-31: "please use the double dice", then yes to spell attacks too): PF2e's "Critical Damage Rule: double dice" leaves spell attacks out, so where a world is set to it the damage roll itself is made a critical hit's: twice the dice, flat bonuses twice, splash as it was, "Critical Hit" on the card, and the total is applied as rolled. Whoever rolls sees it. No setting of its own; on PF2e's "double damage" nothing changes.
+- **What it leaves alone** (0.14.23): basic saves (one roll serves everybody, so a critical failure still doubles the total); a spell with an attack and a save (Disintegrate: its critical hit makes the save a degree worse and doubles nothing); a Strike that carries a spell (Spellstrike: the spell has no attack of its own).
+
 ## How it works
+- **Critical dice** (`critdice.mjs`, 0.14.23): PF2e's `rollDamage` and `getDamage` of a spell are wrapped on every page. The roll is a critical one when this spell's newest attack at every targeted creature it hit was a critical hit (`rolledAsCrit`; attacks since the last cast, 30 minutes, 12 hours for a lasting spell; a target nobody attacked doesn't count; nobody targeted: the newest attack). One roll for a critical hit and an ordinary hit stays ordinary, and the critical one's total is doubled as before. `critFormula` rewrites PF2e's formula as PF2e writes a Strike's (`4d4[doubled] + 2 * 4`), so a creature immune to critical hits is spared its share; a formula it can't read stays ordinary. The Encounter Runner says for its own step whether it was critical (`critical` on the event), and marks an attack's card whose degree a reaction changed (`degree` in its flags), read before the card's outcome (`degreeNow`). A Runner older than 0.87.2 would double again, so the casters it plays keep the ordinary roll.
 `spellDamageHooks` (active GM): `createChatMessage` of a spell's damage-roll card (`spellDamageKind`) queues `handleSpellDamage`; a PF2e save card, a Toolbelt row written on a damage or cast card (`updateChatMessage`), or a spell's area placed (`createRegion`) wakes that spell's waiting damage cards. `handleSpellDamage` finds the targets (`targetsOf`: Toolbelt, the roller's, PF2e's, the area by `areaOf` and `tokensIn` with `squareCentres` and `region.testPoint`, the cast card's), works out each target's plan (`planTarget` from `meets`, `saveOf`, `attackOf`), applies (`applyTo`) and writes the rows under the card's `spellDamage` (with Toolbelt's `applied` marks and, for an area, Toolbelt's `targets`) in one update. `renderSpellDamage` draws the line and the GM's Undo (`undoSpellDamage` through `undoOnce`: PF2e's revert of each damage-taken card, Toolbelt's marks taken off). API (test): `handleSpellDamage(cardId)`, `undoSpellDamage(cardId)`.
 
 ## Checks
@@ -74,6 +78,9 @@ Spell damage and healing for every caster: when a spell the party or the GM cast
 - (sd-26) {unit} 0.14.18: Force Barrage with two foes, one foe and an ally, a target taken off, a hidden foe; Electric Arc with three foes and with leftovers; `harmLimit` on target lines (he-51, he-52).
 - (sd-28) {unit} 0.14.21: a refused shard, rolled again, then a mark taken off the old card: only the second roll lands (he-51).
 - (sd-29) {live} {player} 0.14.21: the same from a player's page.
+- (sd-30) {unit} 0.14.23: the critical formula, whose hit it is, the wrapped roll, a cast in between, a save spell, a reaction's degree, an old Runner (`tools/test/critdice.mjs`).
+- (sd-31) {live} {player} 0.14.23, PF2e on "double dice": Ignition by Test Player, critical, a hit and a miss: twice the dice and applied once; the hit as ever; nothing on the miss. Fireball unchanged.
+- (sd-32) {live} 0.14.23: a critical spell attack by a monster the Runner plays: twice the dice, applied once. On "double damage": ordinary dice, doubled.
 - (sd-27) {live} {player} 0.14.18: Test Player rolls a shard of Force Barrage with two foes targeted: neither is hurt, the player's page and the GM's say to target one; three shards aimed 2 and 1 land so. Electric Arc with three targeted, then with two.
 
 ## Traps
@@ -85,6 +92,7 @@ Spell damage and healing for every caster: when a spell the party or the GM cast
 - Toolbelt's own area dialog deletes the area on Cancel, and after Target unless Remove Template is unticked: then the targets it wrote are used.
 
 ## Open items
+- 0.14.23, rare: a critical hit on one and a miss on another whose text still gives damage on a miss: the GM works that out from a roll with twice the dice. A bonus PF2e gives only on a critical hit isn't in a spell's roll (it never was). PF2e's damage window still previews the ordinary dice.
 - Shards at the same target are applied one roll at a time, while the rule combines them before bonuses, resistances and weaknesses. The result is the same until the caster has a bonus to spell damage or the target resists or is weak to force: then it is counted once a shard, and the GM puts it right.
 - Horizon Thunder Sphere halves on a miss only when cast with three actions; the card doesn't say how many, so every plain miss is the GM's (0.14.4).
 - Line of effect inside an area (a wall between the burst's centre and a creature) is not checked.
