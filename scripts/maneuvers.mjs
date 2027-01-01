@@ -250,7 +250,9 @@ async function prone(tok, actor) {
   if (actor.hasCondition?.("prone")) return { state: "already-prone", name, actor: actor.uuid, hidden: hiddenTok(tok) };
   if (immuneTo(actor, "prone")) return { state: "immune", name, what: "knocked prone", actor: actor.uuid, hidden: hiddenTok(tok) };
   await actor.increaseCondition("prone");
-  return { state: "prone", name, actor: actor.uuid, token: tok?.uuid ?? null, added: ["prone"], hidden: hiddenTok(tok) };
+  /* 0.14.25: this very prone: the Undo of an old Trip leaves one that came after the creature stood up */
+  const mine = actor.getCondition?.("prone")?.id;
+  return { state: "prone", name, actor: actor.uuid, token: tok?.uuid ?? null, ...(mine ? { made: [mine] } : { added: ["prone"] }), hidden: hiddenTok(tok) };
 }
 
 /** The held weapons a creature could be Disarmed of: held physical weapons, never unarmed. */

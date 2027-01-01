@@ -38,6 +38,8 @@ Dying, wounded and unconscious by the rules: knocked out at 0 HP, damage while d
 - **A step that fails doesn't cost the rest** (0.14.4): an item that can't be dropped or an initiative that can't be moved leaves the card, its Undo and the other steps in place, and a GM-only line names what to do by hand.
 - **An undone recovery check can be rolled again the same turn** (0.14.11).
 - **The marks hold in a fight that hasn't begun** (0.14.11): a monster's Ferocity or a nonlethal blow takes PF2e's defeated mark off there too, once, without the red "does not exist" error. A knocked-out hero's place in the turn order moves in the fight that is running, whichever scene the GM looks at.
+- **An earlier blow undone in PF2e brings back a creature that a later blow dropped** (0.14.25): above 0 HP again, it isn't dying, unconscious or dead any more, and gets no wounded from it; what followed the drop (a recovery check, damage while dying) goes along. Only the drop it is still down from: one the GM took back, one healed since, and Ferocity's are left alone, and a blow that came after the drop changes nothing. PF2e's record of a blow leaves out what went beyond 0 HP, so Hit Points can come back too high: the GM's line on that card says how much more to take off, or that the hit would have dropped it anyway (not with a healing between the two: then there is no sum to give), and the HP stays PF2e's (Angel's call: never a silent change to Hit Points).
+- **A save's critical failure is read only from this cast** (0.14.25): `ownCritFail` stops at the newest real cast card of that spell, so an earlier casting's critical failure no longer makes an ordinary failure dying 2. A spell only ever shown in chat has no such border, as before.
 
 ## How it works
 - `dyingHooks()` (main.mjs, at init). All jobs run on the active GM's page in the module's queue.
@@ -89,6 +91,8 @@ Dying, wounded and unconscious by the rules: knocked out at 0 HP, damage while d
 - (dy-31) {unit} 0.14.15: two persistent damages at one turn's end, the same one twice, a blow after them, the critical mark, the Undo of a knock-out and what follows it (`tools/test/sweep-f.mjs`, `features.mjs`).
 - (dy-32) {live} 0.14.15: a hero burning and bleeding ends the turn: from 3 HP dying 1, from dying 1 dying 2; one burn and then a blow, dying 2.
 - (dy-33) {live} 0.14.15: the GM's Undo of a knock-out: 0 HP, unconscious, not dying; HP raised, or the blow undone in PF2e: awake with no wounded.
+- (dy-34) {unit} 0.14.25: an earlier blow undone: a hero, one hit again while dying, one healed since, a monster; an older cast's critical failure (`tools/test/sweep-f.mjs`).
+- (dy-35) {live} 0.14.25: a hero takes two blows and drops on the second; PF2e's own undo arrow on the first: HP back, not dying, not unconscious, no wounded; with a blow beyond 0 HP the GM's line names the rest, a player doesn't see it.
 
 ## Traps
 - **Toolbelt's save rows don't pass the target's save result** (read 2026-12-06 in PF2e Toolbelt 3.62.0's `applyDamageFromMessage` and PF2e's actor applyDamage): a row applies the damage with the damage card's own roll options, and PF2e writes exactly those on the damage-taken card, so `check:outcome:critical-failure` is never there for a creature that critically failed its basic save. Since 0.13.2 `ownCritFail` reads the row from the card instead (dying 2, as the rules say).
@@ -100,7 +104,7 @@ Dying, wounded and unconscious by the rules: knocked out at 0 HP, damage while d
 
 ## Open items
 - Two persistent damages at one turn's end, and the first one's damage or card undone: the second, which raised nothing, isn't counted after all (0.14.15); set dying by hand.
-- PF2e's undo of a blow before the one that dropped the hero leaves it dying above 0 HP (found by reading, 0.14.15).
+- What a blow did beyond 0 HP is told to the GM after an earlier blow is undone, not taken off (0.14.25).
 - Heroic Recovery isn't detected (the GM's Undo of the wounded).
 - A GM-owned dying character's recovery check is rolled in the default roll mode, even when its token is hidden (PF2e's `rollRecovery` takes only an event).
 - An unlinked character token's HP edit on the sheet (whether `preUpdateActor` fires for a synthetic actor): the damage-taken path covers damage either way.

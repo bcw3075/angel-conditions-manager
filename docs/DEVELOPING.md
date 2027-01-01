@@ -29,7 +29,7 @@ Since 0.13.6 a GitHub Action runs the unit tests (and doccheck) on every push to
 |---|---|---|---|
 | ability-conditions | `docs/features/ability-conditions.md` | scripts/abilityconds.mjs, scripts/abilitycondlogic.mjs | 8 |
 | afflictions | `docs/features/afflictions.md` | scripts/afflict.mjs, scripts/afflictlogic.mjs | 21 |
-| after-effects | `docs/features/after-effects.md` | scripts/after.mjs, scripts/afterlogic.mjs | 19 |
+| after-effects | `docs/features/after-effects.md` | scripts/after.mjs, scripts/afterlogic.mjs | 20 |
 | attack-riders | `docs/features/attack-riders.md` | scripts/attackriders.mjs, scripts/attacklogic.mjs | 7 |
 | aura-saves | `docs/features/aura-saves.md` | scripts/aurasaves.mjs, scripts/auralogic.mjs | 36 |
 | buffs | `docs/features/buffs.md` | scripts/buffs.mjs, scripts/logic.mjs, scripts/bardgaps.mjs, scripts/bardgaplogic.mjs | 29 |
@@ -37,7 +37,7 @@ Since 0.13.6 a GitHub Action runs the unit tests (and doccheck) on every push to
 | counteract | `docs/features/counteract.md` | scripts/counteract.mjs, scripts/counteractlogic.mjs | 14 |
 | damage-abilities | `docs/features/damage-abilities.md` | scripts/triggers.mjs, scripts/triggerlogic.mjs, tools/test/fixtures/damage-triggers.json | 14 |
 | dcs | `docs/features/dcs.md` | scripts/dcs.mjs, scripts/dclogic.mjs | 23 |
-| dying | `docs/features/dying.md` | scripts/dying.mjs, scripts/dyinglogic.mjs | 33 |
+| dying | `docs/features/dying.md` | scripts/dying.mjs, scripts/dyinglogic.mjs | 35 |
 | effects | `docs/features/effects.md` | scripts/effect.mjs | 15 |
 | flat-checks | `docs/features/flat-checks.md` | scripts/flat.mjs, scripts/flatlogic.mjs | 15 |
 | helps | `docs/features/helps.md` | scripts/helps.mjs, scripts/helplogic.mjs | 7 |
@@ -45,7 +45,7 @@ Since 0.13.6 a GitHub Action runs the unit tests (and doccheck) on every push to
 | house-rules | `docs/features/house-rules.md` | scripts/houserules.mjs, scripts/houseruleslogic.mjs, tools/test/houserules.mjs | 5 |
 | look | `docs/features/look.md` | scripts/ui.mjs, scripts/uilogic.mjs | 8 |
 | lowering | `docs/features/lowering.md` | scripts/lowering.mjs, scripts/lowerlogic.mjs | 15 |
-| maneuvers | `docs/features/maneuvers.md` | scripts/maneuvers.mjs, scripts/maneuverlogic.mjs | 24 |
+| maneuvers | `docs/features/maneuvers.md` | scripts/maneuvers.mjs, scripts/maneuverlogic.mjs | 25 |
 | mirror-image | `docs/features/mirror-image.md` | scripts/mirror.mjs, scripts/mirrorlogic.mjs | 9 |
 | module | `docs/features/module.md` | scripts/main.mjs, scripts/clock.mjs, scripts/guardlogic.mjs, scripts/guard.mjs, scripts/shared.mjs, scripts/commonlogic.mjs, scripts/outside.mjs, scripts/outsidelogic.mjs, module.json, tools/test/unit.mjs, tools/test/fakes.mjs, tools/test/features.mjs, tools/test/world.mjs, tools/test/sweep-a.mjs, tools/test/sweep-b.mjs, tools/test/sweep-c.mjs, tools/test/sweep-d.mjs, tools/test/sweep-e.mjs, .github/workflows/tests.yml, tools/setup/calendar-off.js | 14 |
 | one-strike | `docs/features/one-strike.md` | scripts/onestrike.mjs, scripts/onestrikelogic.mjs | 8 |

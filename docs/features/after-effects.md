@@ -40,6 +40,7 @@ What an action leaves behind, put on by itself: Treat Wounds and Battle Medicine
 - **Demoralize is auditory, so a deafened creature isn't frightened by it** (0.14.14), unless the one who does it has Intimidating Glare, which needs no words.
 - **A Demoralize or Battle Medicine immunity that has run out blocks nothing** (0.14.14), where a world keeps such effects on the sheet.
 - **A glare is visual** (0.14.14): with Intimidating Glare a creature immune to visual effects (a blinded one) isn't frightened, in place of the auditory test.
+- **A demoralizer whose name the players don't see isn't named** (0.14.25): the effect is then called only "Demoralize Immunity" and the players' line says "the demoralizer"; the GM's line names it, and the effect still knows whose it is. Seen with PF2e's rule that tokens decide which names show, or a hidden token.
 
 ## How it works
 - Cards (`afterKind`, pure): `medicine` is PF2e's own Treat Wounds check (a check with `action:treat-wounds` and the action's healing trait; the healing roll that follows copies that context but points back at the check, and Workbench's own check is a bare Medicine roll with no traits); `workbench` is Workbench's result card (`flags.treat_wounds_battle_medicine` `{ id: the patient's token id, healerId, dos }`, Battle Medicine when its flavor says so); `treat-poison`, `treat-disease`, `demoralize` by their roll options; `damage` a damage-taken card.
@@ -68,6 +69,7 @@ What an action leaves behind, put on by itself: Treat Wounds and Battle Medicine
 - (ae-16) {unit} 0.14.14: a deafened hero Demoralized with words and with a glare; an immunity that has run out (`tools/test/sweep-f.mjs`).
 - (ae-17) {live} {player} 0.14.14: Test Player's Treat Wounds with two allies targeted: nothing for the players, the GM picks one, the other keeps wounded and gets no immunity; the Undo asks again; Battle Medicine the same in a fight; with a goblin left targeted the ally is the patient.
 - (ae-18) {unit} 0.14.14: the same, Ward Medic, a neutral creature, a hero point's reroll (`tools/test/sweep-f.mjs`).
+- (ae-19) {unit} 0.14.25: a demoralizer with a hidden name, and its second try (`tools/test/sweep-f.mjs`).
 
 ## Traps
 - PF2e's `treatWoundsMacroFlag` on its Treat Wounds check is written by an update after the card renders on the rolling page, so it isn't there when the GM's page sees the card made (test build 1: nothing happened).

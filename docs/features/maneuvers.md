@@ -34,6 +34,7 @@ Basic actions' results and fascinated: Grapple, Trip, Shove, Disarm, Feint and E
 - **Who a damage-taken card's blow came from** (0.13.11, code review CM-18): `hostileAct` takes the card's `origin.actor` as who did it when PF2e names one (applied from a card); fascination and Smite both read it.
 - **A creature immune to mental effects isn't fooled by a Feint** (0.14.11: Feint has the mental trait): the line says so.
 - **The GM's pick after a critically failed Grapple belongs to that roll** (0.14.11): a hero point's reroll takes it back with the rest.
+- **The Undo of a Trip takes off that Trip's own prone** (0.14.25): the row keeps the condition it made (`made`), so a prone that came later, after standing up, stays. Cards from before keep the old way.
 
 ## How it works
 - **Which creatures it looks through** (0.13.5, code review CM-10, kept on purpose): grips, Feint's off-guard and fascinated are found among every started fight's combatants and the viewed scene's tokens, not shared.mjs's `actorsAround`: they are about who is in the fight or on the scene, and the fascination check runs on every chat card.
@@ -70,6 +71,7 @@ Basic actions' results and fascinated: Grapple, Trip, Shove, Disarm, Feint and E
 - (mv-22) {unit} 0.14.18: Escape from Tangle Vine by the spell DC (17, the card asked 12), a natural 20, a failure, another creature's Escape, the Undo and a reroll; which texts let a creature Escape (he-55 in `tools/test/heroes.mjs`).
 - (mv-24) {unit} 0.14.21: a critically failed Escape's row keeps the turn it was made on, for the Escape button (dcs; he-55 in `tools/test/heroes.mjs`).
 - (mv-23) {live} {player} 0.14.18: a goblin held by Tangle Vine Escapes with the caster targeted: a total between the unarmed DC and the spell DC leaves the vine, one at the spell DC ends it with its immobilized and penalty; the Undo puts it back.
+- (mv-25) {unit} 0.14.25: two Trips with a Stand between, the first undone, then the second (`tools/test/sweep-f.mjs`).
 
 ## Traps
 - PF2e's action cards (Grapple, Trip, Shove, Disarm, Feint, Escape) are `skill-check` cards with `action:<slug>` options; Escape's target (the creature escaped from) is the card's context target but has no `target:signature` option (read live, PF2e 8.7.2).

@@ -5,6 +5,7 @@
    a damage-taken card; it does to a recovery check card). All of it runs on the active GM's page, one job at a time (main.mjs's queue).
    Each change gets a card with the GM's Undo. */
 import { ID, nameHidden } from "./effect.mjs";
+import { isCastCard } from "./logic.mjs";
 import {
   actorsAround,
   askActiveGM,
@@ -945,12 +946,12 @@ function ownCritFail(message) {
   for (const m of game.messages.contents.slice(-30).reverse()) {
     if (m.id === message.id) continue;
     const th = m.flags?.["pf2e-toolbelt"]?.targetHelper;
-    if (!th?.saveVariants) continue;
-    if ((th.item ?? m.flags?.pf2e?.origin?.uuid ?? null) !== origin) continue;
-    for (const sv of Object.values(th.saveVariants)) {
+    if ((th?.item ?? m.flags?.pf2e?.origin?.uuid ?? null) !== origin) continue;
+    for (const sv of Object.values(th?.saveVariants ?? {})) {
       const row = sv?.saves?.[tokenId];
       if (row) return row.success === "criticalFailure";
     }
+    if (isCastCard(m)) return false; /* 0.14.25: this cast's own card says nothing of it: an earlier cast's save is not this one's */
   }
   return false;
 }
@@ -966,7 +967,7 @@ const burnedAlready = (actor, burn) =>
   });
 
 /** A damage-taken card (PF2e's applyDamage): knocked out, hurt while dying, or back up. Once a card. */
-export async function damageTaken(message, hpAt = null, turn = turnNow(message.actor)) {
+export async function damageTaken(message, hpAt = null, turn = turnNow(message.actor), total = 0) {
   if (!isActiveGM() || !on() || message.flags?.[ID]?.dyingApplied) return null;
   const actor = message.actor;
   if (!actor) return null;
@@ -1010,6 +1011,7 @@ export async function damageTaken(message, hpAt = null, turn = turnNow(message.a
     origin: message.flags?.pf2e?.origin?.actor ?? null,
     from: message.id,
     turn,
+    over: Math.max(0, total - (applied?.updates ?? []).reduce((n, u) => n + (Number(u?.value) || 0), 0)),
   };
   /* 0.14.4: PF2e's "They are destroyed" is only an undead at 0 HP, not a killing effect */
   if (facts.instant && damageWords(message.content, { instant: [flat["InstantDeath.Destroyed"]] }) === "instant") {
@@ -1089,6 +1091,24 @@ export async function damageUndone(actor, message = null) {
       if (["knockout", "enemy"].includes(last?.flags[ID].dyingCard.kind) && (s.dying || s.unconscious || s.dead || s.defeated)) mine = last;
     }
   }
+  /* 0.14.25: an earlier blow undone, which dropped nobody itself: the creature is above 0 HP again, so the later blow that dropped it
+     didn't either. Only a drop nothing has brought it back from: one the GM took back, or one healed since, is left alone. Read from the
+     cards, not from its conditions: PF2e may already have taken a monster's defeated mark off */
+  let earlier = false;
+  const undid = message?.flags?.pf2e?.appliedDamage;
+  if (!mine && undid && !undid.isHealing) {
+    const all = game.messages.contents,
+      mineOf = x => x.flags?.[ID]?.dyingCard?.actor === actor.uuid,
+      at = all.findLastIndex(x => mineOf(x) && DOWN.includes(x.flags[ID].dyingCard.kind)),
+      c = all[at]?.flags[ID].dyingCard,
+      since = all.findIndex(x => x.id === message.id);
+    const up = all.slice(at + 1).some(x => mineOf(x) && !x.flags[ID].dyingCard.undone && ["healed", "woke"].includes(x.flags[ID].dyingCard.kind));
+    if (c?.snap && !c.undone && c.kind !== "ferocity" && since < at && !up && hpOf(actor) <= (hpChange(undid) ?? 0)) {
+      mine = all[at];
+      /* a healing between the two: what it gave was counted from the lower HP, so the sum below says nothing */
+      earlier = !all.slice(since + 1, at).some(x => x.flags?.pf2e?.appliedDamage?.isHealing && x.flags.pf2e.appliedDamage.uuid === actor.uuid);
+    }
+  }
   const d = mine?.flags[ID].dyingCard;
   /* PF2e doesn't wait for its HP change before it marks the card: give it a moment to arrive */
   const back = () => (d?.kind === "healed" ? hpOf(actor) <= 0 : DOWN.includes(d?.kind) ? hpOf(actor) > 0 : true);
@@ -1124,6 +1144,8 @@ export async function damageUndone(actor, message = null) {
   if (DOWN.includes(d.kind) && newest && newest.id !== mine.id && (newest.timestamp ?? 0) > (mine.timestamp ?? 0))
     return healedUp(actor, { healed: false }); /* never left dying above 0 HP */
   const done = await undoDying(mine, { keepHp: true, whole: true });
+  /* 0.14.25: what that blow did beyond 0 HP was never counted: the GM is told, the HP stays PF2e's */
+  if (done && earlier && d.facts?.over > 0) await mine.update({ [`flags.${ID}.dyingCard.earlier`]: { hp: hpOf(actor), dying: d.words?.dying ?? 0 } }).catch(e => console.warn(`${ID} | earlier blow`, e));
   if (done && d.kind === "ferocity") {
     /* Ferocity's own 1 HP, and its temporary HP, go too: PF2e added back what the blow took on top of them */
     const temp = Number(actor.system?.attributes?.hp?.temp) || 0,
@@ -1205,6 +1227,12 @@ export function renderDying(message, html) {
       const p = document.createElement("p");
       p.style.margin = "2px 0";
       p.textContent = d.rerolled ? "Replaced by a hero point's reroll." : "Undone by the GM.";
+      if (d.earlier && game.user.isGM)
+        p.textContent +=
+          ` Only you see this: this hit did ${d.facts.over} more damage than the Hit Points that were left, and with the earlier hit undone that counts too. ` +
+          (d.facts.over < d.earlier.hp
+            ? `Take ${d.facts.over} more off by hand.`
+            : `So it would have dropped them anyway: set their Hit Points to 0 by hand${d.earlier.dying ? `, and dying to ${d.earlier.dying}` : ""}.`);
       box.append(p);
     } else if (game.user.isGM && (d.snap || d.items?.length)) {
       const saved = ["regen", "falls", "ask"].includes(d.words?.how);
@@ -1243,6 +1271,8 @@ const askInstead = message => askActiveGM(message, "dyingInstead");
 /* ---------- hooks ---------- */
 /* when PF2e last marked a damage card of each creature as undone */
 const reverted = new Map();
+/* the whole of the last damage PF2e applied to each creature, what went beyond 0 HP included (0.14.25): its card keeps only what came off */
+const dealt = new Map();
 export function dyingHooks() {
   /* every page: the HP before an update, for the active GM's page to compare (update options reach every page) */
   Hooks.on("preUpdateActor", (actor, changes, options) => {
@@ -1251,7 +1281,10 @@ export function dyingHooks() {
   Hooks.on("updateActor", (actor, changes, options, userId) => {
     if (!isActiveGM() || !on() || options[ID]?.ours || !foundry.utils.hasProperty(changes, "system.attributes.hp.value")) return;
     if (options.fromTroop) return; /* 0.14.4: a troop's other tokens follow the one that was hit */
-    if ("finePowder" in options) return; /* PF2e's applyDamage: its damage-taken card says more (critical, nonlethal) */
+    if ("finePowder" in options) {
+      dealt.set(actor.uuid, Number(options.damageTaken) || 0);
+      return; /* PF2e's applyDamage: its damage-taken card says more (critical, nonlethal) */
+    }
     if (options.damageUndo) {
       /* review 2: PF2e's own undo of a damage card: what that damage made this module do is taken back too (HP as PF2e set it). 0.14.3:
          which card it was comes with the card's own update (below); this is only for an undo that marks no card */
@@ -1271,8 +1304,10 @@ export function dyingHooks() {
     if (!isActiveGM() || !on()) return;
     if (message.flags?.pf2e?.context?.type === "damage-taken") {
       const hpAt = message.actor ? hpOf(message.actor) : null,
-        turn = turnNow(message.actor);
-      later(() => damageTaken(message, hpAt, turn));
+        turn = turnNow(message.actor),
+        total = dealt.get(message.actor?.uuid) ?? 0;
+      dealt.delete(message.actor?.uuid);
+      later(() => damageTaken(message, hpAt, turn, total));
       return;
     }
     if (isRecoveryCard(message.flags) && !message.flags?.[ID]?.handled && !workbenchDoes("handleDyingRecoveryRollAllow"))

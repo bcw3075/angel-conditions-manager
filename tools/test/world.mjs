@@ -306,7 +306,7 @@ export function world({ time = 1000 } = {}) {
         ...(fromTemp ? [{ path: "system.attributes.hp.temp", value: fromTemp }] : []),
         ...(to !== was ? [{ path: "system.attributes.hp.value", value: was - to }] : []),
       ];
-      await this.update({ "system.attributes.hp.value": to, "system.attributes.hp.temp": (hp.temp || 0) - fromTemp }, { finePowder: true });
+      await this.update({ "system.attributes.hp.value": to, "system.attributes.hp.temp": (hp.temp || 0) - fromTemp }, { finePowder: true, damageTaken: n });
       return ChatMessage.implementation.create({
         content: `<p>takes ${n} damage</p>`,
         actor: this,

@@ -16,6 +16,7 @@ Help from others and the creature's own hands: Administer First Aid's results, e
 - **Setting** "First aid, help with persistent damage, and Interact to end" (on by default).
 - **The assisted recovery cards are the module's own** (0.13.4, code review CM-7): its roll card and its result card carry `flags.angel-conditions-manager.handled`, so no other feature acts on them.
 - **First Aid lost to its flat check does nothing** (0.14.11: "or the action is lost"): a grabbed healer's stabilize no longer counts; the GM's Void of the flat check does it after all.
+- **The card after an assisted recovery check goes to whom the check went** (0.14.25): with the creature's name hidden from players it was whispered, and the card after it named the creature to all.
 
 ## How it works
 `helplogic.mjs` is pure: `readInteract(text)` ([{ slug, n, to, by, endsSpell }]), `interactLabel`, `assistDC`, `flatPassed`, `firstAidKind` (from the check's roll options), `helpWords`.

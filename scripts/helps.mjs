@@ -225,7 +225,7 @@ export async function helpRecover(message, fitting, userId = null) {
   const card = await ChatMessage.implementation.create({
     speaker: ChatMessage.getSpeaker({ actor }),
     content: `<p>Assisted recovery for ${esc(tok?.name ?? actor.name)} (${esc(who)}).</p>`,
-    whisper: tok?.hidden ? game.users.filter(u => u.isGM).map(u => u.id) : [],
+    whisper: tok?.hidden || nameHidden(tok) /* 0.14.25: as its roll */ ? game.users.filter(u => u.isGM).map(u => u.id) : [],
     flags: { [ID]: { handled: true, help: { kind: "assist", actor: actor.uuid, rows: done.rows, changes: done.changes ?? [] } } },
   });
   return card;

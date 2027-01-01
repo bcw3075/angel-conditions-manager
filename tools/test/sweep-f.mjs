@@ -1059,6 +1059,165 @@ export async function sweepF(root = new URL("../../", import.meta.url).href) {
     await idle(30);
     assert.deepEqual([h.system.attributes.hp.value, conds(h)], [10, ""]);
   });
+  const undoBlow = async (h, m) => {
+    await h.undoDamage(m.flags.pf2e.appliedDamage);
+    await m.update({ "flags.pf2e.appliedDamage.isReverted": true });
+    await idle(60);
+  };
+  const dyingHtml = m => {
+    const text = [];
+    const el = () => ({ style: {}, classList: { add() {} }, append(...x) { for (const i of x) if (i?.textContent) text.push(i.textContent); }, after() {}, addEventListener() {}, setAttribute() {}, dataset: {} });
+    const was = globalThis.document;
+    globalThis.document = { createElement: el };
+    try {
+      D.renderDying(m, { querySelector: () => null, append() {} });
+    } finally {
+      globalThis.document = was;
+    }
+    return text.join(" ");
+  };
+  await check("0.14.25: PF2e's undo of an earlier blow brings back a hero whom a later one dropped, with no wounded", async () => {
+    const h = w.actor({ hp: 8 });
+    const m = await h.applyDamage({ damage: 3 });
+    await h.applyDamage({ damage: 5 });
+    await idle();
+    assert.match(conds(h), /dying 1/);
+    await undoBlow(h, m);
+    assert.deepEqual([h.system.attributes.hp.value, conds(h)], [3, ""]);
+    const c = w.cards("dyingCard").at(-1);
+    assert.equal(c.flags[ID].dyingCard.undone, true);
+    assert.doesNotMatch(dyingHtml(c), /by hand/, "nothing went beyond 0 HP");
+  });
+  await check("0.14.25: the same when it was hit again while dying, and the GM reads what the drop did beyond 0 HP", async () => {
+    const h = w.actor({ hp: 8 });
+    const m = await h.applyDamage({ damage: 6 });
+    await h.applyDamage({ damage: 5 });
+    await idle();
+    await h.applyDamage({ damage: 4 });
+    await idle();
+    assert.match(conds(h), /dying 2/);
+    const ko = w.cards("dyingCard").find(x => x.flags[ID].dyingCard.actor === h.uuid && x.flags[ID].dyingCard.kind === "knockout");
+    await undoBlow(h, m);
+    assert.deepEqual([h.system.attributes.hp.value, conds(h)], [6, ""]);
+    assert.match(dyingHtml(ko), /3 more damage.*Take 3 more off by hand/);
+    game.user.isGM = false;
+    try {
+      assert.doesNotMatch(dyingHtml(ko), /by hand/, "the GM's only");
+    } finally {
+      game.user.isGM = true;
+    }
+  });
+  await check("0.14.25: a hero healed since, one still at 0 HP, and a blow undone that came after the drop are left as they are", async () => {
+    const h = w.actor({ hp: 8 });
+    const m = await h.applyDamage({ damage: 3 });
+    await h.applyDamage({ damage: 5 });
+    await idle();
+    await h.applyDamage({ damage: -4 });
+    await idle();
+    assert.equal(/wounded 1/.test(conds(h)), true, conds(h));
+    await undoBlow(h, m);
+    assert.deepEqual([h.system.attributes.hp.value, conds(h)], [7, "wounded 1"]);
+    const g = w.actor({ hp: 8 });
+    await g.applyDamage({ damage: 8 });
+    await idle();
+    const late = await g.applyDamage({ damage: 4 });
+    await idle();
+    await undoBlow(g, late);
+    assert.match(conds(g), /dying 1/);
+  });
+  await check("0.14.25: a hit that would have dropped it anyway says so; healed and then asleep, nothing is taken back", async () => {
+    const h = w.actor({ hp: 8 });
+    const m = await h.applyDamage({ damage: 3 });
+    await h.applyDamage({ damage: 14, options: ["acm:critical"] });
+    await idle();
+    await undoBlow(h, m);
+    assert.deepEqual([h.system.attributes.hp.value, conds(h)], [3, ""]);
+    assert.match(dyingHtml(w.cards("dyingCard").at(-1)), /9 more damage.*set their Hit Points to 0 by hand, and dying to 2/);
+    const g = w.actor({ hp: 8 });
+    const first = await g.applyDamage({ damage: 3 });
+    await g.applyDamage({ damage: 5 });
+    await idle();
+    await g.applyDamage({ damage: -2 });
+    await idle();
+    await g.increaseCondition("unconscious");
+    await idle();
+    await undoBlow(g, first);
+    assert.deepEqual([g.system.attributes.hp.value, conds(g)], [5, "unconscious, wounded 1"]);
+  });
+  await check("0.14.25: a monster a later blow killed stands again too", async () => {
+    const g = w.actor({ name: "Goblin", type: "npc", hp: 8 });
+    const m = await g.applyDamage({ damage: 3 });
+    await g.applyDamage({ damage: 5 });
+    await idle();
+    assert.equal(!!w.cards("dyingCard").at(-1)?.flags[ID].dyingCard.kind.match(/enemy/), true);
+    await undoBlow(g, m);
+    assert.deepEqual([g.system.attributes.hp.value, !!g.dead, w.cards("dyingCard").at(-1).flags[ID].dyingCard.undone], [3, false, true]);
+  });
+  await check("0.14.25: an earlier cast's critical failure isn't read for a later cast of the same spell; this cast's own still is", async () => {
+    const spell = "Actor.gob.Item.arc",
+      casts = rows => card(null, {
+        pf2e: { casting: { id: "x" }, origin: { type: "spell", uuid: spell, rollOptions: ["origin:action:slug:cast-a-spell"] } },
+        "pf2e-toolbelt": { targetHelper: { item: spell, ...(rows ? { saveVariants: { null: { saves: rows } } } : {}) } },
+      });
+    const hit = async h => {
+      await h.update({ "system.attributes.hp.value": 0 }, { finePowder: true });
+      await ChatMessage.implementation.create({
+        content: "<p>takes 5 damage</p>",
+        actor: h,
+        speaker: { token: h.token.id },
+        flags: { pf2e: { context: { type: "damage-taken", options: [] }, origin: { uuid: spell }, appliedDamage: { uuid: h.uuid, isHealing: false, updates: [{ path: "system.attributes.hp.value", value: 5 }] } } },
+      });
+      await idle();
+      return conds(h);
+    };
+    const a = w.actor({ hp: 5 });
+    await casts({ [a.token.id]: { success: "criticalFailure" } });
+    await casts(null);
+    assert.match(await hit(a), /dying 1/);
+    const b = w.actor({ hp: 5 });
+    await casts(null);
+    await casts({ [b.token.id]: { success: "criticalFailure" } });
+    assert.match(await hit(b), /dying 2/);
+  });
+  await check("0.14.25: a demoralizer whose name is hidden is named neither by the effect nor to the players", async () => {
+    w.nameRule = true;
+    const pc = w.actor({ name: "Hero" }),
+      g = w.actor({ name: "Skrag", type: "npc" });
+    g.token.playersCanSeeName = false;
+    const m = await demoralize(g, pc, "success");
+    await A.handleAfter(m, "demoralize");
+    await idle();
+    const e = pc.itemTypes.effect[0],
+      rows = m.flags[ID].after.rows;
+    assert.equal(e.name, "Demoralize Immunity");
+    assert.equal(e.flags[ID].after.by, g.uuid);
+    assert.doesNotMatch(AL.afterWords(rows, { gm: false }).join(" "), /Skrag/);
+    assert.match(AL.afterWords(rows, { gm: true }).join(" "), /Skrag/);
+    const again = await demoralize(g, pc, "success");
+    await A.handleAfter(again, "demoralize");
+    await idle();
+    assert.deepEqual([pc.itemTypes.effect.length, again.flags[ID].after.rows[0].state], [1, "before"]);
+  });
+  await check("0.14.25: the Undo of an old Trip leaves the prone of a later one", async () => {
+    const h = w.actor({ name: "Hero" }),
+      g = w.actor({ name: "Goblin", type: "npc" });
+    const trip = async () => {
+      const m = await card(g, { pf2e: { context: { type: "skill-check", outcome: "success", options: ["action:trip"], target: { actor: h.uuid, token: h.token.uuid } } } });
+      await later(() => MV.handleManeuver(m));
+      await idle();
+      return m;
+    };
+    const first = await trip();
+    assert.match(conds(h), /prone/);
+    await h.decreaseCondition("prone", { forceRemove: true });
+    const second = await trip();
+    await MV.undoManeuver(first);
+    await idle();
+    assert.match(conds(h), /prone/, "the second Trip's");
+    await MV.undoManeuver(second);
+    await idle();
+    assert.doesNotMatch(conds(h), /prone/);
+  });
   await check("PF2e's own Undo of the blow after the GM's Undo of the knock-out: awake again", async () => {
     const h = w.actor({ hp: 3 });
     const m = await h.applyDamage({ damage: 5 });

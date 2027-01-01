@@ -285,7 +285,10 @@ async function demoralize(message, rows, { actor: who, token: whoTok, degree, pa
   const [t] = patients ?? (await patientsOf(message));
   if (!t?.actor) return;
   const target = t.actor,
-    by = whoTok?.name ?? who?.name ?? "?";
+    by = whoTok?.name ?? who?.name ?? "?",
+    /* 0.14.25: a demoralizer whose name the players don't see isn't named by the effect, nor on their card; the effect still knows whose it is */
+    byHidden = !!whoTok?.hidden || nameHidden(whoTok),
+    title = byHidden ? "Demoralize Immunity" : `Demoralize Immunity from ${by}`;
   const action = game.pf2e?.actions?.get?.("demoralize");
   /* 0.14.4: the two creatures' own abilities may change how long it lasts (Unrelenting Terror, Elven Aloofness, ...) */
   const texts = a => [...(a?.itemTypes?.feat ?? []), ...(a?.itemTypes?.action ?? [])].map(i => ({ name: i.name, text: plainText(i.system?.description?.value ?? "") })),
@@ -299,7 +302,7 @@ async function demoralize(message, rows, { actor: who, token: whoTok, degree, pa
     duration = im.duration;
   const spec = {
     slug: "demoralize-immunity",
-    name: `Demoralize Immunity from ${by}`,
+    name: title,
     altName: `Demoralize Immunity from ${by}`,
     per: who?.uuid,
     giver: who,
@@ -330,6 +333,7 @@ async function demoralize(message, rows, { actor: who, token: whoTok, degree, pa
     state: r.state,
     what: "demoralize",
     by,
+    byHidden,
     duration,
     effect: r.effect?.id ?? null,
     ...(duration ? (im.why ? { because: im.why } : {}) : { free: im.why }),
