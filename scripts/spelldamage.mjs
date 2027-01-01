@@ -215,13 +215,13 @@ const centreOf = (area, size) => {
   return base?.type === "token" ? middleOf(base, size) : null;
 };
 /** 0.14.11: how far an emanation's creator has moved since it was placed: PF2e's region stays where it was put, the emanation goes with
-    its creature. Read from where the caster stood at this cast's first damage (`at` in its record); null when it isn't about the caster. */
+    its creature. Read from where the caster stood at this cast's first damage (`stood` in its record, true of one undone since too, 0.14.26); null when it isn't about the caster. */
 function walked(span, caster, size, area) {
   if (!caster) return null;
   const centre = centreOf(area, size);
   for (let i = span.from; i < span.at; i++) {
     const rec = span.all[i]?.flags?.[ID]?.spellDamage;
-    if (!rec?.stood || rec.undone || span.all[i].flags?.pf2e?.origin?.uuid !== span.origin) continue;
+    if (!rec?.stood || span.all[i].flags?.pf2e?.origin?.uuid !== span.origin) continue;
     if (rec.stood.area !== area.id) continue; /* an area placed anew is where it should be */
     if (rec.stood.token !== caster.id || !centre || Math.hypot(centre.x - rec.stood.cx, centre.y - rec.stood.cy) > 1) return null; /* dragged along by hand */
     const now = middleOf(caster, size);
@@ -369,16 +369,23 @@ const rowOn = (m, token, spell) => {
     anyone (0.14.11: a volley's shots), world: its world time, used: the save cards they answered, orphan: a later one's save card is gone (its reroll took its place) }. */
 function othersOf(token, span) {
   const out = { last: -1, count: 0, orphan: false, world: null, used: new Set() };
+  const now = span.all[span.at].flags?.[ID]?.spellDamage?.world ?? game.time.worldTime;
   for (let i = span.from; i < span.to; i++) {
     const m = span.all[i],
       rec = m.flags?.[ID]?.spellDamage;
-    if (i === span.at || !rec || rec.undone || m.flags?.pf2e?.origin?.uuid !== span.origin) continue;
-    if (i < span.at && Object.values(rec.rows ?? {}).some(r => ["applied", "hand", "skip"].includes(r.state))) out.count++;
+    if (i === span.at || !rec || m.flags?.pf2e?.origin?.uuid !== span.origin) continue;
+    /* 0.14.26: a damage the GM took back gives its save or attack free for another roll in the same round, never for a later round's: a
+       spell Sustained after an Undo waits for its new save. Only a sustained one: another's duration is often just its effect's */
+    if (rec.undone) {
+      if (rec.world == null || rec.world === now || !m.item?.system?.duration?.sustained) continue;
+      out.used.add(m.id); /* the save rows on that card, rolled or rerolled after the Undo too */
+    }
+    if (i < span.at && !rec.undone && Object.values(rec.rows ?? {}).some(r => ["applied", "hand", "skip"].includes(r.state))) out.count++;
     const row = rec.rows?.[token.id];
     if (row?.state !== "applied" && row?.state !== "skip" && !(row?.state === "none" && row.degree != null)) continue;
     if (row.saveCard) out.used.add(row.saveCard);
-    if (i < span.at) Object.assign(out, { last: i, world: rec.world ?? null });
-    else if (row.saveCard && !game.messages.has(row.saveCard)) out.orphan = true;
+    if (i < span.at) Object.assign(out, { last: i }, rec.undone ? {} : { world: rec.world ?? null });
+    else if (!rec.undone && row.saveCard && !game.messages.has(row.saveCard)) out.orphan = true;
   }
   return out;
 }

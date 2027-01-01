@@ -524,6 +524,108 @@ export async function featureTests(root = new URL("../../", import.meta.url).hre
     assert.deepEqual([hp(foe), row(one, foe).state], [60, "applied"]);
     w.peace();
   });
+  await check("0.14.26: after an Undo, the same round's new roll keeps the save, the next round's waits for its own", async () => {
+    const { undoSpellDamage } = await from("spelldamage.mjs");
+    const undo = async m => (await undoSpellDamage(m), await idle());
+    const start = async () => {
+      const [me, foe, s] = [w.actor({}), big(), spell({ duration: { value: "1 minute", sustained: true } })];
+      w.fight(me, foe);
+      await cast(me, s, foe);
+      await save(foe, s, 1);
+      return { me, foe, s, one: await damage(me, s, 20) };
+    };
+    /* the damage first, the save after it; and the round after that */
+    let { me, foe, s, one } = await start();
+    await undo(one);
+    assert.equal(hp(foe), 100);
+    await w.pass(6);
+    const two = await damage(me, s, 10);
+    assert.deepEqual([hp(foe), row(two, foe).state], [100, "wait"], "waits for the new save");
+    await save(foe, s, 2);
+    assert.equal(hp(foe), 95, "by the new save");
+    await w.pass(6);
+    const three = await damage(me, s, 10);
+    assert.deepEqual([hp(foe), row(three, foe).state], [95, "wait"], "the round after");
+    await save(foe, s, 0);
+    assert.equal(hp(foe), 75);
+    assert.equal(row(one, foe).state, "applied", "the undone card stays as it was");
+    w.peace();
+    /* undone only in the next round, the save first */
+    ({ me, foe, s, one } = await start());
+    await w.pass(6);
+    await undo(one);
+    await save(foe, s, 3);
+    await damage(me, s, 10);
+    assert.equal(hp(foe), 100, "a critical success");
+    w.peace();
+    /* rolled again in the same round: the save stands */
+    ({ me, foe, s, one } = await start());
+    await undo(one);
+    await damage(me, s, 30);
+    assert.equal(hp(foe), 70, "the same round");
+    await w.pass(6);
+    /* the second round's undone and rolled again in it: its own save, not the first's */
+    const again = await damage(me, s, 10);
+    await save(foe, s, 2);
+    assert.equal(hp(foe), 65);
+    await undo(again);
+    await damage(me, s, 20);
+    assert.equal(hp(foe), 60);
+    w.peace();
+    /* Toolbelt's rows sit on the damage card: one rolled only after the Undo is that round's too */
+    const [it, a, b, t] = [w.actor({}), big(), big(), spell({ duration: { value: "1 minute", sustained: true } })],
+      TB = "pf2e-toolbelt",
+      onRow = (m, who, d) => m.update({ [`flags.${TB}.targetHelper.saveVariants.null.saves.${who.token.id}`]: { success: DEGREES[d], statistic: "reflex" } });
+    w.fight(it, a, b);
+    await cast(it, t, a, b);
+    const first = await damage(it, t, 20);
+    await onRow(first, a, 1);
+    await idle();
+    assert.deepEqual([hp(a), hp(b)], [80, 100]);
+    await undo(first);
+    await onRow(first, b, 1);
+    await idle();
+    await w.pass(6);
+    const next = await damage(it, t, 10);
+    assert.deepEqual([hp(a), hp(b)], [100, 100], "both wait");
+    await onRow(next, a, 2);
+    await onRow(next, b, 1);
+    await idle();
+    assert.deepEqual([hp(a), hp(b)], [95, 90]);
+    w.peace();
+    /* a spell with one save, whose effect lasts: undone, rolled again a round later, by the save it had */
+    const [you, orc, f] = [w.actor({}), big(), spell({ duration: { value: "1 round", sustained: false } })];
+    w.fight(you, orc);
+    await cast(you, f, orc);
+    await save(orc, f, 1);
+    await undo(await damage(you, f, 20));
+    await w.pass(6);
+    await damage(you, f, 30);
+    assert.equal(hp(orc), 70);
+    w.peace();
+  });
+  await check("0.14.26: after an Undo, a spell that attacks again needs its new attack in the next round", async () => {
+    const { undoSpellDamage } = await from("spelldamage.mjs");
+    const [me, foe, s] = [w.actor({}), big(), spell({ save: null, traits: ["attack"], duration: { value: "1 minute", sustained: true } })];
+    w.fight(me, foe);
+    await cast(me, s, foe);
+    await attackAt(me, s, foe, 2);
+    const one = await damage(me, s, 10);
+    await undoSpellDamage(one);
+    await idle();
+    await damage(me, s, 20);
+    assert.equal(hp(foe), 80, "the same round: that attack again");
+    await w.pass(6);
+    await attackAt(me, s, foe, 2);
+    const two = await damage(me, s, 10);
+    assert.equal(hp(foe), 70);
+    await undoSpellDamage(two);
+    await idle();
+    await w.pass(6);
+    const three = await damage(me, s, 10);
+    assert.deepEqual([hp(foe), row(three, foe).state], [80, "gm"], "no attack this round");
+    w.peace();
+  });
   await check("0.14.10: damage waits while the party's reactions to a monster's spell are asked, then the rest is applied", async () => {
     const EB = "lythara-encounter-builder";
     const [me, one, two, s] = [w.actor({}), big(), big(), spell({ duration: { value: "1 minute", sustained: true } })];

@@ -813,6 +813,23 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     await damage(a, s, 3, [], picks(c));
     assert.deepEqual([lost(b), lost(c)], [3, 3]);
   });
+  await check("he-58 0.14.26: an emanation still follows its caster after its first roll was undone", async () => {
+    const { undoSpellDamage } = await from("spelldamage.mjs");
+    const a = actor({ name: "Healer", max: 100, at: [10, 10] }),
+      b = actor({ name: "Near", max: 100, at: [11, 10] }),
+      c = actor({ name: "Far", max: 100, at: [21, 10] }),
+      scene = table(a, b, c),
+      s = item("Garden of Healing", a),
+      m = await cast(a, s);
+    area(scene, m, s, "emanation", 10.5, 10.5, 12);
+    const one = await damage(a, s, 3);
+    await undoSpellDamage(one);
+    await idle();
+    await w.pass(6);
+    Object.assign(a.token, { x: 2000, y: 1000 });
+    await damage(a, s, 3);
+    assert.deepEqual([lost(b), lost(c)], [0, 3]);
+  });
   await check("he-34 Garden of Healing as PF2e plays it (an aura spell has no area to place): each creature within 10 feet of the caster now, whoever is targeted; a dead goblin stays dead", async () => {
     const a = actor({ name: "Healer", max: 100, at: [10, 10] }),
       b = actor({ name: "Near", max: 100, at: [11, 10] }),
