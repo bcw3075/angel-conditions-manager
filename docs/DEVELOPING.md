@@ -30,7 +30,7 @@ Since 0.13.6 a GitHub Action runs the unit tests (and doccheck) on every push to
 | ability-conditions | `docs/features/ability-conditions.md` | scripts/abilityconds.mjs, scripts/abilitycondlogic.mjs | 8 |
 | afflictions | `docs/features/afflictions.md` | scripts/afflict.mjs, scripts/afflictlogic.mjs | 21 |
 | after-effects | `docs/features/after-effects.md` | scripts/after.mjs, scripts/afterlogic.mjs | 19 |
-| attack-riders | `docs/features/attack-riders.md` | scripts/attackriders.mjs, scripts/attacklogic.mjs | 5 |
+| attack-riders | `docs/features/attack-riders.md` | scripts/attackriders.mjs, scripts/attacklogic.mjs | 7 |
 | aura-saves | `docs/features/aura-saves.md` | scripts/aurasaves.mjs, scripts/auralogic.mjs | 36 |
 | buffs | `docs/features/buffs.md` | scripts/buffs.mjs, scripts/logic.mjs, scripts/bardgaps.mjs, scripts/bardgaplogic.mjs | 29 |
 | champion | `docs/features/champion.md` | scripts/champion.mjs, scripts/championlogic.mjs | 5 |
@@ -54,7 +54,7 @@ Since 0.13.6 a GitHub Action runs the unit tests (and doccheck) on every push to
 | self-effects | `docs/features/self-effects.md` | scripts/selfeffects.mjs, scripts/selfeffectlogic.mjs | 9 |
 | smite | `docs/features/smite.md` | scripts/smite.mjs, scripts/smitelogic.mjs | 9 |
 | sources | `docs/features/sources.md` | scripts/sources.mjs, scripts/sourcelogic.mjs | 13 |
-| spell-damage | `docs/features/spell-damage.md` | scripts/spelldamage.mjs, scripts/spelldamagelogic.mjs, scripts/critdice.mjs | 32 |
+| spell-damage | `docs/features/spell-damage.md` | scripts/spelldamage.mjs, scripts/spelldamagelogic.mjs, scripts/critdice.mjs | 35 |
 | spell-ending | `docs/features/spell-ending.md` | scripts/spellend.mjs, scripts/spellendlogic.mjs | 15 |
 | spell-saves | `docs/features/spell-saves.md` | scripts/spellsaves.mjs, scripts/spellsavelogic.mjs | 56 |
 | strike-riders | `docs/features/strike-riders.md` | scripts/riders.mjs, scripts/riderlogic.mjs | 21 |

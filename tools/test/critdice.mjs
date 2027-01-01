@@ -81,7 +81,7 @@ const token = uuid => ({ actor: { isOfType: () => true }, document: { uuid } });
 const aim = (...u) => (game.user.targets = new Set(u.map(token)));
 let cards = [];
 Object.defineProperty(game, "messages", { value: { get contents() { return cards; } }, configurable: true });
-const card = (context, more = {}) => ({ timestamp: Date.now(), flags: { pf2e: { origin: { uuid: "Item.s" }, ...(context ? { context } : { casting: {} }) } }, ...more });
+const card = (context, more = {}) => ({ timestamp: Date.now(), flags: { pf2e: { origin: { type: "spell", uuid: "Item.s", rollOptions: context ? [] : ["origin:action:slug:cast-a-spell"] }, ...(context ? { context } : { casting: {} }) } }, ...more });
 const attack = (t, outcome, more) => card({ type: "attack-roll", outcome, target: t ? { token: t } : null }, more);
 const roll = async (event, over) => {
   const d = await new Spell(over).rollDamage(event);
@@ -112,8 +112,39 @@ const lost = attack("t", "criticalSuccess");
 lost.flags["angel-conditions-manager"] = { flat: { blocked: ["t"] } };
 cards = [card(null), lost];
 ok(await roll({}), HIT, "lost to a flat check");
+lost.flags["angel-conditions-manager"].flat.secret = ["t"];
+ok(await roll({}), CRIT, "a secret check's failure isn't told by the dice");
+lost.flags["angel-conditions-manager"].flat = { lost: true, blocked: [], secret: [] };
+ok(await roll({}), HIT, "the caster's own check is open");
+const show = card(null);
+show.flags.pf2e.origin.rollOptions = [];
+cards = [card(null), attack("t", "criticalSuccess"), show];
+ok(await roll({}), CRIT, "only shown in chat");
+cards = [card(null), attack("t", "criticalSuccess"), card({ type: "damage-roll" }), show, attack("t", "success")];
+ok(await roll({}), HIT, "shown, then attacked again");
+/* which card a damage roll goes back to, newest first */
+const P = { c: "cast", s: "shown", a: "attack", d: "damage", v: "save" };
+P.l = "lost";
+for (const [parts, o, want] of [
+  ["sac", { attack: true }, 2],
+  ["sc", {}, 1],
+  ["sdac", { attack: true }, 3],
+  ["asdaac", { attack: true }, 5] /* two attacks of one cast, shown between: both stay its own */,
+  ["sdvc", {}, 0],
+  ["sdvc", { lasts: true }, 3],
+  ["asl", { attack: true }, 1],
+  ["sl", { attack: true }, 1],
+  ["vsl", {}, 1],
+  ["svvs", {}, 0] /* only ever shown: an earlier use's saves aren't this one's */,
+  ["sas", { attack: true }, 2],
+  ["asas", { attack: true }, 1],
+  ["av", {}, -1],
+  ["", {}, -1],
+])
+  ok(L.castStart([...parts].map(x => P[x]), o), want, `${parts} ${JSON.stringify(o)}`);
 cards = [attack("t", "criticalSuccess"), card({ type: "spell-cast" })];
 cards[1].flags.pf2e.casting = {};
+cards[1].flags.pf2e.origin.rollOptions = ["origin:action:slug:cast-a-spell"];
 ok(await roll({}), HIT, "cast again, on a card with a context of its own");
 const lowered = attack("t", "criticalSuccess");
 lowered.flags["lythara-encounter-builder"] = { degree: 2 };

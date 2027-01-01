@@ -42,7 +42,7 @@ import { maneuverHooks, maneuverCardKind, handleManeuver, renderManeuver, grip, 
 import { dcHooks, renderDcs, dcsOf, setDC, rollReduce, handleReduce, recordOf } from "./dcs.mjs";
 import { renderRider, strikeHit } from "./riders.mjs";
 import { selfEffectHooks, sweepApparitionSpells } from "./selfeffects.mjs";
-import { attackRider } from "./attackriders.mjs";
+import { attackRider, attackRiderHooks } from "./attackriders.mjs";
 import { asksOpen, asksSettled, auraHooks, auraSavesOn, deathPowersOf, renderDeath, sweepOld } from "./aurasaves.mjs";
 import { renderSpellSaves, renderAreaSave, riderLeft, saveReads, saveSettled, tiedHooks } from "./spellsaves.mjs";
 import { spellDamageHooks, stampDamageTargets, renderSpellDamage, handleSpellDamage, spellDamageKind } from "./spelldamage.mjs";
@@ -391,6 +391,7 @@ Hooks.once("init", () => {
   treeHooks();
   houseRuleHooks(); /* 0.14.22 */
   selfEffectHooks(); /* 0.14.11 */
+  attackRiderHooks(); /* 0.14.24 */
 });
 
 /* 0.14.11: a card rolled again (a hero point) is a new card without the old one's module data: whose card it was goes with it. PF2e deletes the

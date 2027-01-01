@@ -3,6 +3,7 @@
    and PF2e Toolbelt's Target Helper buttons stand down for every target it applied. */
 
 import { plainText } from "./dclogic.mjs";
+import { isCastCard } from "./logic.mjs";
 import { degreeHtml, degreeTexts } from "./spellsavelogic.mjs";
 
 /** PF2e Toolbelt's save words, and PF2e's outcome words, as a degree (0 critical failure ... 3 critical success). */
@@ -296,6 +297,39 @@ export function critFormula(formula) {
   if (i !== src.length) return null;
   const out = braces ? `{${parts.join(",")}}` : parts[0];
   return out.includes("[doubled]") || out.includes("2 * ") ? out : null;
+}
+
+/** 0.14.24: what a card of a spell is to its cast: "cast" (really cast), "shown" (only put in chat, which has the same casting data),
+    "attack", "save", "damage" or null. */
+export function castPart(m) {
+  const f = m?.flags?.pf2e,
+    type = f?.context?.type ?? "";
+  if (/attack-roll$/.test(type)) return "attack";
+  if (type === "saving-throw") return "save";
+  if (type === "damage-roll") return "damage";
+  return isCastCard(m) ? "cast" : f?.casting ? "shown" : null;
+}
+
+/** 0.14.24: which card a spell's damage goes back to. parts: that spell's cards before the damage, newest first, as castPart says, with
+    "lost" for a cast lost to its flat check and "damage" only for a roll of an earlier moment; attack: the spell is an attack; lasts: it
+    lasts. The real cast, however often the spell was shown since. A shown card stands for a cast only where a table uses it as one: no real
+    cast is found, the real one was lost and the spell was used since, or (no attack, whose own cards say which is new) its damage was dealt
+    at an earlier moment. Answers the index, or -1. */
+export function castStart(parts, { attack = false, lasts = false } = {}) {
+  let newest = -1,
+    oldest = -1,
+    used = false; /* attacked or saved against since the newest shown card */
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (p === "cast") return i;
+    if (p === "lost") return used && newest >= 0 ? newest : i;
+    if (p === "shown") {
+      if (newest < 0) newest = i;
+      oldest = i;
+    } else if ((p === "attack" || p === "save") && newest < 0) used = true;
+    else if (p === "damage" && newest >= 0 && !attack && !lasts) return newest;
+  }
+  return attack && !used ? oldest : newest;
 }
 
 /** 0.14.23: is a spell attack's damage about to be rolled a critical hit's? attacks: this spell's attack cards since it was cast, newest

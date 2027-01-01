@@ -3,7 +3,7 @@
    critical one, on the page that makes it, so whoever rolls sees twice the dice. No setting of its own: a world on PF2e's "double damage"
    is left alone. The Encounter Runner says for its own step whether the hit was critical (`critical` on the event it rolls with). */
 import { ID } from "./effect.mjs";
-import { critFormula, rolledAsCrit } from "./spelldamagelogic.mjs";
+import { castPart, castStart, critFormula, rolledAsCrit } from "./spelldamagelogic.mjs";
 
 const EB = "lythara-encounter-builder",
   EB_KNOWS = "0.87.2"; /* the Runner before this doubled every critical's total, however it was rolled */
@@ -29,19 +29,26 @@ function attacksOf(spell) {
   const uuid = originOf(spell),
     lasts = !!spell.system?.duration?.sustained || !!String(spell.system?.duration?.value ?? "").trim(),
     all = game.messages.contents,
-    out = [];
+    its = [];
   for (let i = all.length - 1; i >= 0; i--) {
     const m = all[i],
       f = m.flags?.pf2e;
     if (Date.now() - m.timestamp > (lasts ? LASTS : LONG)) break;
     if (f?.origin?.uuid !== uuid) continue;
-    if (/attack-roll$/.test(f.context?.type ?? "")) {
-      const target = f.context.target?.token ?? null,
-        flat = m.flags?.[ID]?.flat;
-      out.push({ target, degree: flat?.lost || (flat?.blocked ?? []).includes(target) ? 0 : degreeNow(m) });
-    } else if (f.casting) break; /* as spanOf: a cast card may carry a context of its own ("spell-cast") */
+    its.push(m);
+    if (castPart(m) === "cast") break;
   }
-  return out;
+  const parts = its.map(m => (castPart(m) === "cast" && m.flags?.[ID]?.flat?.lost ? "lost" : castPart(m))),
+    from = castStart(parts, { attack: true, lasts }); /* 0.14.24: as spanOf: a spell only shown in chat is no new cast */
+  return its
+    .filter((m, i) => parts[i] === "attack" && (from < 0 || i < from))
+    .map(m => {
+      const target = m.flags.pf2e.context.target?.token ?? null,
+        flat = m.flags?.[ID]?.flat,
+        /* 0.14.24: a secret check's failure isn't told by the number of dice; the GM's page lets that damage do nothing */
+        failed = (flat?.blocked ?? []).includes(target) && !(flat.secret ?? []).includes(target);
+      return { target, degree: flat?.lost || failed ? 0 : degreeNow(m) };
+    });
 }
 
 /** The Encounter Runner plays this caster and is too old to know a roll made as a critical one: it would double it again. */

@@ -396,7 +396,7 @@ export async function featureTests(root = new URL("../../", import.meta.url).hre
       item,
       speaker: { token: actor?.token.id },
       ...more,
-      flags: { pf2e: { origin: { type: "spell", uuid: item.uuid }, ...(context ? { context } : { casting: true }) }, ...(more.flags ?? {}) },
+      flags: { pf2e: { origin: { type: "spell", uuid: item.uuid, rollOptions: context ? [] : ["origin:action:slug:cast-a-spell"] }, ...(context ? { context } : { casting: true }) }, ...(more.flags ?? {}) },
     });
     await idle();
     return m;
@@ -411,6 +411,69 @@ export async function featureTests(root = new URL("../../", import.meta.url).hre
   const row = (m, a) => m.flags[ID].spellDamage.rows[a.token.id];
   const big = () => w.actor({ type: "npc", hp: 100, max: 100 });
 
+  const shown = (actor, item) => post(actor, item, null, { flags: { pf2e: { origin: { type: "spell", uuid: item.uuid, rollOptions: [] }, casting: {} } } });
+  await check("0.14.24: a spell shown in chat between its attack and its damage is no new cast", async () => {
+    for (const [degree, left] of [[3, 84], [2, 92], [1, 100]]) {
+      const [me, foe, s] = [w.actor({}), big(), spell({ save: null, traits: ["attack"] })];
+      await cast(me, s, foe);
+      await attackAt(me, s, foe, degree);
+      await shown(me, s);
+      await damage(me, s, 8);
+      assert.equal(hp(foe), left, DEGREES[degree]);
+    }
+  });
+  await check("0.14.24: a spell shown before or after its damage keeps the save", async () => {
+    const [me, a, b, s] = [w.actor({}), big(), big(), spell()];
+    await cast(me, s, a, b);
+    await save(a, s, 0);
+    await shown(me, s);
+    await damage(me, s, 10);
+    await shown(me, s);
+    await save(b, s, 2);
+    assert.deepEqual([hp(a), hp(b)], [80, 95]);
+  });
+  await check("0.14.24: at a table that only ever shows the spell, each showing is a new use", async () => {
+    const [me, foe, s] = [w.actor({}), big(), spell({ save: null, traits: ["attack"] })];
+    const at = { flags: { [ID]: { targets: [foe.token.uuid] } } };
+    const roll = total => post(me, s, { type: "damage-roll", options: [] }, { rolls: [new w.DamageRoll("4d6", total)], ...at });
+    await shown(me, s);
+    await attackAt(me, s, foe, 3);
+    await roll(8);
+    assert.equal(hp(foe), 84);
+    await shown(me, s);
+    await attackAt(me, s, foe, 2);
+    await roll(8);
+    assert.equal(hp(foe), 76);
+    await shown(me, s);
+    await roll(8);
+    assert.equal(hp(foe), 76, "shown and rolled with no attack: the GM's");
+  });
+  await check("0.14.24: healing shown and rolled again the same moment heals once; at a later moment it is a new use", async () => {
+    const [me, a] = [w.actor({}), w.actor({ type: "npc", hp: 50, max: 100 })];
+    const s = spell({ save: null });
+    await cast(me, s, a);
+    await damage(me, s, 10);
+    assert.equal(hp(a), 40);
+    await shown(me, s);
+    await post(me, s, { type: "damage-roll", options: [] }, { rolls: [new w.DamageRoll("4d6", 10)], flags: { [ID]: { targets: [a.token.uuid] } } });
+    assert.equal(hp(a), 40);
+    await w.pass(6);
+    await shown(me, s);
+    await post(me, s, { type: "damage-roll", options: [] }, { rolls: [new w.DamageRoll("4d6", 10)], flags: { [ID]: { targets: [a.token.uuid] } } });
+    assert.equal(hp(a), 30);
+  });
+  await check("0.14.24: only the GM reads that a secret flat check stopped the damage", async () => {
+    const { damageWords } = await from("spelldamagelogic.mjs");
+    for (const secret of [true, false]) {
+      const [me, foe, s] = [w.actor({}), big(), spell({ save: null, traits: ["attack"] })];
+      await cast(me, s, foe);
+      const m = await attackAt(me, s, foe, 3);
+      await m.update({ [`flags.${ID}.flat`]: { blocked: [foe.token.uuid], secret: secret ? [foe.token.uuid] : [] } });
+      const r = row(await damage(me, s, 16), foe);
+      assert.deepEqual([hp(foe), r.state, damageWords([r], { gm: false }).length], [100, "none", secret ? 0 : 1]);
+      assert.match(damageWords([r]).join(), /flat check failed/);
+    }
+  });
   await check("a hero point's reroll of PF2e's own save card changes the damage already dealt", async () => {
     const [me, foe, s] = [w.actor({}), big(), spell()];
     await cast(me, s, foe);

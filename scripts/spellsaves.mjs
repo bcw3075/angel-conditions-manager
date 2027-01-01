@@ -217,7 +217,7 @@ export async function onSpellSave(saver, save, message, slot) {
     const old = game.messages.get(last.card); /* review 1: the same card and slot (a Toolbelt reroll) is simply written over below */
     if (!(last.card === message.id && last.slot === slot) && old?.flags?.[ID]?.spellSaves?.[last.slot])
       await old.update({ [`flags.${ID}.spellSaves.${last.slot}.replaced`]: true }).catch(() => {});
-  } else if (had && had.key === save.key && !had.undone && !had.replaced && Date.now() - (had.at ?? 0) < REROLL_WITHIN) {
+  } else if (had && had.key === save.key && !had.undone && !had.replaced && (attack /* 0.14.24: a reaction answered late */ || Date.now() - (had.at ?? 0) < REROLL_WITHIN)) {
     /* 0.14.7: the same row rolled again after the creature has saved against something else since (a croak, then a stench): this card's own rows */
     for (const slug of await undoRows(had.rows ?? []))
       rows.push({ state: "gm", name, text: `${slug} from the first roll has changed since: set it by hand`, hidden: true });

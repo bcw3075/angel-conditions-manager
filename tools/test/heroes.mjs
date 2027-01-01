@@ -66,6 +66,7 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
       });
   });
   if (AR) Hooks.on("createChatMessage", m => queueMicrotask(() => AR.attackRider(m)));
+  AR?.attackRiderHooks?.();
   for (const [uuid, e] of Object.entries(BOOK.effects))
     w.know({
       uuid,
@@ -249,6 +250,30 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
         await damage(me, s, 8, [g]);
         assert.equal(lost(g), want, `${name}, ${DEGREES[d]}`);
       }
+  });
+  await check("he-3b (0.14.24) a reaction turns the critical into a hit, or a miss, after the card posted", async () => {
+    const EBF = "flags.lythara-encounter-builder.degree";
+    for (const [name, to] of [["Ignition", 2], ["Ignition", 1], ["Needle Darts", 2]]) {
+      const g = goblin(),
+        s = item(name, me);
+      await cast(me, s, g);
+      const m = await attack(me, s, g, 3);
+      assert.notEqual(lost(g), 0, `${name}: the critical's persistent damage is on`);
+      await m.update({ [EBF]: to });
+      await idle();
+      assert.equal(lost(g), 0, `${name}: and off again`);
+      await damage(me, s, 8, [g]);
+      assert.equal(lost(g), to === 2 ? -8 : 0);
+    }
+    const g = goblin(),
+      s = item("Tangle Vine", me);
+    await cast(me, s, g);
+    const m = await attack(me, s, g, 3),
+      crit = [fx(g), conds(g)].join();
+    await m.update({ [EBF]: 2 });
+    await idle();
+    assert.equal(fx(g), "Spell Effect: Tangle Vine");
+    assert.notEqual([fx(g), conds(g)].join(), crit);
   });
   await check("he-3 a spell attack rerolled with a hero point: the first result's rider comes off, the second's goes on", async () => {
     const g = goblin(),

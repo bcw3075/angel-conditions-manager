@@ -46,6 +46,8 @@ import {
   pulses,
   eachItsOwn,
   harmLimit,
+  castPart,
+  castStart,
 } from "./spelldamagelogic.mjs";
 import { CRITICAL } from "./dyinglogic.mjs";
 import { otherSave } from "./spellsavelogic.mjs";
@@ -99,6 +101,7 @@ const powerSaveOf = message =>
   message?.actor?.type === "character" && POWERS.has(message.item?.type) ? powerSave(textOf(message.item)) : null;
 /** The save this card's damage waits for: { statistic, basic }, or null. */
 const itsSave = message => (message.item?.type === "spell" ? (message.item.system?.defense?.save ?? null) : powerSaveOf(message));
+const isAttack = item => (item?.system?.traits?.value ?? []).includes("attack") || item?.system?.defense?.passive?.statistic === "ac";
 const lastsLong = item => !!item?.system?.duration?.sustained || !!String(item?.system?.duration?.value ?? "").trim();
 
 /** A spell's damage-roll card this feature answers: a real spell's damage or healing roll from the party or the GM, or (0.14.11) that of
@@ -153,27 +156,41 @@ function spanOf(message) {
   const at = all.indexOf(message);
   const lasts = lastsLong(message.item);
   /* a power has no cast: its card is the one it was used from (no roll on it) */
-  const used = m =>
-    m.flags?.pf2e?.origin?.uuid === origin && (m.flags.pf2e.casting || (POWERS.has(m.flags.pf2e.origin.type) && !m.flags.pf2e.context));
+  const partOf = m => {
+    if (POWERS.has(m.flags.pf2e.origin.type) && !m.flags.pf2e.context) return "cast";
+    const part = castPart(m),
+      rec = m.flags?.[ID]?.spellDamage;
+    if (part === "cast" && m.flags?.[ID]?.flat?.lost) return "lost";
+    /* a roll of this same moment, one taken back, or one that did nothing is no sign of a new use */
+    if (part === "damage" && (!rec || rec.undone || rec.world === game.time.worldTime)) return null;
+    return part;
+  };
+  const real = part => part === "cast" || part === "lost";
   let cast = null,
     from = at;
+  const its = []; /* this spell's own cards, newest first */
   for (let i = at - 1; i >= 0 && i > at - (lasts ? 3000 : 400); i--) {
     const m = all[i];
     if (message.timestamp - m.timestamp > (lasts ? LASTS : LONG)) break;
-    if (used(m)) {
-      cast = m;
-      from = i;
-      break;
+    if (m.flags?.pf2e?.origin?.uuid === origin) {
+      its.push({ m, i, part: partOf(m) });
+      if (real(its.at(-1).part)) break;
     }
     if (message.timestamp - m.timestamp <= WINDOW) from = i;
   }
+  /* 0.14.24: a spell only shown in chat is no new cast (castStart says when it stands for one) */
+  const start = its[castStart(its.map(x => x.part), { attack: isAttack(message.item), lasts })];
+  if (start) ({ m: cast, i: from } = start);
+  const really = real(start?.part);
   let to = all.length;
   for (let i = at + 1; i < all.length; i++)
-    if (used(all[i])) {
+    if (all[i].flags?.pf2e?.origin?.uuid === origin && (real(partOf(all[i])) || (!really && partOf(all[i]) === "shown"))) {
       to = i;
       break;
     }
-  return { all, at, cast, from, to, origin };
+  /* the cards an area may have been placed from: the cast's, and one that only showed the spell */
+  const placed = new Set(its.filter(x => x.i >= from && (real(x.part) || x.part === "shown")).map(x => x.m.id));
+  return { all, at, cast, from, to, origin, placed };
 }
 
 /* ---------- where the targets come from ---------- */
@@ -185,7 +202,7 @@ function areaOf(message, span) {
   if (!span.cast) return null;
   const scene = game.scenes.get(message.speaker?.scene) ?? canvas?.scene;
   const its = [...(scene?.regions ?? [])].filter(
-    r => r.flags?.pf2e?.messageId === span.cast.id && r.flags?.pf2e?.origin?.uuid === span.origin
+    r => span.placed.has(r.flags?.pf2e?.messageId) && r.flags?.pf2e?.origin?.uuid === span.origin
   );
   const kept = message.flags?.[ID]?.spellDamage?.area;
   return its.find(r => r.id === kept) ?? its.reduce((a, r) => (!a || madeAt(r) >= madeAt(a) ? r : a), null);
@@ -402,7 +419,7 @@ function saveOf(message, token, span, others, old = null) {
 }
 
 /** The caster's attack roll at this target in this cast, the newest before the damage (and after the last damage it took from this cast):
-    its degree, -1 when a targeting flat check this module rolled for it failed, or null. */
+    its degree, -1 when a targeting flat check this module rolled for it failed (-2: a secret one, 0.14.24), or null. */
 function attackOf(message, token, span, others) {
   const ctx = message.flags?.pf2e?.context;
   for (let i = span.at - 1; i >= Math.max(span.from, others.last); i--) {
@@ -410,7 +427,9 @@ function attackOf(message, token, span, others) {
     const c = m.flags?.pf2e?.context;
     if (!/attack-roll$/.test(c?.type ?? "")) continue;
     if (m.flags?.pf2e?.origin?.uuid !== span.origin || c.target?.token !== token.uuid) continue;
-    if ((m.flags?.[ID]?.flat?.blocked ?? []).includes(token.uuid) || m.flags?.[ID]?.flat?.lost) return -1;
+    const flat = m.flags?.[ID]?.flat;
+    if (flat?.lost) return -1;
+    if ((flat?.blocked ?? []).includes(token.uuid)) return (flat.secret ?? []).includes(token.uuid) ? -2 : -1;
     return degreeNow(m); /* 0.14.23: a reaction asked by the Encounter Runner may have changed it */
   }
   /* the damage rolled from the attack card itself names its target and outcome */
@@ -538,7 +557,7 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
   /* 0.14.11: only the lasting part of a spell that has more damage than that, rolled from its text (Earth's Bile's persistent fire): it goes
      on with the save's or the attack's result, never by this roll, which leaves the save to the spell's own damage */
   const lingering = lingeringOnly(roll.instances, POWERS.has(spell.type) ? [{}] : Object.values(spell.system?.damage ?? {})); /* a power read here has other damage: powerSave */
-  const attack = (spell.system?.traits?.value ?? []).includes("attack") || spell.system?.defense?.passive?.statistic === "ac";
+  const attack = isAttack(spell);
   const lasting = lastsLong(spell);
   /* 0.14.11: several shots of one cast may strike the same creature, each with its own roll (Force Barrage) */
   const shots = !save && !attack ? shotsOf(textOf(spell), Number(message.flags?.pf2e?.origin?.castRank ?? spell.rank) || 1) : 1;
@@ -679,7 +698,8 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
     if (now?.again && rec.world != null && rec.world !== game.time.worldTime) continue;
     if (now && (now.state === "applied" || now.state === "none" || now.state === "hand")) continue;
     if (blocked.has(t.uuid)) {
-      await write(t.id, { ...base, state: "none", why: "its flat check failed, no effect" });
+      const secret = (castFlat.secret ?? []).includes(t.uuid); /* 0.14.24: the GM's line only */
+      await write(t.id, { ...base, hidden: hidden || secret, state: "none", why: "its flat check failed, no effect" });
       continue;
     }
     /* 0.14.11: a creature immune to one of the spell's traits is untouched by it, healing too (a mindless undead and Garden of Healing); an
@@ -710,8 +730,8 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
       continue;
     }
     const attackDegree = attack && nature === "harm" ? attackOf(message, t, span, others) : null;
-    if (attackDegree === -1) {
-      await write(t.id, { ...base, state: "none", why: "its flat check failed, no effect" });
+    if (attackDegree < 0) {
+      await write(t.id, { ...base, hidden: hidden || attackDegree === -2, state: "none", why: "its flat check failed, no effect" });
       continue;
     }
     /* review 2: Toolbelt's own button pressed for it (also while it waited here) */

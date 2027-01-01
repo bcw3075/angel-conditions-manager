@@ -211,7 +211,7 @@ export async function sweepTests(root = new URL("../../", import.meta.url).href)
       author: game.user,
       timestamp: Date.now(),
       ...rest,
-      flags: { pf2e: { origin: { type: "spell", uuid: it.uuid }, ...(context ? { context } : { casting: true }) }, ...flags },
+      flags: { pf2e: { origin: { type: "spell", uuid: it.uuid, rollOptions: context ? [] : ["origin:action:slug:cast-a-spell"] }, ...(context ? { context } : { casting: true }) }, ...flags },
     });
     await idle();
     return m;

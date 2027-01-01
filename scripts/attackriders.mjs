@@ -10,6 +10,7 @@ import { localized, onSpellSave, spellSavesOn } from "./spellsaves.mjs";
 import { longerConditions } from "./logic.mjs";
 import { effectLinks } from "./spellsavelogic.mjs";
 import { attackResult } from "./attacklogic.mjs";
+import { degreeNow } from "./critdice.mjs";
 
 const DEGREE = { criticalFailure: 0, failure: 1, success: 2, criticalSuccess: 3 };
 
@@ -25,7 +26,7 @@ export function attackRiderKind(message) {
 export async function onSpellAttack(message) {
   if (!isActiveGM() || !attackRiderKind(message) || lostToFlat(message)) return null;
   const ctx = message.flags.pf2e.context,
-    rolled = DEGREE[ctx.outcome],
+    rolled = degreeNow(message), /* 0.14.24: a reaction may have changed it */
     spell = message.item?.type === "spell" ? message.item : await fromUuid(message.flags.pf2e.origin.uuid).catch(() => null),
     actor = await targetOf(message);
   if (!spell || !actor || spell.system?.ritual || spell.system?.defense?.save) return null; /* one with a save as well: its results are the save's */
@@ -39,7 +40,9 @@ export async function onSpellAttack(message) {
       Number(message.flags.pf2e.origin.castRank) || spell.rank
     ),
     result = attackResult(html, degree, { links: effectLinks(html), own: Object.values(spell.system?.damage ?? {}) });
-  if (!result && !ctx.isReroll) return null;
+  const had = message.flags?.[ID]?.spellSaves?.attack;
+  if (had?.undone) return null; /* the GM took it off: a late answer puts nothing back */
+  if (!result && !ctx.isReroll && !had) return null;
   const token = (ctx.target?.token ? await fromUuid(ctx.target.token).catch(() => null) : null) ?? tokenOf(actor);
   return onSpellSave(
     token?.actor ? token : actor,
@@ -64,3 +67,11 @@ export async function onSpellAttack(message) {
 export const attackRider = message => {
   if (attackRiderKind(message)) later(() => onSpellAttack(message), "a spell attack's rider").catch(e => console.error(`${ID} | spell attack`, e));
 };
+
+/** 0.14.24: the party's reaction to a hit the GM rolled by hand is answered after the card posts, and the Encounter Runner then writes the new
+    degree on it: what the first one gave comes off, the new one's goes on. */
+export function attackRiderHooks() {
+  Hooks.on("updateChatMessage", (message, changes) => {
+    if (isActiveGM() && foundry.utils.getProperty(changes, "flags.lythara-encounter-builder.degree") != null) attackRider(message);
+  });
+}
