@@ -109,4 +109,5 @@ Spell damage and healing for every caster: when a spell the party or the GM cast
 - NPC saves on a Toolbelt row are still rolled by the GM's click (Toolbelt's roll-saves button); this feature waits for them.
 - A damage card with more than one roll (splash) applies its first roll only.
 - A sustained spell's damage undone in one round and put right only in the next, with no Sustain between: it waits for a save that isn't coming (0.14.26); the GM presses Toolbelt's damage button on its row. Outside a fight, where no time passes, a new round can't be told from a new roll: after an Undo the old save still counts. On PF2e's own save cards (Toolbelt off), a save rolled or rerolled after the Undo in the old round counts for the next one.
+- PF2e halves each damage type by itself and rounds each down: 1 fire and 1 bludgeoning halved is 0, where the rule gives 1 (seen live 2027-01-01; PF2e's own Half button reads the roll the same way). At most 1 less for each further type.
 - A sustained spell's second save in the same Toolbelt row can't be told from a reroll of the first; two attacks rolled before their two damages at one target: the second damage is the GM's.
