@@ -98,7 +98,7 @@ import {
 } from "./counteract.mjs";
 import { helpHooks, handleFirstAid, helpRecover, interactStep, renderHelp, gmFirstAid } from "./helps.mjs";
 import { readCounteract } from "./counteractlogic.mjs";
-import { spellEndHooks, renderSpellEnd, endSpell, markKept, tiedTo, runningWithTies } from "./spellend.mjs";
+import { spellEndHooks, renderSpellEnd, endSpell, markKept, sustainPulse, stampPulse, tiedTo, runningWithTies } from "./spellend.mjs";
 import {
   triggerHooks,
   wrapApplyDamage,
@@ -412,6 +412,7 @@ Hooks.on("preCreateChatMessage", (message, data, options, userId) => {
   if (userId === game.user.id) keepOwner(message);
   stampTargets(message, data, userId);
   stampDamageTargets(message, data, userId); /* 0.13.11: a spell's damage card keeps the roller's targets */
+  stampPulse(message, data, userId); /* 0.14.27: a spell rolled again as it is Sustained */
   stampTree(message, data); /* 0.14.20: and what a Protector Tree took of it */
   stampDealt(message, data); /* 0.12.0: a damage-taken card gets what its blow dealt, on the page that applied it */
   stampUse(message, data, userId); /* 0.13.0: a feat, action or consumable card keeps who it was aimed at */
@@ -728,6 +729,9 @@ Hooks.once("ready", () => {
         or { you: the blow reaches the creature, degree: its degree against it, why, images, left, words }; it changes the images and
         writes its line on the card. A GM's page only. */
     mirrorImage: async opts => (game.user.isGM ? resolveMirror(opts ?? {}) : null),
+    /** 0.14.27: a creature another module plays Sustained this spell ({ caster, spell: the item or its uuid, rank }): what it does again to those
+        around it is rolled and applied here, once a round (Garden of Healing). Answers the card's id, or null: nothing to roll. A GM's page. */
+    sustainPulse: async opts => sustainPulse(opts ?? {}),
     mirrorOf: actor => mirrorOf(actor?.actor ?? actor),
     /** The token ids of the creatures whose grips (this module's) hold a creature (0.11.0). */
     holdersOf: actor => holdersOf(actor?.actor ?? actor),
@@ -960,6 +964,7 @@ Hooks.once("ready", () => {
     "deathPowersOf",
     "mirrorImage",
     "mirrorOf",
+    "sustainPulse",
     "holdersOf",
     "grip",
     "dcsOf",

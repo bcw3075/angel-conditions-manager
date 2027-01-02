@@ -4,7 +4,8 @@
    ends (not Sustained by the end of the caster's turn, Dismissed, or PF2e Sustain Reminder's "Sustaining:" effect taken off), those
    end with it, with the GM's Undo. Its duration running out is the timed copies' own timer. Writes run on the active GM's page. */
 import { ID, applyEffect, restoreCopies, nameHidden } from "./effect.mjs";
-import { AFTER_HEALING } from "./spelldamagelogic.mjs";
+import { AFTER_HEALING, pulsesAgain } from "./spelldamagelogic.mjs";
+import { rolledIn, spellDamageOn } from "./spelldamage.mjs";
 import {
   actorsAround,
   askActiveGM,
@@ -12,6 +13,7 @@ import {
   button as cardButton,
   docSync,
   esc,
+  gmIds,
   isActiveGM,
   later,
   onAsk,
@@ -146,6 +148,24 @@ export function runningWithTies(caster) {
     .filter(r => runningAlive(caster, r.key))
     .map(r => ({ ...r, tie: tiedTo(caster, r) }))
     .filter(r => hangs(r.tie));
+}
+
+/** 0.14.27: does Sustaining this spell heal or strike those around its caster again (Garden of Healing)? */
+const goesAgain = spell =>
+  spellDamageOn() &&
+  spell?.type === "spell" &&
+  Object.keys(spell.system?.damage ?? {}).length > 0 &&
+  pulsesAgain(spell.system.description?.value, {
+    area: spell.system.area?.type ?? null,
+    attack: (spell.system.traits?.value ?? []).includes("attack") || !!spell.system.defense?.passive,
+  });
+/** The caster's sustained spells a Sustain can mean: those with something hanging on them, and (0.14.27) those that heal or strike again with
+    it, though nobody was in reach the last time. */
+function sustainable(caster) {
+  const list = runningWithTies(caster).filter(r => r.sustained),
+    newest = new Map(runningOf(caster).filter(r => r.sustained && r.uuid && runningAlive(caster, r.key)).map(r => [r.uuid, r]));
+  for (const r of newest.values()) if (!list.some(x => x.uuid === r.uuid) && goesAgain(docSync(r.uuid))) list.push({ ...r, tie: tiedTo(caster, r) });
+  return list;
 }
 
 /** 0.14.4: buffs from this caster's casts with no running record (Light: "until your next daily preparations" is no time to count), and the
@@ -289,7 +309,8 @@ export async function endSpell(caster, key, why, { turn = null } = {}) {
     });
     if (caster.items.has(tie.reminder.id)) stuck.push({ label: tie.reminder.name, name: tokenName(caster) });
   }
-  if (!rec.loose) await caster.update({ [`flags.${ID}.running`]: runningOf(caster).filter(r => r.key !== key) });
+  const again = rec.sustained && goesAgain(docSync(rec.uuid)); /* 0.14.27: an earlier casting of it isn't there to be Sustained in its place */
+  if (!rec.loose) await caster.update({ [`flags.${ID}.running`]: runningOf(caster).filter(r => r.key !== key && !(again && r.uuid === rec.uuid)) });
   const left = [];
   for (const uuid of tie.healed ?? []) {
     const actor = await fromUuid(uuid).catch(() => null);
@@ -371,11 +392,100 @@ export async function markKept(caster, key, turn = null) {
   if (!t) return false; /* review B2: the turn as the Sustain arrived */
   const list = runningOf(caster);
   if (!list.some(r => r.key === key)) return false;
+  const rec = list.find(r => r.key === key),
+    here = x => x?.combat === t.combat && x.round === t.round;
   await caster.update({
     [`flags.${ID}.running`]: list.map(r => (r.key === key ? { ...r, kept: { combat: t.combat, round: t.round } } : r)),
   });
   await setRow(caster, key, "kept");
+  /* 0.14.27: "the first time you Sustain it on each subsequent round" */
+  if (!here(rec.kept) && !here(rec.cast)) await pulse(caster, docSync(rec.uuid), rec, t);
   return true;
+}
+
+/* the roll this page is making for a Sustain, for its card's mark (stampPulse) */
+let rolling = null;
+const PULSE_MS = 15000; /* a window another module opens in the roll never holds up the rest */
+/** 0.14.27: roll what a spell does again as it is Sustained in this turn (t), at the rank it was cast at; its card is then applied like any other
+    of the spell's (spelldamage.mjs). Nothing when it was rolled this round already. Answers the card, or null. */
+async function pulse(caster, spell, rec, t) {
+  if (!t || !goesAgain(spell) || rolledIn(spell.uuid, t)) return null;
+  const mark = { caster: caster.uuid, spell: spell.uuid, combat: t.combat, round: t.round };
+  const same = m => {
+    const p = m.flags?.[ID]?.pulse;
+    return !!p && p.spell === mark.spell && p.combat === mark.combat && p.round === mark.round;
+  };
+  if (game.messages.contents.slice(-300).some(same)) return null;
+  /* the caster's token in the fight, whatever map this page looks at */
+  const combat = game.combats?.get?.(t.combat) ?? game.combat,
+    token = combat?.combatants?.get?.(t.who)?.token ?? docSync(rec.token) ?? caster.token ?? caster.getActiveTokens?.(false, true)?.[0] ?? null;
+  const mine = { mark, token, made: false };
+  let card = null;
+  if (token) {
+    try {
+      rolling = mine;
+      const it = (rec.rank && spell.loadVariant?.({ castRank: rec.rank })) || spell;
+      /* a click that asks nothing: Shift turns PF2e's own "always show the dialog" round */
+      const click = { target: null, type: "click", ctrlKey: false, metaKey: false, altKey: false, shiftKey: !!game.user.settings?.showDamageDialogs };
+      let timer;
+      await Promise.race([it.rollDamage(click), new Promise(r => (timer = setTimeout(r, PULSE_MS)))]);
+      clearTimeout(timer);
+    } catch (e) {
+      console.error(`${ID} | sustain`, e);
+    } finally {
+      if (rolling === mine) rolling = null;
+    }
+    card = mine.made ? (game.messages.contents.slice(-30).reverse().find(same) ?? null) : null;
+  }
+  if (!card)
+    await ChatMessage.implementation.create({
+      speaker: ChatMessage.implementation.getSpeaker({ actor: caster, token }),
+      content: `<p>${esc(`${spell.name} is Sustained, but I couldn't roll it again: roll it from the sheet.`)}</p>`,
+      whisper: whisperFor(caster),
+      flags: { [ID]: { handled: true } },
+    });
+  return card;
+}
+
+/** The mark on that roll's card, on the page that makes it: who speaks is the caster's token in the fight; open to everyone, whatever the GM's own
+    chat is set to, unless the caster is hidden from them; the GM's targets are no aim of the caster's. */
+export function stampPulse(message, data, userId) {
+  const pf2e = data?.flags?.pf2e;
+  if (!rolling || rolling.made || userId !== game.user.id || pf2e?.context?.type !== "damage-roll" || pf2e.origin?.uuid !== rolling.mark.spell) return;
+  const { mark, token } = rolling,
+    secret = token.hidden || nameHidden(token);
+  message.updateSource({
+    [`flags.${ID}.pulse`]: mark,
+    [`flags.${ID}.targets`]: [],
+    "speaker.scene": token.parent?.id ?? null,
+    "speaker.token": token.id,
+    whisper: secret ? gmIds() : [],
+    blind: false,
+  });
+  rolling.made = true;
+}
+
+/** 0.14.27, for the Encounter Runner (any GM's page): a creature it plays Sustained this spell in a fight. Marks it Sustained when this module
+    keeps it, and rolls what it does again, once a round. Answers the card's id, or null when there is nothing to roll. */
+export const sustainPulse = opts => later(() => runSustainPulse(opts ?? {}), "sustain");
+async function runSustainPulse({ caster, spell, rank = null }) {
+  if (!game.user.isGM) return null;
+  caster = caster?.actor ?? caster;
+  spell = typeof spell === "string" ? docSync(spell) : (spell?.original ?? spell);
+  const t = caster && spell ? turnNow(caster) : null;
+  if (!t) return null;
+  const rec = runningOf(caster)
+      .filter(r => r.sustained && r.uuid === spell.uuid && runningAlive(caster, r.key))
+      .at(-1),
+    here = x => x?.combat === t.combat && x.round === t.round;
+  if (rec) {
+    await caster.update({
+      [`flags.${ID}.running`]: runningOf(caster).map(r => (r.key === rec.key ? { ...r, kept: { combat: t.combat, round: t.round } } : r)),
+    });
+    await setRow(caster, rec.key, "kept");
+  }
+  if (here(rec?.kept) || here(rec?.cast)) return null;
+  return (await pulse(caster, spell, { rank: rank ?? rec?.rank ?? null, token: rec?.token ?? null }, t))?.id ?? null;
 }
 
 /** Set a row's state on this round's turn-start card for the caster. */
@@ -397,7 +507,7 @@ async function onTurnStart(combatant) {
   if (!caster || !combat) return;
   const turn = { combat: combat.id, round: combat.round, who: combatant.id };
   const rows = toldApart(
-    runningWithTies(caster).filter(r => offerSustain(r, turn)),
+    sustainable(caster).filter(r => offerSustain(r, turn)),
     shownNames
   )
     .map(r => ({ key: r.key, name: r.name, state: "ask", tied: r.tie.tied.map(t => ({ label: t.label, name: t.name })) }));
@@ -416,6 +526,13 @@ async function onTurnStart(combatant) {
   });
 }
 
+/** 0.14.27: is a Sustain of this turn still asking whether it meant this spell (Garden of Healing beside Earth's Bile)? Then it goes on. */
+const stillAsked = (caster, rec, turn) =>
+  game.messages.contents.slice(-60).some(m => {
+    const p = m.flags?.[ID]?.spellPick;
+    return p?.again && !p.picked && p.caster === caster.uuid && p.turn?.combat === turn.combat && p.turn.round === turn.round && p.choices.some(c => c.key === rec.key);
+  });
+
 /** At the end of a caster's turn: each sustained spell with something hanging on it that wasn't cast or Sustained this turn ends. */
 async function onTurnEnd(combatant, round) {
   if (!spellEndsOn()) return;
@@ -427,8 +544,9 @@ async function onTurnEnd(combatant, round) {
     round: round ?? endedRound(combat, combatant.id),
     who: combatant.id,
   }; /* the round is read in the hook, before the queue (foundry-traps) */
-  for (const r of runningWithTies(caster)) {
+  for (const r of [...new Map([...runningWithTies(caster), ...sustainable(caster)].map(r => [r.key, r])).values()]) {
     if (judgeSustain(r, turn) !== "ends") continue;
+    if (stillAsked(caster, r, turn)) continue;
     await endSpell(caster, r.key, "not-sustained", { turn });
     await setRow(caster, r.key, "ended");
   }
@@ -444,14 +562,25 @@ async function onTime() {
 
 /* ---------- Sustain and Dismiss cards, Sustain Reminder ---------- */
 
+/** What a Sustain can mean now; a spell cast this turn needs none. 0.14.27: when the one it would mean heals or strikes by it, another sustained
+    spell this module does nothing for (Earth's Bile) may be the one meant, so it is asked. */
+function sustained(caster, turn) {
+  const due = r => !turn || offerSustain(r, turn),
+    list = sustainable(caster).filter(due);
+  if (!list.some(r => goesAgain(docSync(r.uuid)))) return { list, sure: true };
+  const others = new Map(
+    runningOf(caster)
+      .filter(r => r.sustained && r.uuid && !list.some(x => x.uuid === r.uuid) && runningAlive(caster, r.key))
+      .map(r => [r.uuid, r])
+  );
+  return { list: [...list, ...[...others.values()].filter(due).map(r => ({ ...r, tie: tiedTo(caster, r) }))], sure: true, again: true };
+}
+
 /** PF2e's Sustain or Dismiss action posted by a caster: the spell it means, or a pick on the card when it could mean several. */
 async function onActionCard(message, kind, { user = null, turn = null } = {}) {
   const caster = message.actor;
   if (!caster || !mayAct(caster.uuid, user)) return; /* review E1: only the caster's own players or a GM */
-  const { list, sure } =
-    kind === "sustain"
-      ? { list: runningWithTies(caster).filter(r => !turn || offerSustain(r, turn)), sure: true } /* a spell cast this turn needs no Sustain */
-      : dismissable(caster);
+  const { list, sure, again } = kind === "sustain" ? sustained(caster, turn) : dismissable(caster);
   const m = meant(kind, toldApart(list, shownNames), { sure });
   if (m.pick) {
     if (kind === "sustain") await markKept(caster, m.pick, turn);
@@ -462,7 +591,7 @@ async function onActionCard(message, kind, { user = null, turn = null } = {}) {
     return;
   }
   if (m.choices.length)
-    await message.update({ [`flags.${ID}.spellPick`]: Forced({ kind, caster: caster.uuid, choices: m.choices, picked: null }) });
+    await message.update({ [`flags.${ID}.spellPick`]: Forced({ kind, caster: caster.uuid, choices: m.choices, picked: null, ...(again ? { again, turn } : {}) }) });
 }
 
 /** A pick on a Sustain or Dismiss card (active GM). */
@@ -475,7 +604,7 @@ async function pickOn(message, key, turn = null) {
   /* 0.14.19: what was to be Dismissed has ended by itself since: nothing to say it did (an overflow impulse took the aura) */
   if (p.kind === "dismiss" && ![...runningOf(caster), ...looseCasts(caster)].some(r => r.key === key)) return;
   await message.update({ [`flags.${ID}.spellPick.picked`]: c.name });
-  if (p.kind === "sustain") await markKept(caster, key, turn);
+  if (p.kind === "sustain") await markKept(caster, key, p.turn ?? turn);
   else {
     await endSpell(caster, key, "dismissed");
     await setRow(caster, key, "ended");

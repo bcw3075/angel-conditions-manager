@@ -185,6 +185,22 @@ export function pulses(html, traits = []) {
   );
 }
 
+/** 0.14.27: does Sustaining this spell heal or strike everyone around its caster again, with nothing to aim ("when you cast this spell and the
+    first time you Sustain it on each subsequent round, you generate a pulse of renewing energy that heals each creature within the emanation":
+    Garden of Healing; Shroud of Flame)? One that grows, moves, lets its caster choose or deals other damage than at the cast doesn't. */
+export const pulsesAgain = (html, { area = null, attack = false } = {}) =>
+  area === "emanation" &&
+  !attack &&
+  plainText(html ?? "")
+    .split(/(?<=[.!])\s+/)
+    .some(
+      x =>
+        /\b(?:first time|when|each time) [^.]*\bsustain/i.test(x) &&
+        /\b(?:heals?|damages?|deals?|takes?|regains?)\b/i.test(x) &&
+        /\b(?:each|all) (?:living )?creatures? (?:with)?in (?:the|its|your|this) (?:emanation|area|aura)\b/i.test(x) &&
+        !/\b(?:additional|increases?|choos\w+|choice|select|move)\b/i.test(x)
+    );
+
 /** 0.14.18: is each shot of the volley aimed on its own, so that one damage roll is for one creature (Force Barrage)? */
 export const eachItsOwn = html => /\bchoose the target for each \w+ individually\b/i.test(plainText(html ?? ""));
 

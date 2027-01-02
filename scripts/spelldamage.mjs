@@ -27,6 +27,7 @@ import {
   tellAsker,
 } from "./shared.mjs";
 import { lineOfEffect, ownedElsewhere } from "./buffs.mjs";
+import { castTurn } from "./sources.mjs";
 import { casterToo, feetBetween, spaceOf, targetLimit, wallWords } from "./logic.mjs";
 import {
   degreeOf,
@@ -104,6 +105,9 @@ const itsSave = message => (message.item?.type === "spell" ? (message.item.syste
 const isAttack = item => (item?.system?.traits?.value ?? []).includes("attack") || item?.system?.defense?.passive?.statistic === "ac";
 const lastsLong = item => !!item?.system?.duration?.sustained || !!String(item?.system?.duration?.value ?? "").trim();
 
+/** 0.14.27: a roll this module made because the spell was Sustained (spellend.mjs): the mark counts from a GM's page only. */
+const isPulse = message => !!message?.flags?.[ID]?.pulse && !!message.author?.isGM;
+
 /** A spell's damage-roll card this feature answers: a real spell's damage or healing roll from the party or the GM, or (0.14.11) that of
     a character's power with one basic save. */
 export function spellDamageKind(message) {
@@ -115,7 +119,8 @@ export function spellDamageKind(message) {
   if (POWERS.has(pf2e.origin?.type) && message.rolls[0].kinds?.has?.("healing")) return false; /* what the power gives its own user back */
   if (message.flags?.[ID]?.degreeDamage) return false; /* the spell saves feature's own degree damage card, already applied */
   if (pf2e.context.isReroll) return false;
-  if (ownedElsewhere(message) || runnerPlays(casterToken(message))) return false; /* cm-1: the Runner's */
+  /* cm-1: the Runner's; not what the Runner asked this module to roll (sustainPulse) */
+  if (!isPulse(message) && (ownedElsewhere(message) || runnerPlays(casterToken(message)))) return false;
   return true;
 }
 
@@ -293,6 +298,8 @@ function around(message, spell, rollFacts) {
     someone picked (Toolbelt's template helper). */
 function targetsOf(message, span, spell, rollFacts) {
   const fromList = list => [...new Set(list)].map(docOf).filter(t => t?.actor);
+  /* 0.14.27: rolled on the GM's page as the spell was Sustained: what the GM has targeted is no aim of the caster's */
+  if (isPulse(message)) return { ...around(message, spell, rollFacts), from: "pulse" };
   const tb = fromList(message.flags?.[TB]?.targetHelper?.targets ?? []);
   const area = spell?.system?.area || POWERS.has(spell?.type) ? areaOf(message, span) : null;
   if (area) {
@@ -749,15 +756,16 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
     /* review 8: a second roll by mistake; 0.14.3: or the next round of a spell that lasts, or its next attack. It counts with a save or an
        attack made since the last one; with neither, a spell that lasts counts again once time has passed */
     if (others.last >= 0 && others.count >= shots && !(needsSave ? saveRes : attack && nature === "harm" ? attackDegree != null : false)) {
-      const later = lasting && (others.world !== game.time.worldTime || !game.combats?.some?.(c => c.started));
-      if (!later || (attack && nature === "harm") || (!needsSave && others.world === game.time.worldTime)) {
+      /* 0.14.27: one made for a Sustain is this round's own, whatever the clock says (rolled just before the fight) */
+      const later = isPulse(message) || (lasting && (others.world !== game.time.worldTime || !game.combats?.some?.(c => c.started)));
+      if (!later || (attack && nature === "harm") || (!needsSave && !isPulse(message) && others.world === game.time.worldTime)) {
         if (now?.state !== "gm")
           await write(t.id, { ...base, state: "gm", why: "already had this cast's damage from an earlier roll: left to you", again: true });
         continue;
       }
     }
     /* review 7: a hidden creature in an area has no Toolbelt row: its save is rolled here, for the GMs only, once */
-    if (needsSave && !saveRes && hidden && area && !now?.rolled) {
+    if (needsSave && !saveRes && hidden && (area || from === "pulse") && !now?.rolled) {
       const rolled = await rollHiddenSave(t, spell, message).catch(e => (console.warn(`${ID} | hidden save`, e), false));
       if (rolled) {
         saveRes = saveOf(message, t, spanOf(message), others, old);
@@ -826,6 +834,7 @@ export async function handleSpellDamage(message, { aimed = false } = {}) {
     ...(walled?.length ? { walled } : {}),
     at: rec.at ?? Date.now(),
     world: rec.world ?? game.time.worldTime,
+    ...(lasting ? { turn: rec.turn !== undefined ? rec.turn : message.actor ? castTurn(message.actor) : null } : {}),
   };
   if (JSON.stringify(next) === JSON.stringify(rec) && !Object.keys(tail).length) return rec;
   await message.update({ ...tail, [`flags.${ID}.spellDamage`]: new foundry.data.operators.ForcedReplacement(next) });
@@ -868,6 +877,14 @@ export async function undoSpellDamage(message) {
   });
 }
 undoFor("spellDamage", message => undoSpellDamage(message));
+
+/** 0.14.27: did its caster roll this spell (its uuid) by hand in this turn (castTurn's) already, so that Sustaining it must not roll it again? A
+    roll made out of the caster's turn is a late one of the turn before. */
+export const rolledIn = (uuid, turn) =>
+  game.messages.contents.slice(-300).some(m => {
+    const rec = m.flags?.[ID]?.spellDamage;
+    return !!rec?.turn?.own && !rec.undone && rec.turn.combat === turn.combat && rec.turn.round === turn.round && m.flags?.pf2e?.origin?.uuid === uuid;
+  });
 
 /* ---------- what wakes a damage card again ---------- */
 

@@ -1536,6 +1536,195 @@ export async function heroTests(root = new URL("../../", import.meta.url).href) 
     }
   });
 
+  /* ---------- 0.14.27: a spell Sustained does again what it does as it is cast ---------- */
+  /* the sheet's own roll as PF2e makes it on this page: its card passes this module's preCreate mark first */
+  const rolls = (who, it, total) => {
+    const got = [];
+    it.loadVariant = ({ castRank }) => ({ rollDamage: ev => it.rollDamage(ev, castRank) });
+    it.rollDamage = async (ev, castRank = 1) => {
+      got.push(castRank);
+      const parts = Object.values(it.system.damage),
+        r = new w.DamageRoll("1d4", total);
+      r.kinds = new Set(parts.flatMap(p => [...p.kinds]));
+      r.instances = parts.map(p => ({ type: p.type }));
+      const data = {
+        actor: who,
+        item: it,
+        token: who.token,
+        speaker: { token: who.token.id },
+        rolls: [r],
+        flags: { pf2e: { origin: { type: "spell", uuid: it.uuid, castRank }, context: { type: "damage-roll", options: [] } } },
+      };
+      SE.stampPulse({ updateSource: ch => Object.entries(ch).forEach(([k, v]) => foundry.utils.setProperty(data, k, v)) }, data, "gm");
+      await ChatMessage.implementation.create(data);
+      return r;
+    };
+    return got;
+  };
+  const garden = () => {
+    const a = actor({ name: "Healer", max: 100, at: [10, 10] }),
+      b = actor({ name: "Near", max: 100, at: [11, 10] }),
+      c = actor({ name: "Far", max: 100, at: [30, 10] });
+    table(a, b, c);
+    const s = item("Garden of Healing", a),
+      f = w.fight(a, b, c);
+    return { a, b, c, s, f, got: rolls(a, s, 3) };
+  };
+  const round = async f => {
+    for (let i = 0; i < f.turns.length; i++) {
+      const was = f.combatant;
+      f.previous = { round: f.round, combatantId: was.id };
+      f.next();
+      w.call("pf2e.endTurn", was);
+      w.call("pf2e.startTurn", f.combatant);
+      await idle();
+    }
+  };
+  const sustainAction = who =>
+    post(who, { type: "action", uuid: "Item.sustain", slug: "sustain", name: "Sustain", system: { traits: { value: [] } } }, { type: "action" });
+  const press = async a => {
+    const m = w.cards("sustainCard").at(-1);
+    await SE.markKept(a, m.flags[ID].sustainCard.rows[0].key, m.flags[ID].sustainCard.turn);
+    await idle();
+  };
+  await check("he-60 Garden of Healing Sustained heals each creature around the healer now, once a round, at its rank; the Undo takes it back", async () => {
+    const { a, b, c, s, f, got } = garden();
+    await cast(a, s);
+    await damage(a, s, 3);
+    assert.deepEqual([a, b, c].map(lost), [3, 3, 0]);
+    await SE.markKept(a, SO.runningOf(a)[0].key);
+    await idle();
+    assert.equal(got.length, 0, "Sustained in the turn it was cast");
+    await round(f);
+    Object.assign(a.token, { x: 2900, y: 1000 });
+    await press(a);
+    assert.deepEqual([a, b, c].map(lost), [6, 3, 3]);
+    await press(a);
+    await sustainAction(a);
+    assert.deepEqual([got, lost(a)], [[1], 6], "a second Sustain in the same round");
+    await damage(a, s, 3);
+    assert.equal(lost(a), 6, "the healing rolled by hand as well");
+    await SD.undoSpellDamage(w.cards("pulse").at(-1));
+    assert.deepEqual([a, c].map(lost), [3, 0]);
+    await round(f);
+    await sustainAction(a);
+    assert.deepEqual([a, b, c].map(lost), [6, 3, 3], "the next round, by PF2e's own action");
+    await round(f);
+    await round(f);
+    assert.equal(SO.runningOf(a).length, 0, "not Sustained");
+  });
+  await check("he-61 healing rolled by hand before the Sustain isn't rolled again; nobody in reach the last time is no reason to lose the spell", async () => {
+    const { a, b, s, f, got } = garden();
+    a.attributes.hp.negativeHealing = true;
+    Object.assign(b.token, { x: 5000 });
+    a.modeOfBeing = "undead";
+    await cast(a, s);
+    await damage(a, s, 3);
+    await round(f);
+    Object.assign(b.token, { x: 1100 });
+    const was = lost(b);
+    await press(a);
+    assert.equal(lost(b), was + 3);
+    await round(f);
+    await damage(a, s, 3);
+    await press(a);
+    assert.deepEqual([got.length, lost(b)], [1, was + 6]);
+  });
+  await check("he-62 with Earth's Bile running too, a Sustain asks which; only Garden of Healing is rolled by it", async () => {
+    const { a, b, s, f, got } = garden(),
+      e = item("Earth's Bile", a),
+      bile = rolls(a, e, 5);
+    await cast(a, s);
+    await cast(a, e);
+    await round(f);
+    const m = await sustainAction(a);
+    assert.deepEqual(m.flags[ID].spellPick?.choices.map(c => c.name).sort(), ["Earth's Bile", "Garden of Healing"]);
+    assert.equal(got.length + bile.length, 0);
+    for (const r of SO.runningOf(a).filter(r => r.name === "Earth's Bile")) await SE.markKept(a, r.key);
+    await idle();
+    assert.equal(bile.length, 0);
+    assert.equal(lost(b), 0);
+  });
+  await check("he-63 the Encounter Runner's own healer: it asks once, the healing is applied here; a mark on another's card changes nothing", async () => {
+    const { a, b, s, f, got } = garden();
+    a.token.flags = { "lythara-encounter-builder": { run: true } };
+    const on = game.modules.get;
+    game.modules.get = id => (id === "lythara-encounter-builder" ? { active: true } : on.call(game.modules, id));
+    try {
+      const id = await SE.sustainPulse({ caster: a, spell: s, rank: 2 });
+      await idle();
+      assert.ok(id);
+      assert.deepEqual([got, lost(a), lost(b)], [[2], 3, 3]);
+      assert.equal(await SE.sustainPulse({ caster: a.token, spell: s.uuid }), null, "asked twice in a round");
+      await damage(a, s, 3);
+      assert.equal(lost(b), 3, "the Runner's own card stays the Runner's");
+      await round(f);
+      assert.ok(await SE.sustainPulse({ caster: a, spell: s }));
+      await idle();
+      assert.equal(lost(b), 6);
+      assert.equal(await SE.sustainPulse({ caster: a, spell: item("Earth's Bile", a) }), null);
+    } finally {
+      game.modules.get = on;
+      delete a.token.flags;
+    }
+  });
+  await check("he-65 rolled just before the fight, or late, after the next round began: the Sustain still heals; a hidden healer's card is the GMs'", async () => {
+    const a = actor({ name: "Healer", max: 100, at: [10, 10] }),
+      b = actor({ name: "Near", max: 100, at: [11, 10] });
+    table(a, b);
+    const s = item("Garden of Healing", a);
+    rolls(a, s, 3);
+    await cast(a, s);
+    await damage(a, s, 3);
+    const f = w.fight(a, b);
+    w.call("pf2e.startTurn", f.combatant);
+    await idle();
+    await press(a);
+    assert.equal(lost(b), 6, "no time has passed since the first roll");
+    assert.deepEqual(w.cards("pulse").at(-1).whisper, []);
+    await round(f);
+    f.turn = 1;
+    await damage(a, s, 3);
+    f.turn = 0;
+    a.token.hidden = true;
+    await press(a);
+    assert.equal(lost(b), 12);
+    assert.ok(w.cards("pulse").at(-1).whisper.length);
+    await round(f);
+    /* no roll to be had: said, and nothing stuck */
+    s.loadVariant = () => null;
+    s.rollDamage = async () => null;
+    await press(a);
+    assert.match(w.cards("handled").at(-1).content, /roll it again: roll it from the sheet/);
+  });
+  await check("he-66 a Sustain whose question nobody answered ends neither spell that turn; an earlier casting never takes the place of one that ended", async () => {
+    const { a, b, s, f } = garden(),
+      e = item("Earth's Bile", a);
+    await cast(a, s);
+    await cast(a, e);
+    await round(f);
+    const m = await sustainAction(a),
+      held = m.flags[ID].spellPick.choices.length;
+    w.call("pf2e.endTurn", f.combatant);
+    await idle();
+    assert.deepEqual([held, SO.runningOf(a).some(r => r.name === "Garden of Healing")], [2, true]);
+    await cast(a, s);
+    const last = SO.runningOf(a).at(-1);
+    await SE.endSpell(a, last.key, "dismissed");
+    assert.equal(SO.runningOf(a).some(r => r.name === "Garden of Healing"), false);
+    assert.equal(lost(b), 0);
+  });
+  await check("he-64 which texts do it again by themselves", async () => {
+    const em = { area: "emanation" };
+    assert.equal(LG.pulsesAgain(BOOK.spells["Garden of Healing"].system.description.value, em), true);
+    assert.equal(LG.pulsesAgain(BOOK.spells["Earth's Bile"].system.description.value, { area: "burst" }), false);
+    const flame = "<p>When you Cast the Spell and the first time you sustain it each round, each creature in the area takes @Damage[3d6[fire]] damage (basic Reflex save).</p>";
+    assert.equal(LG.pulsesAgain(flame, em), true);
+    assert.equal(LG.pulsesAgain(flame, { ...em, attack: true }), false);
+    assert.equal(LG.pulsesAgain("<p>All creatures in the area take 6d4 piercing damage with a basic Reflex save. Each time you Sustain the spell, you can increase the radius of the storm by 10 feet.</p>", em), false);
+    assert.equal(LG.pulsesAgain("<p>The first time each turn you Sustain the Spell, the radius increases by 5 feet. Each enemy that enters the area takes 2d6 void damage.</p>", em), false);
+  });
+
   if (failed.length) throw new Error(`${failed.length} failed\n${failed.join("\n")}`);
   return n;
 }

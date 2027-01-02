@@ -2,7 +2,7 @@
 feature: spell-ending
 files: [scripts/spellend.mjs, scripts/spellendlogic.mjs]
 functions: []
-dependsOn: [sources, spell-saves, timers, module]
+dependsOn: [sources, spell-saves, spell-damage, timers, module]
 since: 0.13.2
 ---
 A spell's conditions end when the spell does: a sustained spell not Sustained by the end of its caster's turn, a Dismissed spell, or PF2e Sustain Reminder's Sustaining effect taken off ends what the module put on from that cast, with the GM's Undo.
@@ -23,6 +23,10 @@ A spell's conditions end when the spell does: a sustained spell not Sustained by
 - **With one spell already Sustained, the next Sustain means the other** (looked at again for 0.14.21 and left so): it is nearly always what is meant, and asking would cost a click every round.
 - **An effect that won't come off is said** (0.14.4): the ending goes on with the rest, and the GM's line names what is still there and on whom.
 - **A spell that leaves something on those it healed** (0.14.11: Garden of Healing's 10 minutes of immunity): who it healed is read from its damage cards, and the effect goes on them as it ends, by its time too, on one card with one Undo.
+- **A Sustain does again what the cast did** (0.14.27, asked for after a live game: Sustaining Garden of Healing rolled nothing): a spell around its caster whose text says it heals or strikes "each creature in the emanation" when cast and "the first time you Sustain it" is rolled again by the module, at its cast rank, the first time it is Sustained in a round after the one it was cast in (the button, PF2e's action or a pick), and applied as any other roll of it (spell-damage.md), with that card's Undo. Rolled by hand in that turn already, before the Sustain: not again (each card of a lasting spell keeps the turn it was rolled in, `turn` in its record). If the roll can't be made, the caster's players and the GMs are told to roll it from the sheet. Only in a fight: with no rounds there is no first time. All 280 sustained spells of PF2e 8.7.2 were read: this is Garden of Healing and Shroud of Flame.
+- **What a Sustain leaves to the caster** (0.14.27): a spell with a new area, target or choice each round (Earth's Bile), an attack (Spiritual Armament), and a burst or a single target struck again (Animated Assault, Interstellar Void): the damage is rolled from the sheet, as before. Nothing is rolled blind.
+- **Which spell, when one of them heals by it** (0.14.27): a Sustain with Garden of Healing and Earth's Bile both running asks, since a wrong guess would now heal; left unanswered, neither ends that turn. A spell that does it again is offered at the turn's start though nothing hangs on it, and ends like the rest when it isn't Sustained.
+- **The Encounter Runner asks for it** (0.14.27, told to its thread): `sustainPulse({ caster, spell, rank })` in the API from a GM's page, for a creature the Runner plays: it rolls once a round, marks the spell Sustained here if it is kept here, and the active GM's page applies it. The Runner rolls nothing itself. The card carries `flags[ID].pulse`, which counts only from a GM's page; it speaks for the caster's token in the fight, and a hidden caster's goes to the GMs only.
 - **Two more reasons an effect ends** (0.14.11): "overflow" and "unconscious", written by [self-effects.md](self-effects.md).
 
 ## How it works
@@ -37,7 +41,7 @@ A spell's conditions end when the spell does: a sustained spell not Sustained by
 - (se-3) {live} {player} The Dismiss button, and PF2e's Dismiss action from the sheet, end it at once.
 - (se-4) {live} PF2e's Sustain action posted from the caster's sheet counts as the Sustain.
 - (se-5) {live} With PF2e Sustain Reminder: taking off its Sustaining effect ends the spell; an ending by the module takes it off and the Undo puts it back.
-- (se-6) {live} A spell with nothing the module put on gets no card at turn start or end; with the setting off nothing happens.
+- (se-6) {live} A spell with nothing the module put on gets no card at turn start or end (but for one that does it again as it is Sustained, 0.14.27); with the setting off nothing happens.
 - (se-7) {live} {player} 0.14.4: Test Player casts Pest Form and uses Dismiss from the sheet: it ends at once, with the GM's Undo. With a second spell running, the card asks which, and nothing ends until a real click.
 - (se-8) {live} {player} 0.14.4: Vapor Form on Test Player's character from another caster: Test Player's Dismiss ends it, the caster's doesn't.
 - (se-9) {live} 0.14.4: the same sustained buff cast on two allies in two turns: two rows on the Sustain card, each with its ally's name; the one not Sustained ends and the other stays.
@@ -47,6 +51,9 @@ A spell's conditions end when the spell does: a sustained spell not Sustained by
 - (se-13) {live} {player} 0.14.19: Channel Elements, then Dismiss from the sheet: the kinetic aura ends with its card, and the GM's Undo brings it back; with Metal Carapace on, the card asks first; Channeler's Stance stays through a Dismiss.
 - (se-14) {unit} 0.14.19: the same in the stand-in world, and which texts let a creature Dismiss its own power (he-56, he-57).
 - (se-15) {unit} 0.14.21: an old question answered once that aura is gone and a new one is on: the new one stays (he-56).
+- (se-16) {unit} 0.14.27: Garden of Healing Sustained: who is around the healer now, once a round, its rank, the Undo, a roll by hand before and after, a cast in the same turn, nobody in reach the last time, two spells running, the Encounter Runner's call, which texts count (he-60 to he-66 in `tools/test/heroes.mjs`).
+- (se-17) {live} {player} 0.14.27: a player casts Garden of Healing in a fight and rolls it; next turn the Sustain button (real click) heals those around the caster, moved since; the round after, PF2e's own Sustain action does; a second Sustain in the round does nothing; the GM's Undo takes the healing back; with the GM holding a target and a private chat mode the card is still open to all and heals nobody else.
+- (se-18) {live} 0.14.27: the Encounter Runner's hero Sustains it through `sustainPulse`: healed once.
 
 ## Traps
 - PF2e 8.7.2 has no Sustain record of its own; `game.pf2e.actions.get("sustain").use()` posts a card with empty `flags.pf2e` (only the flavor names it).
